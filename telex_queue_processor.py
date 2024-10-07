@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 import os
 import logging
 import requests
+import json
 from helpers import send_to_telex_channel
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,31 @@ app.conf.task_queues = (
     Queue('telex_integrations'),
 )
 
+@app.task(name='telex_queue_processor.output_integrations')
+def filter_task(data):
+    target_url = data['integration']['target_url']
+
+    payload = {
+        "message_content": data['message_content'],
+        "settings": data['settings']
+    }
+
+    channel_id = data['channel']
+
+    try:
+        response = requests.post("https://system-integration.telex.im/profanityfilter", json=payload)
+        response_json = response.json()
+        response_json['channel_id'] = channel_id
+
+        send_to_telex_channel(response_json)
+
+
+    except requests.exceptions.HTTPError as err:
+        logger.error("Could not send data to integration", err)
+
+    return "Processed filter task"
+
+
 @app.task(name='telex_queue_processor.filter_integrations')
 def filter_task(data):
     target_url = data['integration']['target_url']
@@ -33,28 +59,31 @@ def filter_task(data):
     }
 
     channel_id = data['channel']
-    
-    try:
-        response = requests.post(target_url, json=payload)
-        response_data = response.json()
 
-        send_to_telex_channel(response_data, channel_id)
+    try:
+        response = requests.post("https://system-integration.telex.im/profanityfilter", json=payload)
+        response_json = response.json()
+        response_json['channel_id'] = channel_id
+
+        send_to_telex_channel(response_json)
+
+
     except requests.exceptions.HTTPError as err:
         logger.error("Could not send data to integration", err)
 
-    
     return "Processed filter task"
 
-@app.task(name='telex_queue_processor.output_integrations')
-def output_task(data):
-    target_url = data['integration']['target_url']
-    
-    payload = {
-        "message_content": data['message_content'],
-        "settings": data['settings']
-    }
 
-    try:
-        requests.post(target_url, json=payload)
-    except requests.exceptions.RequestException as err:
-        logger.error("Could not send data to integration", err)
+# @app.task(name='telex_queue_processor.output_integrations')
+# def output_task(data):
+#     target_url = data['integration']['target_url']
+    
+#     payload = {
+#         "message_content": data['message_content'],
+#         "settings": data['settings']
+#     }
+
+#     try:
+#         requests.post(target_url, json=payload)
+#     except requests.exceptions.RequestException as err:
+#         logger.error("Could not send data to integration", err)

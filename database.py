@@ -1,11 +1,14 @@
+import os
 import psycopg2
-import json
+import dotenv
 
-hostname = 'localhost'
-database = 'telex_staging'
-username = 'telex_staging'
-password = 'natalya7'
-port = 5430
+dotenv.config()
+
+hostname =  os.getenv('DB_HOSTNAME')
+database = os.getenv('DB_DATABASE')
+username = os.getenv('DB_USERNAME')
+password = os.getenv('DB_PASSWORD')
+port = os.getenv('DB_PORT')
 
 def fetch_rows(query, params=None):
     try:

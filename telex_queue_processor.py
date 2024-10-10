@@ -23,7 +23,7 @@ app.conf.task_queues = (
 )
 
 @app.task(name='telex_queue_processor.handle_new_message')
-def filter_task(data):
+def new_message_task(data):
     channel_id = data['channel_id']
     message_content = data['message_content']
     return_url = data['return_url']
@@ -37,8 +37,6 @@ WHERE chan_int.channel_id = %s", (channel_id,))
 
     # integration_graph = Dag(integrations)
     # integration_graph.print_graph()
-
-
 
     for integration in integrations:
         integration_details = fetch_integration_details(integration['json_url'])
@@ -55,10 +53,10 @@ WHERE chan_int.channel_id = %s", (channel_id,))
             message_content['message'] = response['message']
             send_to_telex_channel(return_url, message_content)
         elif message_type == 'webhook':
-            pass
+            send_to_telex_channel(return_url, response)
 
     return "Processed new task"
 
 if __name__ == '__main__':
     data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eI love boobs man\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
-    filter_task(data)
+    new_message_task(data)

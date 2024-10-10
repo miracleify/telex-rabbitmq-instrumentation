@@ -2,12 +2,9 @@ from celery import Celery
 from kombu import Queue
 from dotenv import load_dotenv
 import os
-import logging
-import requests
-import json
-from helpers import send_to_telex_channel
-
-logger = logging.getLogger(__name__)
+from database import fetch_rows
+from helpers import fetch_integration_details, send_to_filter_integration, send_to_telex_channel
+from logger import logger
 
 load_dotenv()
 
@@ -24,66 +21,37 @@ app.conf.task_queues = (
     Queue('telex_integrations'),
 )
 
-@app.task(name='telex_queue_processor.output_integrations')
+@app.task(name='telex_queue_processor.handle_new_message')
 def filter_task(data):
-    target_url = data['integration']['target_url']
+    channel_id = data['channel_id']
+    message_content = data['message_content']
+    return_url = data['return_url']
+    message_type = message_content['type']
 
-    payload = {
-        "message_content": data['message_content'],
-        "settings": data['settings']
-    }
+    integrations = fetch_rows("SELECT * \
+FROM organisation_channels_integrations AS chan_int \
+LEFT JOIN integrations AS int ON chan_int.integration_id = int.id \
+WHERE chan_int.channel_id = %s", (channel_id,))
 
-    channel_id = data['channel']
+    for integration in integrations:
+        integration_details = fetch_integration_details(integration['json_url'])
+        integration_target_url = integration_details['target_url']
 
-    try:
-        response = requests.post("https://system-integration.telex.im/profanityfilter", json=payload)
-        response_json = response.json()
-        response_json['channel_id'] = channel_id
+        integration_request_object = {
+            "message_content": message_content,
+            "settings": {}
+        }
 
-        send_to_telex_channel(response_json)
+        response = send_to_filter_integration(integration_target_url, integration_request_object)
 
+        if message_type == 'message/thread':
+            message_content['message'] = response['message']
+            send_to_telex_channel(return_url, message_content)
+        elif message_type == 'webhook':
+            pass
 
-    except requests.exceptions.HTTPError as err:
-        logger.error("Could not send data to integration", err)
+    return "Processed new task"
 
-    return "Processed filter task"
-
-
-@app.task(name='telex_queue_processor.filter_integrations')
-def filter_task(data):
-    target_url = data['integration']['target_url']
-
-    payload = {
-        "message_content": data['message_content'],
-        "settings": data['settings']
-    }
-
-    channel_id = data['channel']
-
-    try:
-        response = requests.post("https://system-integration.telex.im/profanityfilter", json=payload)
-        response_json = response.json()
-        response_json['channel_id'] = channel_id
-
-        send_to_telex_channel(response_json)
-
-
-    except requests.exceptions.HTTPError as err:
-        logger.error("Could not send data to integration", err)
-
-    return "Processed filter task"
-
-
-# @app.task(name='telex_queue_processor.output_integrations')
-# def output_task(data):
-#     target_url = data['integration']['target_url']
-    
-#     payload = {
-#         "message_content": data['message_content'],
-#         "settings": data['settings']
-#     }
-
-#     try:
-#         requests.post(target_url, json=payload)
-#     except requests.exceptions.RequestException as err:
-#         logger.error("Could not send data to integration", err)
+if __name__ == '__main__':
+    data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eI love boobs man\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
+    filter_task(data)

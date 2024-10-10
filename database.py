@@ -1,4 +1,5 @@
 import psycopg2
+import json
 
 hostname = 'localhost'
 database = 'telex_staging'
@@ -17,11 +18,13 @@ def fetch_rows(query, params=None):
         )
         
         cursor = connection.cursor()
-        
         cursor.execute(query, params)
         rows = cursor.fetchall()
+
+        colnames = [desc[0] for desc in cursor.description]
         
-        return [list(row) for row in rows]
+        return [dict(zip(colnames, row)) for row in rows]
+        
 
     except Exception as error:
         print(f"Error: {error}")

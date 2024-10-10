@@ -1,8 +1,8 @@
 import os
 import psycopg2
-import dotenv
+from dotenv import load_dotenv
 
-dotenv.config()
+load_dotenv()
 
 hostname =  os.getenv('DB_HOSTNAME')
 database = os.getenv('DB_DATABASE')

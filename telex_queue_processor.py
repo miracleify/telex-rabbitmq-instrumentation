@@ -5,6 +5,7 @@ import os
 from database import fetch_rows
 from helpers import fetch_integration_details, send_to_filter_integration, send_to_telex_channel
 from logger import logger
+from dag import Dag
 
 load_dotenv()
 
@@ -32,6 +33,12 @@ def filter_task(data):
 FROM organisation_channels_integrations AS chan_int \
 LEFT JOIN integrations AS int ON chan_int.integration_id = int.id \
 WHERE chan_int.channel_id = %s", (channel_id,))
+    
+
+    # integration_graph = Dag(integrations)
+    # integration_graph.print_graph()
+
+
 
     for integration in integrations:
         integration_details = fetch_integration_details(integration['json_url'])

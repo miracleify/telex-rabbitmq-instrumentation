@@ -2,7 +2,6 @@ import requests
 from collections import deque
 from helpers import send_to_telex_channel, send_to_filter_integration
 
-
 class Node:
     def __init__(self, data):
         self.id = data['id']
@@ -68,11 +67,14 @@ class Dag:
             bfs_queue = deque([rootnode])
             visited = set([rootnode])
 
+            passed_message = payload
+            print(passed_message)
+
             while bfs_queue:
                 node = bfs_queue.popleft()
 
-                message_content = payload['message_content']
-                return_url = payload['return_url']
+                message_content = passed_message['message_content']
+                return_url = passed_message['return_url']
                 message_type = message_content['type']
                 is_filter_integration = node.is_filter
                 send_to_channel = True #node.send_to_channel
@@ -88,6 +90,7 @@ class Dag:
 
                     try:
                         integration_response = send_to_filter_integration(integration_target_url, request_obj)
+                        # passed_message['message_content'] = integration_response
                     except:
                         print(f"{node.name} Integration unrecheable")
                         continue
@@ -101,7 +104,6 @@ class Dag:
                     except:
                         print("Failed to send to Telex channel")
                         continue
-
 
                 for child in node.children:
                     if child not in visited:
@@ -128,9 +130,9 @@ if __name__ == "__main__":
         
     integrations = get_cached_integrations()
     dag = Dag(integrations)
-    dag.print_graph()
+    # dag.print_graph()
 
-    msg_data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eI love boobs man\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
+    msg_data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eFuck! I hate niggas\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
     channel_data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","thread_id":"","user_id":"","return_url":"https://api.staging.telex.im/v1/backend-queue/return","message":"test_webhook_url","type":"webhook"}
 
     dag.process_message(msg_data)

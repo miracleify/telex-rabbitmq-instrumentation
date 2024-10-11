@@ -1,30 +1,28 @@
 import requests
-import json
+from collections import deque
 from helpers import send_to_telex_channel, send_to_filter_integration
+
 
 class Node:
     def __init__(self, data):
         self.id = data['id']
         self.name = data['name']
         self.settings = data['settings'] or {}
+        self.is_filter = data['is_filter']
+        self.send_to_channel = data['to_channel']
 
         self.details = None
         self.children = []
         self.parent = None
 
+
         json_url = data['json_url']
         integration_json = requests.get(json_url).json()['data']
 
-        
         try:
-            self.details = {
-                "target_url": integration_json['target_url'],
-                "is_filter": data['is_filter'],
-                "send_to_channel": data['to_channel']
-            }
+            self.target_url = integration_json['target_url']
         except:
             pass
-
 
     def add_child(self, child):
         self.children.append(child)
@@ -66,41 +64,74 @@ class Dag:
             print_node(root)
 
     def process_message(self, payload):
-        for node in self.root_nodes:
-            message_content = payload['message_content']
-            return_url = payload['return_url']
-            message_type = message_content['type']
-            is_filter_integration = node.details['is_filter']
-            send_to_channel = True #node.details['send_to_channel']
+        for rootnode in self.root_nodes:
+            bfs_queue = deque([rootnode])
+            visited = set([rootnode])
 
-            integration_response = None
+            while bfs_queue:
+                node = bfs_queue.popleft()
 
-            if is_filter_integration:
-                request_obj = {
-                    "message_content": message_content,
-                    "settings": node.settings
-                }
-                integration_target_url = node.details['target_url']
-                integration_response = send_to_filter_integration(integration_target_url, request_obj)
+                message_content = payload['message_content']
+                return_url = payload['return_url']
+                message_type = message_content['type']
+                is_filter_integration = node.is_filter
+                send_to_channel = True #node.send_to_channel
 
-            if message_type == 'message/thread' and send_to_channel:
-                message_content['message'] = integration_response['message']
-                send_to_telex_channel(return_url, message_content)
-            elif message_type == 'webhook' and send_to_channel:
-                pass
+                integration_response = None
 
-            # for child in node.children:
-            #     self.process_message(payload)
+                if is_filter_integration:
+                    request_obj = {
+                        "message_content": message_content,
+                        "settings": node.settings
+                    }
+                    integration_target_url = node.target_url
+
+                    try:
+                        integration_response = send_to_filter_integration(integration_target_url, request_obj)
+                    except:
+                        print(f"{node.name} Integration unrecheable")
+                        continue
+
+                    try:
+                        if message_type == 'message/thread' and send_to_channel:
+                            message_content['message'] = integration_response['message']
+                            send_to_telex_channel(return_url, message_content)
+                        elif message_type == 'webhook' and send_to_channel:
+                            pass
+                    except:
+                        print("Failed to send to Telex channel")
+                        continue
+
+
+                for child in node.children:
+                    if child not in visited:
+                        visited.add(child)
+                        bfs_queue.append(child)
 
 
 if __name__ == "__main__":
     from database import fetch_rows
-    integrations = fetch_rows("SELECT * FROM dag")
+    import redis
+    import json
+    redis_client = redis.Redis(host='localhost', port=6379, db=0)
+
+    def get_cached_integrations():
+        cache_key = "dag_integrations"
+        cached_data = redis_client.get(cache_key)
+        
+        if cached_data:
+            return json.loads(cached_data)
+        else:
+            integrations = fetch_rows("SELECT * FROM dag")
+            redis_client.setex(cache_key, 3600, json.dumps(integrations))  # Cache for 1 hour
+            return integrations
+        
+    integrations = get_cached_integrations()
     dag = Dag(integrations)
-    # dag.print_graph()
+    dag.print_graph()
 
     msg_data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eI love boobs man\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
     channel_data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","thread_id":"","user_id":"","return_url":"https://api.staging.telex.im/v1/backend-queue/return","message":"test_webhook_url","type":"webhook"}
 
     dag.process_message(msg_data)
-    dag.process_message(channel_data)
+    # dag.process_message(channel_data)

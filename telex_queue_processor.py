@@ -11,6 +11,7 @@ load_dotenv()
 
 broker_url = os.getenv('CELERY_BROKER_URL')
 backend_url = os.getenv('CELERY_BACKEND_URL')
+main_queue = os.getenv('MAIN_QUEUE')
 
 app = Celery(
     'telex_queue_processor',
@@ -19,7 +20,7 @@ app = Celery(
 )
 
 app.conf.task_queues = (
-    Queue('telex_integrations'),
+    Queue(main_queue),
 )
 
 @app.task(name='telex_queue_processor.handle_new_message')

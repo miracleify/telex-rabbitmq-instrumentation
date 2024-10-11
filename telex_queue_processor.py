@@ -30,6 +30,10 @@ def new_message_task(data):
     return_url = data['return_url']
     message_type = message_content['type']
 
+    if not(channel_id):
+        return "No channel id supplied, exiting early"
+
+
     integrations = fetch_rows("SELECT * \
 FROM organisation_channels_integrations AS chan_int \
 LEFT JOIN integrations AS int ON chan_int.integration_id = int.id \
@@ -49,12 +53,13 @@ WHERE chan_int.channel_id = %s", (channel_id,))
         }
 
         response = send_to_filter_integration(integration_target_url, integration_request_object)
-
-        if message_type == 'message/thread':
-            message_content['message'] = response['message']
-            send_to_telex_channel(return_url, message_content)
-        elif message_type == 'webhook':
-            send_to_telex_channel(return_url, response)
+        
+        if response:
+            if message_type == 'message/thread':
+                message_content['message'] = response['message']
+                send_to_telex_channel(return_url, message_content)
+            elif message_type == 'webhook':
+                send_to_telex_channel(return_url, response)
 
     return "Processed new task"
 

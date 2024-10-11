@@ -3,24 +3,32 @@ import json
 from logger import logger
 
 def fetch_integration_details(json_url):
-    response = requests.get(json_url)
-    response_json = response.json()
-    response_data = response_json['data']
+    try:
+        response = requests.get(json_url)
+        response_json = response.json()
+        response_data = response_json['data']
+    except Exception as e:
+        print("An error occured", e)
 
     return {
-        "target_url": response_data['target_url']
+        "target_url": response_data.get('target_url', None)
     }
 
 
 def send_to_filter_integration(target_url, message_content):
-    response = requests.post(target_url, data=json.dumps(message_content))
-    response.raise_for_status()  
-    
+    if not(target_url):
+        return None
+
     try:
+        response = requests.post(target_url, data=json.dumps(message_content))
+        response.raise_for_status()  
+    
         return response.json()
     except ValueError: 
         logger.error("Response content is not valid JSON: %s", response.text)
         return None
+    except Exception as e:
+        print("An error occured", e)
 
 def send_to_telex_channel(target_url, message_content):
     response = requests.post(target_url, data=json.dumps(message_content))

@@ -55,7 +55,7 @@ WHERE chan_int.channel_id = %s", (channel_id,))
         response = send_to_filter_integration(integration_target_url, integration_request_object)
         
         if response:
-            if message_type == 'message/thread':
+            if message_type == 'message/thread' or message_type == 'message':
                 message_content['message'] = response['message']
                 send_to_telex_channel(return_url, message_content)
             elif message_type == 'webhook':

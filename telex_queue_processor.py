@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 import os
 from database import fetch_rows
 from helpers import fetch_integration_details, send_to_filter_integration, send_to_telex_channel
+from helpers import send_to_output_integration
 from logger import logger
 from dag import Dag
 
@@ -34,10 +35,11 @@ def new_message_task(data):
         return "No channel id supplied, exiting early"
 
 
-    integrations = fetch_rows("SELECT * \
+    integrations = fetch_rows("SELECT chan_int.org_id, chan_int.channel_id, int.json_url, int.integration_type \
 FROM organisation_channels_integrations AS chan_int \
 LEFT JOIN integrations AS int ON chan_int.integration_id = int.id \
-WHERE chan_int.channel_id = %s", (channel_id,))
+WHERE chan_int.is_active = 't' \
+AND chan_int.channel_id = %s", (channel_id,))
     
 
     # integration_graph = Dag(integrations)
@@ -49,17 +51,26 @@ WHERE chan_int.channel_id = %s", (channel_id,))
 
         integration_request_object = {
             "message_content": message_content,
-            "settings": {}
+            "settings": {
+                "organisation_id": integration['org_id'],
+                "channel_id": integration['channel_id']
+            }
         }
 
-        response = send_to_filter_integration(integration_target_url, integration_request_object)
-        
-        if response:
-            if message_type == 'message/thread' or message_type == 'message':
-                message_content['message'] = response['message']
-                send_to_telex_channel(return_url, message_content)
-            elif message_type == 'webhook':
-                send_to_telex_channel(return_url, response)
+        if integration['integration_type'] == 'filter':
+            try:
+                response = send_to_filter_integration(integration_target_url, integration_request_object)
+                
+                if response:
+                    if message_type == 'message/thread' or message_type == 'message':
+                        message_content['message'] = response['message']
+                        send_to_telex_channel(return_url, message_content)
+                    elif message_type == 'webhook':
+                        send_to_telex_channel(return_url, response)
+            except:
+                pass
+        else:
+            send_to_output_integration(integration_target_url, integration_request_object)
 
     return "Processed new task"
 

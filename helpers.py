@@ -40,6 +40,11 @@ def send_to_telex_channel(target_url, message_content):
         logger.error("Response content is not valid JSON: %s", response.text)
         return None
 
+def send_to_output_integration(target_url, message_content):
+    response = requests.post(target_url, data=json.dumps(message_content))
+    response.raise_for_status() 
+    
+
 if __name__ == "__main__":
     message_content = {
         "message_content": {

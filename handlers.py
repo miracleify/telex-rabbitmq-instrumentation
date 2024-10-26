@@ -1,6 +1,10 @@
+import requests
+import threading
+import json
 from helpers import fetch_integration_details, send_to_filter_integration, send_to_telex_channel
-from helpers import send_to_output_integration
 from logger import logger
+
+json_url_cache = {}
 
 def preprocess(integration, message_content):
     integration_details = fetch_integration_details(integration['json_url'])
@@ -15,7 +19,44 @@ def preprocess(integration, message_content):
     }
     return integration_target_url, integration_request_object
 
-def handle_filter_integration(integration, message_type, message_content, return_url):
+def send_message(output_details, org_id, message_content):
+    json_url = output_details["json_url"]
+    target_channel_url = None
+
+    try:
+        if json_url in json_url_cache:
+            target_channel_url = json_url_cache[json_url]
+        else:
+            integration_details = requests.get(json_url)
+            if integration_details.status_code != 200:
+                logger.error(f"Failed to fetch integration details from {json_url}: {integration_details.status_code}")
+                return  
+
+            integration_data = integration_details.json()
+            target_channel_url = integration_data['data']['target_channel_url']
+            json_url_cache[json_url] = target_channel_url
+
+        request_obj = {
+            "message_content": message_content,
+            "settings": {
+                "organisation_id": org_id,
+                "channel_id": output_details["channel_id"]
+            }
+        }
+        
+        response = requests.post(target_channel_url, data=json.dumps(request_obj))
+        if response.status_code != 200:
+            logger.error(f"Failed to send message to {target_channel_url} with request body {json.dumps(request_obj)}: {response.status_code}")
+
+    except Exception as e:
+        logger.error(f"An error occurred while sending message: {e}")
+
+def send_to_output_channels(org_id, integration_output_data, message_content):
+    for output_details in integration_output_data:
+        thread = threading.Thread(target=send_message, args=(output_details, org_id, message_content))
+        thread.start()
+
+def handle_filter_integration(integration, message_content, return_url):
     integration_target_url, integration_request_object = preprocess(integration, message_content)
 
     try:
@@ -24,14 +65,17 @@ def handle_filter_integration(integration, message_type, message_content, return
         if response:
             message_content['message'] = response['message']
             send_to_telex_channel(return_url, message_content)
-    except:
-        pass
+
+            output_thread = threading.Thread(target=send_to_output_channels, args=(integration['org_id'], integration['integration_output_data'], message_content))
+            output_thread.start()
+    except Exception as e:
+        logger.error(f"Error in handle_filter_integration: {e}")
     finally:
         return message_content
 
-def handle_output_integration(integration, message_type, message_content):
+def handle_output_integration(integration, message_content):
     integration_target_url, integration_request_object = preprocess(integration, message_content)
 
-
-    send_to_output_integration(integration_target_url, integration_request_object)
+    response = requests.post(integration_target_url, data=json.dumps(integration_request_object))
+    response.raise_for_status() 
     

@@ -31,12 +31,40 @@ def new_message_task(data):
 
     if not(channel_id):
         return "No channel id supplied, exiting early"
+    
+    query = f"""
+SELECT
+    chan_integration.org_id,
+    chan_integration.channel_id,
+    integrations.json_url,
+    integrations.integration_type,
+    ARRAY_AGG (
+        CASE
+            WHEN integrations.integration_type = 'm' THEN json_build_object(
+                'channel_id', int_output_channel.int_channel_id,
+                'json_url', (
+                    SELECT json_url
+                    FROM integrations sub_integration
+                    WHERE sub_integration.id = int_output_channel.output_id
+                )
+            )
+        END
+    ) AS integration_output_data
+FROM
+    organisation_channels_integrations AS chan_integration
+    LEFT JOIN integration_channels AS int_output_channel ON chan_integration.channel_id = int_output_channel.channel_id
+    LEFT JOIN integrations ON chan_integration.integration_id = integrations.id
+WHERE
+    chan_integration.is_active = 't'
+    AND chan_integration.channel_id = %s
+GROUP BY
+    chan_integration.org_id,
+    chan_integration.channel_id,
+    integrations.json_url,
+    integrations.integration_type;
+"""
 
-    integrations = fetch_rows("SELECT chan_int.org_id, chan_int.channel_id, int.json_url, int.integration_type \
-FROM organisation_channels_integrations AS chan_int \
-LEFT JOIN integrations AS int ON chan_int.integration_id = int.id \
-WHERE chan_int.is_active = 't' \
-AND chan_int.channel_id = %s", (channel_id,))
+    integrations = fetch_rows(query, (channel_id,))
     
     integrations.sort(key=lambda x: x['integration_type'] != 'm')
     
@@ -44,7 +72,6 @@ AND chan_int.channel_id = %s", (channel_id,))
         if integration['integration_type'] == 'm':
             modified_message = handle_filter_integration(
                 integration=integration,
-                message_type=message_type,
                 message_content=message_content,
                 return_url=return_url
             )
@@ -52,14 +79,8 @@ AND chan_int.channel_id = %s", (channel_id,))
         else:
             handle_output_integration(
                 integration=integration,
-                message_type=message_type,
                 message_content=message_content,
             )
 
     return "Processed new task"
 
-# if __name__ == '__main__':
-#     data = {"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message_content":{"channel_id":"0192142c-5969-7a42-8f27-e27d678bfe21","message":"\u003cp\u003eI love boobs man\u003c/p\u003e\u003cp\u003e\u003c/p\u003e","thread_id":"0192752c-11e0-7734-a01c-8ac9e58c8248","type":"message/thread","user_id":"0192142c-02cc-7a41-b8bf-d0b7dc73d91b"},"return_url":"https://api.staging.telex.im/api/v1/channels/backend-queue"}
-#     new_message_task(data)
-
-# SELECT chan_int.org_id, chan_int.channel_id, int.json_url, int.integration_type FROM organisation_channels_integrations AS chan_int LEFT JOIN integrations AS int ON chan_int.integration_id = int.id WHERE chan_int.is_active = 't' AND chan_int.channel_id = %s

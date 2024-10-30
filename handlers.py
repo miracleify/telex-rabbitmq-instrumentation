@@ -64,7 +64,9 @@ def handle_filter_integration(integration, message_content, return_url):
 
         if response:
             message_content['message'] = response['message']
-            send_to_telex_channel(return_url, message_content)
+
+            if integration['send_back']:
+                send_to_telex_channel(return_url, message_content)
 
             output_thread = threading.Thread(target=send_to_output_channels, args=(integration['org_id'], integration['integration_output_data'], message_content))
             output_thread.start()
@@ -73,8 +75,11 @@ def handle_filter_integration(integration, message_content, return_url):
     finally:
         return message_content
 
-def handle_output_integration(integration, message_content):
+def handle_output_integration(integration, message_content, return_url):
     integration_target_url, integration_request_object = preprocess(integration, message_content)
+
+    if integration['send_back']:
+        send_to_telex_channel(return_url, message_content)
 
     response = requests.post(integration_target_url, data=json.dumps(integration_request_object))
     response.raise_for_status() 

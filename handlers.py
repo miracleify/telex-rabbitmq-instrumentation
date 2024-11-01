@@ -1,9 +1,11 @@
 import requests
 import threading
 import json
-from helpers import fetch_integration_details, send_to_filter_integration, send_to_telex_channel
+import time
+from helpers import fetch_integration_details, send_to_filter_integration
 from logger import logger
 
+json_url_cache_expiry = 3600 # 1 hour
 json_url_cache = {}
 
 def preprocess(integration, message_content):
@@ -24,8 +26,9 @@ def send_message(output_details, org_id, message_content):
     target_channel_url = None
 
     try:
-        if json_url in json_url_cache:
-            target_channel_url = json_url_cache[json_url]
+        current_time = time.time()
+        if json_url in json_url_cache and (current_time - json_url_cache[json_url]['timestamp'] < json_url_cache_expiry):
+            target_channel_url = json_url_cache[json_url]['url']
         else:
             integration_details = requests.get(json_url)
             if integration_details.status_code != 200:
@@ -34,7 +37,10 @@ def send_message(output_details, org_id, message_content):
 
             integration_data = integration_details.json()
             target_channel_url = integration_data['data']['target_channel_url']
-            json_url_cache[json_url] = target_channel_url
+            json_url_cache[json_url] = {
+                'url': target_channel_url,
+                'timestamp': current_time
+            }
 
         request_obj = {
             "message_content": message_content,
@@ -56,7 +62,7 @@ def send_to_output_channels(org_id, integration_output_data, message_content):
         thread = threading.Thread(target=send_message, args=(output_details, org_id, message_content))
         thread.start()
 
-def handle_filter_integration(integration, message_content, return_url):
+def handle_filter_integration(integration, message_content):
     integration_target_url, integration_request_object = preprocess(integration, message_content)
 
     try:
@@ -65,8 +71,6 @@ def handle_filter_integration(integration, message_content, return_url):
         if response:
             message_content['message'] = response['message']
 
-            if integration['send_back']:
-                send_to_telex_channel(return_url, message_content)
 
             output_thread = threading.Thread(target=send_to_output_channels, args=(integration['org_id'], integration['integration_output_data'], message_content))
             output_thread.start()
@@ -74,13 +78,14 @@ def handle_filter_integration(integration, message_content, return_url):
         logger.error(f"Error in handle_filter_integration: {e}")
     finally:
         return message_content
+    
+def send_output_integration_message(integration_target_url, integration_request_object):
+    response = requests.post(integration_target_url, data=json.dumps(integration_request_object))
+    response.raise_for_status()
 
-def handle_output_integration(integration, message_content, return_url):
+
+def handle_output_integration(integration, message_content):
     integration_target_url, integration_request_object = preprocess(integration, message_content)
 
-    if integration['send_back']:
-        send_to_telex_channel(return_url, message_content)
-
-    response = requests.post(integration_target_url, data=json.dumps(integration_request_object))
-    response.raise_for_status() 
-    
+    thread = threading.Thread(target=send_output_integration_message, args=(integration_target_url, integration_request_object))
+    thread.start()

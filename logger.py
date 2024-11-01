@@ -4,8 +4,9 @@ from logging.handlers import TimedRotatingFileHandler
 
 os.makedirs("logs", exist_ok=True)
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-logger.setLevel(logging.DEBUG)
+logger.setLevel(logging.INFO)
 
 file_handler = TimedRotatingFileHandler(
     "logs/queue_processor.log",

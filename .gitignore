@@ -1,5 +1,5 @@
 .env
 .venv
 __pycache__
-ignored
 dump.rdb
+celerybeat-schedule.db

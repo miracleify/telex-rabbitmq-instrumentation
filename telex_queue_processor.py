@@ -1,5 +1,6 @@
 import os
 import json
+import requests
 from celery import Celery
 from kombu import Queue
 from datetime import timedelta
@@ -7,7 +8,6 @@ from cachetools import TTLCache
 from dotenv import load_dotenv
 from database import fetch_rows
 from logger import logger
-from Integrations import IntervalIntegration
 from handlers import handle_filter_integration, handle_output_integration
 from helpers import send_to_telex_channel
 
@@ -17,7 +17,6 @@ broker_url = os.getenv('CELERY_BROKER_URL')
 backend_url = os.getenv('CELERY_BACKEND_URL')
 main_queue = os.getenv('MAIN_QUEUE')
 
-interval_integrations = IntervalIntegration()
 cache = TTLCache(maxsize=500, ttl=300)
 
 app = Celery(
@@ -26,49 +25,144 @@ app = Celery(
     backend=backend_url,
 )
 
-app.conf.task_queues = (
-    Queue(main_queue),
-)
-
-app.conf.beat_schedule = {
-    'send-to-downstream-integrations': {
-        'task': 'telex_queue_processor.send_to_downstream_integrations',
-        'schedule': timedelta(seconds=100000),
-    },
-    'interval-task': {
-        'task': 'telex_queue_processor.refetch_integrations',
-        'schedule': timedelta(minutes=5),
-    },
-}
-
 app.conf.timezone = 'UTC'
 
-@app.task(name='telex_queue_processor.send_to_downstream_integrations')
-def send_to_downstream_integrations():
-    try:
-        logger.info("Send to downstream integrations successfully.")
-    except Exception as e:
-        logger.error(f"Failed to write to file: {e}")
+app.conf.task_default_queue = main_queue
+
+app.conf.beat_schedule = {
+    'interval-task': {
+        'task': 'telex_queue_processor.refetch_integrations',
+        'schedule': timedelta(minutes=1),
+    },
+    "job-10-seconds": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(seconds=10),
+        "args": ["job_10_seconds"]
+    },
+    "job-30-seconds": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(seconds=30),
+        "args": ["job_30_seconds"]
+    },
+    "job-1-minute": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=1),
+        "args": ["job_1_minute"]
+    },
+    "job-2-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=2),
+        "args": ["job_2_minutes"]
+    },
+    "job-5-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=5),
+        "args": ["job_5_minutes"]
+    },
+    "job-10-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=10),
+        "args": ["job_10_minutes"]
+    },
+    "job-15-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=15),
+        "args": ["job_15_minutes"]
+    },
+    "job-30-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=30),
+        "args": ["job_30_minutes"]
+    },
+    "job-1-hour": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(hours=1),
+        "args": ["job_1_hour"]
+    }
+}
+
 
 @app.task(name="telex_queue_processor.refetch_integrations")
-def refetch_integratoins():
+def refetch_integrations():
     try:
         query = f"""
-    SELECT
-        org_chan_int.is_active, 
-        int.name, 
-        int.json_url 
-    FROM 
-        organisation_channels_integrations AS org_chan_int 
-        LEFT JOIN integrations AS int ON org_chan_int.integration_id = int.id 
-        LEFT JOIN integrations_settings as int_set ON org_chan_int.integration_id = int_set.integration_id
-    WHERE int.integration_type = 'i';
+SELECT
+    chan_int_set.channel_id,
+    int.json_url,
+    JSON_AGG(
+        JSON_BUILD_OBJECT(form_field_label, form_field_value)
+    ) AS json_fields
+FROM 
+    channel_integration_settings AS chan_int_set
+    LEFT JOIN integrations AS int ON int.id = chan_int_set.integration_id
+WHERE
+    chan_int_set.org_id = '01921344-629f-77b1-9204-7f2bf8b1622c'
+GROUP BY 
+    int.json_url,
+    chan_int_set.channel_id;
     """
         
-        integrations = fetch_rows(query)
-        interval_integrations.update_integrations(integrations)
+        # integrations = fetch_rows(query)
+        # interval_integrations.update_integrations(integrations)
     except Exception as e:
         logger.error(e)
+
+
+monitored_urls = {
+    "every 10 seconds": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://webhook.site/da88e6e2-df37-4b38-a689-6763ece3f81d", "interval": "every 10 seconds"},
+    ],
+    "every 30 seconds": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://webhook.site/da88e6e2-df37-4b38-a689-6763ece3f81d", "interval": "every 30 seconds"},
+    ],
+    "every 1 minute": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://twitter.com", "interval": "every 1 minute"},
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://aiforhomework.com", "interval": "every 1 minute"},
+    ],
+    "every 10 minutes": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://osinachi.me", "interval": "every 10 minutes"},
+    ],
+    "every 1 hour": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://facebook.com", "interval": "every 1 hour"},
+    ],
+    "every 15 minutes": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://telex.im", "interval": "every 15 minutes"},
+    ],
+    "every 2 minutes": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://remote.bingo", "interval": "every 2 minutes"},
+    ],
+    "every 30 minutes": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://delve.fun", "interval": "every 30 minutes"},
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://hng.tech", "interval": "every 30 minutes"},
+    ],
+    "every 5 minutes": [
+        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://tifi.tv", "interval": "every 5 minutes"},
+    ],
+}
+
+@app.task(name='telex_queue_processor.send_to_integration')
+def send_to_integration(job_id):
+    job_to_interval = {
+        "job_10_seconds": "every 10 seconds",
+        "job_30_seconds": "every 30 seconds",
+        "job_1_minute": "every 1 minute",
+        "job_2_minutes": "every 2 minutes",
+        "job_5_minutes": "every 5 minutes",
+        "job_10_minutes": "every 10 minutes",
+        "job_15_minutes": "every 15 minutes",
+        "job_30_minutes": "every 30 minutes",
+        "job_1_hour": "every 1 hour",
+        "job_6_hours": "every 6 hours",
+        "job_daily_6pm": "every day at 6 pm",
+        "job_daily_12am": "every day at 12 am",
+    }
+
+    interval = job_to_interval.get(job_id)
+    if interval:
+        urls_to_monitor = monitored_urls.get(interval, [])
+        for entry in urls_to_monitor:
+            requests.get(entry['url'])
+            print(f"Sending to {entry['url']} with target {entry['target']}")
 
 
 

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from database import fetch_rows
 from logger import logger
 from handlers import handle_filter_integration, handle_output_integration
-from helpers import send_to_telex_channel
+from helpers import send_to_telex_channel, group_by_interval
 
 load_dotenv()
 
@@ -24,6 +24,8 @@ app = Celery(
     broker=broker_url,
     backend=backend_url,
 )
+
+interval_integrations = {}
 
 app.conf.timezone = 'UTC'
 
@@ -49,36 +51,36 @@ app.conf.beat_schedule = {
         "schedule": timedelta(minutes=1),
         "args": ["job_1_minute"]
     },
-    "job-2-minutes": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=2),
-        "args": ["job_2_minutes"]
-    },
-    "job-5-minutes": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=5),
-        "args": ["job_5_minutes"]
-    },
-    "job-10-minutes": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=10),
-        "args": ["job_10_minutes"]
-    },
-    "job-15-minutes": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=15),
-        "args": ["job_15_minutes"]
-    },
-    "job-30-minutes": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=30),
-        "args": ["job_30_minutes"]
-    },
-    "job-1-hour": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(hours=1),
-        "args": ["job_1_hour"]
-    }
+    # "job-2-minutes": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(minutes=2),
+    #     "args": ["job_2_minutes"]
+    # },
+    # "job-5-minutes": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(minutes=5),
+    #     "args": ["job_5_minutes"]
+    # },
+    # "job-10-minutes": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(minutes=10),
+    #     "args": ["job_10_minutes"]
+    # },
+    # "job-15-minutes": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(minutes=15),
+    #     "args": ["job_15_minutes"]
+    # },
+    # "job-30-minutes": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(minutes=30),
+    #     "args": ["job_30_minutes"]
+    # },
+    # "job-1-hour": {
+    #     "task": "telex_queue_processor.send_to_integration",
+    #     "schedule": timedelta(hours=1),
+    #     "args": ["job_1_hour"]
+    # }
 }
 
 
@@ -88,22 +90,37 @@ def refetch_integrations():
         query = f"""
 SELECT
     chan_int_set.channel_id,
-    int.json_url,
+    int.json_url AS integration_json_url,
+    int.name AS integration_name,
+    webhooks.webhook_url,
     JSON_AGG(
-        JSON_BUILD_OBJECT(form_field_label, form_field_value)
-    ) AS json_fields
+        JSON_BUILD_OBJECT(
+            'prefix', SUBSTRING(form_field_label FROM '^[0-9]+'),
+            'key', SUBSTRING(form_field_label FROM '^[0-9]+_(.*)$'),
+            'value', form_field_value
+        )
+    ) AS settings
 FROM 
     channel_integration_settings AS chan_int_set
     LEFT JOIN integrations AS int ON int.id = chan_int_set.integration_id
-WHERE
-    chan_int_set.org_id = '01921344-629f-77b1-9204-7f2bf8b1622c'
+    LEFT JOIN webhooks ON webhooks.channel_id = chan_int_set.channel_id
+    LEFT JOIN organisation_channels_integrations AS org_chan_int 
+        ON org_chan_int.integration_id = chan_int_set.integration_id
+        AND org_chan_int.channel_id = chan_int_set.channel_id
+WHERE 
+    org_chan_int.is_active = true
 GROUP BY 
-    int.json_url,
+    integration_json_url,
+    integration_name,
+    webhooks.webhook_url,
     chan_int_set.channel_id;
     """
-        
-        # integrations = fetch_rows(query)
-        # interval_integrations.update_integrations(integrations)
+
+        global interval_integrations
+
+        rows = fetch_rows(query)
+        interval_integrations = group_by_interval(rows)
+
     except Exception as e:
         logger.error(e)
 
@@ -158,12 +175,50 @@ def send_to_integration(job_id):
     }
 
     interval = job_to_interval.get(job_id)
-    if interval:
-        urls_to_monitor = monitored_urls.get(interval, [])
-        for entry in urls_to_monitor:
-            requests.get(entry['url'])
-            print(f"Sending to {entry['url']} with target {entry['target']}")
+    if not interval:
+        print(f"No interval mapping found for job_id {job_id}")
+        return
+    
+    if not(interval_integrations):
+        print("no data yet in interval_integration")
+        return
+    
+    # Retrieve the channel information for the interval
+    interval_data = interval_integrations.get(interval)
+    if not interval_data:
+        print(f"No data found for interval {interval}")
+        return
+    
+    for channel_data in interval_data:
+        integration_json_url = channel_data['integration_json']
+        integration_name = channel_data['integration_name']
+        webhook_url = channel_data["webhook_endpoint"]
+        settings = channel_data['settings']
 
+        webhook_payload = {
+            "event_name": job_id,
+            "username": integration_name,
+            "status": "success"
+        }
+
+        try:
+            res = requests.get(integration_json_url)
+            res.raise_for_status()
+            res_json = res.json()
+            target_url = res_json.get('data', {}).get('target_url')
+
+            integration_res = requests.post(target_url, json.dumps(settings))
+            integration_res.raise_for_status()
+            integration_res_json = integration_res.json()
+
+            webhook_payload['message'] = json.dumps(integration_res_json)
+
+            # change to post
+            channel_webhook_res = requests.get(webhook_url, params=webhook_payload)
+            channel_webhook_res.raise_for_status()
+            
+        except Exception as e:
+            logger.error("An error occured", e)
 
 
 @app.task(name='telex_queue_processor.handle_new_message')

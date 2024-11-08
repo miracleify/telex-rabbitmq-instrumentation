@@ -16,7 +16,7 @@ jobs:
         run: echo "$SSH_KEY" > sshkey.pem && chmod 600 sshkey.pem
       - name: ssh into server
         run: |
-          ssh -o StrictHostChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST << 'EOF'
+          ssh -o StrictHostKeyChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST << 'EOF'
               for dir in staging prod; do
                   cd ~/deployments/queue_processor/$dir || exit
                   git reset --hard

@@ -19,6 +19,8 @@ load_dotenv()
 broker_url = os.getenv('CELERY_BROKER_URL')
 backend_url = os.getenv('CELERY_BACKEND_URL')
 main_queue = os.getenv('MAIN_QUEUE')
+redis_port = os.getenv('REDIS_PORT')
+redis_db = os.getenv('REDIS_DB')
 
 cache = TTLCache(maxsize=500, ttl=300)
 
@@ -28,7 +30,7 @@ app = Celery(
     backend=backend_url,
 )
 
-redis_client = redis.Redis(host='localhost', port=6379, db=12)
+redis_client = redis.Redis(host='localhost', port=redis_port, db=redis_db)
 
 app.conf.timezone = 'UTC'
 

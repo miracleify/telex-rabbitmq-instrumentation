@@ -2,7 +2,8 @@ import requests
 import threading
 import json
 import time
-from helpers import fetch_integration_details, send_to_filter_integration
+from helpers import send_to_filter_integration
+from services.fetch_integration_details import fetch_integration_details
 from logger import logger
 
 json_url_cache_expiry = 3600 # 1 hour

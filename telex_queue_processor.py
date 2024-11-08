@@ -1,6 +1,7 @@
 import os
 import json
 import requests
+import redis
 from celery import Celery
 from kombu import Queue
 from datetime import timedelta
@@ -9,7 +10,9 @@ from dotenv import load_dotenv
 from database import fetch_rows
 from logger import logger
 from handlers import handle_filter_integration, handle_output_integration
-from helpers import send_to_telex_channel, group_by_interval
+from helpers import send_to_telex_channel
+from services.fetch_integration_details import fetch_integration_details
+from services.group_by_interval import group_by_interval
 
 load_dotenv()
 
@@ -25,7 +28,7 @@ app = Celery(
     backend=backend_url,
 )
 
-interval_integrations = {}
+redis_client = redis.Redis(host='localhost', port=6379, db=12)
 
 app.conf.timezone = 'UTC'
 
@@ -36,51 +39,41 @@ app.conf.beat_schedule = {
         'task': 'telex_queue_processor.refetch_integrations',
         'schedule': timedelta(minutes=1),
     },
-    "job-10-seconds": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(seconds=10),
-        "args": ["job_10_seconds"]
-    },
-    "job-30-seconds": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(seconds=30),
-        "args": ["job_30_seconds"]
-    },
     "job-1-minute": {
         "task": "telex_queue_processor.send_to_integration",
         "schedule": timedelta(minutes=1),
         "args": ["job_1_minute"]
     },
-    # "job-2-minutes": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(minutes=2),
-    #     "args": ["job_2_minutes"]
-    # },
-    # "job-5-minutes": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(minutes=5),
-    #     "args": ["job_5_minutes"]
-    # },
-    # "job-10-minutes": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(minutes=10),
-    #     "args": ["job_10_minutes"]
-    # },
-    # "job-15-minutes": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(minutes=15),
-    #     "args": ["job_15_minutes"]
-    # },
-    # "job-30-minutes": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(minutes=30),
-    #     "args": ["job_30_minutes"]
-    # },
-    # "job-1-hour": {
-    #     "task": "telex_queue_processor.send_to_integration",
-    #     "schedule": timedelta(hours=1),
-    #     "args": ["job_1_hour"]
-    # }
+    "job-5-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=5),
+        "args": ["job_5_minutes"]
+    },
+    "job-30-minutes": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(minutes=30),
+        "args": ["job_30_minutes"]
+    },
+    "job-1-hour": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(hours=1),
+        "args": ["job_1_hour"]
+    },
+    "job-6-hours": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(hours=6),
+        "args": ["job_6_hours"]
+    },
+    "job-12-hours": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(hours=12),
+        "args": ["job_12_hours"]
+    },
+    "job-24-hours": {
+        "task": "telex_queue_processor.send_to_integration",
+        "schedule": timedelta(hours=24),
+        "args": ["job_24_hours"]
+    }
 }
 
 
@@ -116,63 +109,26 @@ GROUP BY
     chan_int_set.channel_id;
     """
 
-        global interval_integrations
-
         rows = fetch_rows(query)
-        interval_integrations = group_by_interval(rows)
+        grouped_data = group_by_interval(rows)
+        redis_client.set('interval_integrations', json.dumps(grouped_data))
 
     except Exception as e:
         logger.error(e)
 
-
-monitored_urls = {
-    "every 10 seconds": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://webhook.site/da88e6e2-df37-4b38-a689-6763ece3f81d", "interval": "every 10 seconds"},
-    ],
-    "every 30 seconds": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://webhook.site/da88e6e2-df37-4b38-a689-6763ece3f81d", "interval": "every 30 seconds"},
-    ],
-    "every 1 minute": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://twitter.com", "interval": "every 1 minute"},
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://aiforhomework.com", "interval": "every 1 minute"},
-    ],
-    "every 10 minutes": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://osinachi.me", "interval": "every 10 minutes"},
-    ],
-    "every 1 hour": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://facebook.com", "interval": "every 1 hour"},
-    ],
-    "every 15 minutes": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://telex.im", "interval": "every 15 minutes"},
-    ],
-    "every 2 minutes": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://remote.bingo", "interval": "every 2 minutes"},
-    ],
-    "every 30 minutes": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://delve.fun", "interval": "every 30 minutes"},
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://hng.tech", "interval": "every 30 minutes"},
-    ],
-    "every 5 minutes": [
-        {"target": "https://system-integration.telex.im/uptime-monitor/", "url": "https://tifi.tv", "interval": "every 5 minutes"},
-    ],
-}
-
 @app.task(name='telex_queue_processor.send_to_integration')
 def send_to_integration(job_id):
     job_to_interval = {
-        "job_10_seconds": "every 10 seconds",
-        "job_30_seconds": "every 30 seconds",
         "job_1_minute": "every 1 minute",
-        "job_2_minutes": "every 2 minutes",
         "job_5_minutes": "every 5 minutes",
-        "job_10_minutes": "every 10 minutes",
-        "job_15_minutes": "every 15 minutes",
         "job_30_minutes": "every 30 minutes",
         "job_1_hour": "every 1 hour",
         "job_6_hours": "every 6 hours",
-        "job_daily_6pm": "every day at 6 pm",
-        "job_daily_12am": "every day at 12 am",
+        "job_12_hours": "every 12 hours",
+        "job_24_hours": "every 24 hours",
     }
+
+    interval_integrations = json.loads(redis_client.get('interval_integrations') or '{}')
 
     interval = job_to_interval.get(job_id)
     if not interval:
@@ -202,10 +158,8 @@ def send_to_integration(job_id):
         }
 
         try:
-            res = requests.get(integration_json_url)
-            res.raise_for_status()
-            res_json = res.json()
-            target_url = res_json.get('data', {}).get('target_url')
+            integration_details = fetch_integration_details(integration_json_url)
+            target_url = integration_details.get('target_url', '')
 
             integration_res = requests.post(target_url, json.dumps(settings))
             integration_res.raise_for_status()

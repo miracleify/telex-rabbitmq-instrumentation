@@ -22,6 +22,7 @@ jobs:
                   git reset --hard
                   git pull origin main
                   bash scripts/update-dependencies.sh
+                  chmod +x start.sh
                   supervisorctl restart queue-processor-$dir
                done
           EOF

@@ -22,7 +22,7 @@ jobs:
                   git reset --hard
                   git pull origin main
                   bash scripts/update-dependencies.sh
-                  pm2 restart queue_processor_$dir
+                  supervisorctl restart queue-processor-$dir
                done
           EOF
       - name: Remove ssh key

@@ -13,12 +13,16 @@ def preprocess(integration, message_content):
     integration_details = fetch_integration_details(integration['json_url'])
     integration_target_url = integration_details['target_url']
 
+    full_settings = dict()
+
+    full_settings["organisation_id"] = integration['org_id']
+    full_settings ["channel_id"] = integration['channel_id']
+
+    full_settings.update(integration_details["settings"])
+
     integration_request_object = {
         "message_content": message_content,
-        "settings": {
-            "organisation_id": integration['org_id'],
-            "channel_id": integration['channel_id']
-        }
+        "settings": full_settings
     }
     return integration_target_url, integration_request_object
 

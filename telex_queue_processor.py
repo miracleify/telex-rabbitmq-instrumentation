@@ -206,7 +206,7 @@ AND oci.channel_id = %s;
     
     integrations = fetch_rows(query, (channel_id,))
     
-    integrations.sort(key=lambda x: x['integration_type'] != 'm')
+    integrations.sort(key=lambda x: x.get('integration_type', None) != 'm')
 
     send_back = False
 

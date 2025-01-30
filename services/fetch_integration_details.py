@@ -28,5 +28,6 @@ def fetch_integration_details(json_url):
         print("An error occured", e)
 
     return {
-        "target_url": response_data.get('target_url', None)
+        "target_url": response_data.get('target_url', None),
+        "integration_type": response_data.get('integration_type', None)
     }

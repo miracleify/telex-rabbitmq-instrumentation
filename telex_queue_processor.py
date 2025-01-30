@@ -187,46 +187,12 @@ def new_message_task(data):
         return "No channel id supplied, exiting early"
     
     query = f"""
-SELECT
-    chan_integration.org_id,
-    chan_integration.channel_id,
-    chan_integration.send_back,
-    integrations.json_url,
-    integrations.integration_type,
-    ARRAY_AGG (
-        CASE
-            WHEN integrations.integration_type = 'm' THEN json_build_object (
-                'channel_id',
-                int_output_channel.int_channel_id,
-                'json_url',
-                (
-                    SELECT json_url
-                    FROM integrations sub_integration
-                    WHERE
-                        sub_integration.id = int_output_channel.output_id
-                )
-            )
-        END
-    ) AS integration_output_data
-FROM
-    organisation_channels_integrations AS chan_integration
-    LEFT JOIN integration_channels AS int_output_channel ON chan_integration.channel_id = int_output_channel.channel_id
-    LEFT JOIN integrations ON chan_integration.integration_id = integrations.id
-    LEFT JOIN organisation_integrations AS org_integration ON chan_integration.org_id = org_integration.org_id
-    AND chan_integration.integration_id = org_integration.integration_id
-WHERE
-    chan_integration.is_active = 't'
-    AND (
-        org_integration.is_active = 't'
-        OR org_integration.is_active IS NULL
-    )
-    AND chan_integration.channel_id = %s
-GROUP BY
-    chan_integration.org_id,
-    chan_integration.channel_id,
-    chan_integration.send_back,
-    integrations.json_url,
-    integrations.integration_type;
+SELECT DISTINCT oci.*, oi.json_url
+FROM "organisation_channels_integrations" AS oci
+LEFT JOIN "organisation_integrations" AS oi 
+    ON oci.integration_id = oi.integration_id
+WHERE oi.json_url IS NOT NULL
+AND oci.channel_id = %s;
 """
     cache_key = f"handle_new_message:{channel_id}"
 
@@ -250,17 +216,30 @@ GROUP BY
         if integration['send_back']:
             send_back = True
 
-        if integration['integration_type'] == 'm':
+        # supporting new changes of having integration type in json
+        integration_type = integration.get("integration_type", None)
+
+        if not(integration_type):
+            json_url = integration.get("json_url", None)
+            if json_url:
+                integration_details = fetch_integration_details(json_url)
+                integration_type_from_json = integration_details.get("integration_type", None)
+
+                if integration_type_from_json == 'modifier':
+                    integration_type = 'm'
+
+        if integration_type == 'm':
             modified_message = handle_filter_integration(
                 integration=integration,
                 message_content=message_content,
             )
             message_content = modified_message
-        elif integration['integration_type'] == 'o':
+        elif integration_type == 'o':
             handle_output_integration(
                 integration=integration,
                 message_content=message_content,
             )
+
 
     if send_back:
         send_to_telex_channel(return_url, message_content)

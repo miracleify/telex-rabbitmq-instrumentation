@@ -24,7 +24,7 @@ def preprocess(integration, integration_settings, message_content):
             integration_settings = integration_settings.get("settings", {})
             
             # TODO: Remove when Cyberguru makes this a non-list
-            if isinstance(integration_settings, list):
+            if isinstance(integration_settings, list) and integration_settings:
                 integration_settings = integration_settings[0]
             
         except json.JSONDecodeError as e:
@@ -32,6 +32,8 @@ def preprocess(integration, integration_settings, message_content):
             logger.error(f"JSON decoding failed: {e}")
 
     integration_settings.update({"organisation_id": integration.get('org_id', None), "channel_id": integration.get('channel_id', None)})
+
+    logger.info("Integration settings is %s", json.dumps(integration_settings, indent=4))
 
     integration_request_object = {
         "message_content": message_content,

@@ -16,29 +16,33 @@ def preprocess(integration, integration_settings, message_content):
     if not integration_target_url:
         return None, None
 
-    logger.info(integration_details)
+    formatted_settings = dict()
     
     if integration_settings:
         try:
             integration_settings = json.loads(integration_settings)
-            integration_settings = integration_settings.get("settings", {})
-            
-            # TODO: Remove when Cyberguru makes this a non-list
-            if isinstance(integration_settings, list) and integration_settings:
-                integration_settings = integration_settings[0]
-            
+            integration_settings = integration_settings.get("settings", None)
+
+            if isinstance(integration_settings, list):
+                for setting in integration_settings:
+                    label_field = setting.get("label", None)
+                    if label_field:
+                        formatted_settings[label_field] = setting.get("default", None)
+            else:
+                logger.warning("Integration settings is not a list, skipping processing.")
+
         except json.JSONDecodeError as e:
-            integration_settings = dict()
-            logger.error(f"JSON decoding failed: {e}")
+            logger.error(f"Failed to decode integration settings JSON: {e}")
 
-    integration_settings.update({"organisation_id": integration.get('org_id', None), "channel_id": integration.get('channel_id', None)})
 
-    logger.info("Integration settings is %s", json.dumps(integration_settings, indent=4))
+    # integration_settings.update({"organisation_id": integration.get('org_id', None), "channel_id": integration.get('channel_id', None)})
+    # logger.info("Integration settings is %s", json.dumps(formatted_settings, indent=4))
 
     integration_request_object = {
         "message_content": message_content,
-        "settings": integration_settings
+        "settings": formatted_settings if len(formatted_settings.keys()) else integration_settings
     }
+    
     return integration_target_url, integration_request_object
 
 def send_message(output_details, org_id, message_content):

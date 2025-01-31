@@ -36,13 +36,13 @@ def preprocess(integration, integration_settings, message_content):
 
 
     # integration_settings.update({"organisation_id": integration.get('org_id', None), "channel_id": integration.get('channel_id', None)})
-    # logger.info("Integration settings is %s", json.dumps(formatted_settings, indent=4))
+    logger.info("Integration settings is %s", json.dumps(formatted_settings, indent=4))
 
     integration_request_object = {
         "message_content": message_content,
         "settings": formatted_settings if len(formatted_settings.keys()) else integration_settings
     }
-    
+
     return integration_target_url, integration_request_object
 
 def send_message(output_details, org_id, message_content):

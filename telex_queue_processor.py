@@ -232,6 +232,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
             json_url = integration.get("json_url", None)
             if json_url:
                 integration_details = fetch_integration_details(json_url)
+                logger.info("json details %s", json.dumps(integration_details))
                 integration_type_from_json = integration_details.get("integration_type", None)
 
                 if integration_type_from_json == 'modifier':

@@ -242,6 +242,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                 integration_settings=integration_settings,
                 message_content=message_content,
             )
+            logger.info("Message after passing through integration %s is %s", json_url, json.dumps(modified_message))
             message_content = modified_message
         elif integration_type == 'o':
             handle_output_integration(
@@ -252,6 +253,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 
 
     if send_back:
+        logger.info("Finished processing message. Output is %s", json.dumps(message_content))
         send_to_telex_channel(return_url, message_content)
 
     return "Finished processing task"

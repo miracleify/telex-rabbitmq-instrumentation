@@ -187,13 +187,21 @@ def new_message_task(data):
         return "No channel id supplied, exiting early"
     
     query = f"""
-SELECT DISTINCT oci.*, oi.json_url
+SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
+    oci.*, 
+    cis.setting_entry,
+    oi.json_url
 FROM "organisation_channels_integrations" AS oci
+LEFT JOIN "custom_integrations_settings" AS cis 
+    ON cis.integration_id = oci.integration_id
 LEFT JOIN "organisation_integrations" AS oi 
     ON oci.integration_id = oi.integration_id
-WHERE oi.json_url IS NOT NULL
-AND oci.channel_id = %s;
+WHERE oci.channel_id = %s
+    AND oi.json_url IS NOT NULL
+    AND oci.is_active = '1'
+ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 """
+
     cache_key = f"handle_new_message:{channel_id}"
 
     if cache_key in cache:
@@ -205,12 +213,11 @@ AND oci.channel_id = %s;
 
     
     integrations = fetch_rows(query, (channel_id,))
-    
     integrations.sort(key=lambda x: x.get('integration_type', None) != 'm')
 
     send_back = False
 
-    logger.info("Processing integration data for %s with integrations %s", channel_id, json.dumps(integrations, indent=2))
+    logger.info("Processing integration data for channel with id: %s", channel_id)
 
     for integration in integrations:
         if integration['send_back']:
@@ -218,6 +225,7 @@ AND oci.channel_id = %s;
 
         # supporting new changes of having integration type in json
         integration_type = integration.get("integration_type", None)
+        integration_settings = integration.get("setting_entry", None)
 
         if not(integration_type):
             json_url = integration.get("json_url", None)
@@ -231,12 +239,14 @@ AND oci.channel_id = %s;
         if integration_type == 'm':
             modified_message = handle_filter_integration(
                 integration=integration,
+                integration_settings=integration_settings,
                 message_content=message_content,
             )
             message_content = modified_message
         elif integration_type == 'o':
             handle_output_integration(
                 integration=integration,
+                integration_settings=integration_settings,
                 message_content=message_content,
             )
 
@@ -244,5 +254,5 @@ AND oci.channel_id = %s;
     if send_back:
         send_to_telex_channel(return_url, message_content)
 
-    return "Processed new task"
+    return "Finished processing task"
 

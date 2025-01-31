@@ -9,22 +9,33 @@ from logger import logger
 json_url_cache_expiry = 3600 # 1 hour
 json_url_cache = {}
 
-def preprocess(integration, message_content):
-    integration_details = fetch_integration_details(integration['json_url'])
-    integration_target_url = integration_details['target_url']
+def preprocess(integration, integration_settings, message_content):
+    integration_details = fetch_integration_details(integration.get('json_url', ''))
+    integration_target_url = integration_details.get('target_url', None)
+
+    if not integration_target_url:
+        return None, None
 
     logger.info(integration_details)
-    full_settings = dict()
-
-    full_settings["organisation_id"] = integration['org_id']
-    full_settings ["channel_id"] = integration['channel_id']
     
-    other_settings = integration_details.get("settings", {})
-    full_settings.update(other_settings)
+    if integration_settings:
+        try:
+            integration_settings = json.loads(integration_settings)
+            integration_settings = integration_settings.get("settings", {})
+            
+            # TODO: Remove when Cyberguru makes this a non-list
+            if isinstance(integration_settings, list):
+                integration_settings = integration_settings[0]
+            
+        except json.JSONDecodeError as e:
+            integration_settings = dict()
+            logger.error(f"JSON decoding failed: {e}")
+
+    integration_settings.update({"organisation_id": integration.get('org_id', None), "channel_id": integration.get('channel_id', None)})
 
     integration_request_object = {
         "message_content": message_content,
-        "settings": full_settings
+        "settings": integration_settings
     }
     return integration_target_url, integration_request_object
 
@@ -69,17 +80,19 @@ def send_to_output_channels(org_id, integration_output_data, message_content):
         thread = threading.Thread(target=send_message, args=(output_details, org_id, message_content))
         thread.start()
 
-def handle_filter_integration(integration, message_content):
-    integration_target_url, integration_request_object = preprocess(integration, message_content)
+def handle_filter_integration(integration, integration_settings, message_content):
+    integration_target_url, integration_request_object = preprocess(integration, integration_settings, message_content)
 
+    if integration_target_url == None:
+        logger.error(f"Target URL not found for integration")
+        return message_content
+    
     try:
         response = send_to_filter_integration(integration_target_url, integration_request_object)
-
         if response:
-            message_content['message'] = response['message']
+            message_content['message'] = response.get('message', None)
 
-
-            output_thread = threading.Thread(target=send_to_output_channels, args=(integration['org_id'], integration['integration_output_data'], message_content))
+            output_thread = threading.Thread(target=send_to_output_channels, args=(integration.get('org_id', None), integration.get('integration_output_data', []), message_content))
             output_thread.start()
     except Exception as e:
         logger.error(f"Error in handle_filter_integration: {e}")
@@ -91,8 +104,8 @@ def send_output_integration_message(integration_target_url, integration_request_
     response.raise_for_status()
 
 
-def handle_output_integration(integration, message_content):
-    integration_target_url, integration_request_object = preprocess(integration, message_content)
+def handle_output_integration(integration, integration_settings, message_content):
+    integration_target_url, integration_request_object = preprocess(integration, integration_settings, message_content)
 
     thread = threading.Thread(target=send_output_integration_message, args=(integration_target_url, integration_request_object))
     thread.start()

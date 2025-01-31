@@ -3,32 +3,61 @@ import json
 from logger import logger
 
 def send_to_filter_integration(target_url, message_content):
-    if not(target_url):
+    if not target_url:
+        logger.error("Target URL is missing.")
         return None
 
     try:
         response = requests.post(target_url, data=json.dumps(message_content))
-        response.raise_for_status()  
-    
+        
+        if response.status_code >= 400:
+            logger.error("HTTP request failed with status %s: %s", response.status_code, response.text)
+            return None
+
         return response.json()
-    except ValueError: 
+    except ValueError:
         logger.error("Response content is not valid JSON: %s", response.text)
-        return None
-    except Exception as e:
-        print("An error occured", e)
+    except requests.RequestException as e:
+        logger.error("Request failed: %s", e)
+    
+    return None
 
 def send_to_telex_channel(target_url, message_content):
-    response = requests.post(target_url, data=json.dumps(message_content))
-    response.raise_for_status() 
-    
-    try:
-        return response.json()
-    except ValueError: 
-        logger.error("Response content is not valid JSON: %s", response.text)
+    if not target_url:
+        logger.error("Target URL is missing.")
         return None
 
-def send_to_output_integration(target_url, message_content):
-    response = requests.post(target_url, data=json.dumps(message_content))
-    response.raise_for_status() 
-    
+    try:
+        response = requests.post(target_url, data=json.dumps(message_content))
+        
+        if response.status_code >= 400:
+            logger.error("HTTP request failed with status %s: %s", response.status_code, response.text)
+            return None
 
+        return response.json()
+    except ValueError:
+        logger.error("Response content is not valid JSON: %s", response.text)
+    except requests.RequestException as e:
+        logger.error("Request failed: %s", e)
+
+    return None
+
+def send_to_output_integration(target_url, message_content):
+    if not target_url:
+        logger.error("Target URL is missing.")
+        return None
+
+    try:
+        response = requests.post(target_url, data=json.dumps(message_content))
+
+        if response.status_code >= 400:
+            logger.error("HTTP request failed with status %s: %s", response.status_code, response.text)
+            return None
+
+        return response.json()
+    except ValueError:
+        logger.error("Response content is not valid JSON: %s", response.text)
+    except requests.RequestException as e:
+        logger.error("Request failed: %s", e)
+
+    return None

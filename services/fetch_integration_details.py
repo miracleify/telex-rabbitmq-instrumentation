@@ -1,33 +1,34 @@
 import time
 import requests
+from cachetools import TTLCache
+from logger import logger
 
-integration_details_cache = {}
-cache_expiration_time = 300 
+integration_details_cache = TTLCache(maxsize=100, ttl=300)
 
 def fetch_integration_details(json_url):
-    current_time = time.time()
-
     if json_url in integration_details_cache:
         cache_entry = integration_details_cache[json_url]
-
-        if current_time - cache_entry["timestamp"] < cache_expiration_time:
-            return {
-                "target_url": cache_entry["data"]["target_url"]
-            }
+        return {
+            "target_url": cache_entry.get('target_url'),
+            "integration_type": cache_entry.get('integration_type')
+        }
     
     try:
         response = requests.get(json_url)
+        if response.status_code != 200:
+            logger.error(f"Failed to fetch data from {json_url} with status code {response.status_code}")
+            return {}
+        
         response_json = response.json()
         response_data = response_json['data']
         
-        integration_details_cache[json_url] = {
-            "data": response_data,
-            "timestamp": current_time
+        integration_details_cache[json_url] = response_data
+        
+        return {
+            "target_url": response_data.get('target_url', None),
+            "integration_type": response_data.get('integration_type', None)
         }
+    
     except Exception as e:
-        print("An error occured", e)
-
-    return {
-        "target_url": response_data.get('target_url', None),
-        "integration_type": response_data.get('integration_type', None)
-    }
+        logger.error(f"An error occurred while fetching data from {json_url}: {e}")
+        return {}

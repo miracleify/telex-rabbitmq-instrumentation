@@ -227,6 +227,8 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
         integration_type = integration.get("integration_type", None)
         integration_settings = integration.get("setting_entry", None)
 
+        logger.info("Integration type: %s", integration_type)
+
         if not(integration_type):
             json_url = integration.get("json_url", None)
             if json_url:
@@ -250,7 +252,6 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                 integration_settings=integration_settings,
                 message_content=message_content,
             )
-
 
     if send_back:
         logger.info("Finished processing message. Output is %s", json.dumps(message_content))

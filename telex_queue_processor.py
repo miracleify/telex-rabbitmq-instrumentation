@@ -227,7 +227,6 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
         integration_type = integration.get("integration_type", None)
         integration_settings = integration.get("setting_entry", None)
 
-        logger.info("Integration type: %s", integration_type)
 
         if not(integration_type):
             json_url = integration.get("json_url", None)
@@ -237,6 +236,11 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 
                 if integration_type_from_json == 'modifier':
                     integration_type = 'm'
+                elif integration_type_from_json == 'output':
+                    integration_type = 'o'
+
+        logger.info("Integration type: %s", integration_type)
+        
 
         if integration_type == 'm':
             modified_message = handle_filter_integration(

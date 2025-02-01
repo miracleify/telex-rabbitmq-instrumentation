@@ -25,13 +25,13 @@ def preprocess(integration, integration_settings, message_content):
         except json.JSONDecodeError as e:
             logger.error(f"Failed to decode integration settings JSON: {e}")
 
-    logger.info("Integration settings is %s", json.dumps(integration_settings, indent=4))
 
     integration_request_object = {
         "message_content": message_content,
         "settings": integration_settings
     }
 
+    logger.info("Integration request object is %s", json.dumps(integration_request_object, indent=4))
     return integration_target_url, integration_request_object
 
 def send_message(output_details, org_id, message_content):

@@ -2,14 +2,18 @@ import logging
 import os
 from logging.handlers import TimedRotatingFileHandler
 
-os.makedirs("logs", exist_ok=True)
+LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../logs")
+
+os.makedirs(LOG_DIR, exist_ok=True)
+
+LOG_FILE = os.path.join(LOG_DIR, "queue_processor.log")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
 file_handler = TimedRotatingFileHandler(
-    "logs/queue_processor.log",
+    LOG_FILE,
     when="midnight",
     interval=1,
     backupCount=7

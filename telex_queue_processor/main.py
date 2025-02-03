@@ -7,12 +7,14 @@ from kombu import Queue
 from datetime import timedelta
 from cachetools import TTLCache
 from dotenv import load_dotenv
-from database import fetch_rows
-from logger import logger
-from handlers import handle_filter_integration, handle_output_integration
-from helpers import send_to_telex_channel
+from telex_queue_processor.core.database import fetch_rows
+from telex_queue_processor.config.logger import logger
+from telex_queue_processor.core.handlers import handle_filter_integration, handle_output_integration
+from telex_queue_processor.core.helpers import send_to_telex_channel
 from services.fetch_integration_details import fetch_integration_details
 from services.group_by_interval import group_by_interval
+from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.services.parallel_processing import process_integrations
 
 load_dotenv()
 
@@ -134,17 +136,17 @@ def send_to_integration(job_id):
 
     interval = job_to_interval.get(job_id)
     if not interval:
-        print(f"No interval mapping found for job_id {job_id}")
+        logger.info(f"No interval mapping found for job_id {job_id}")
         return
     
     if not(interval_integrations):
-        print("no data yet in interval_integration")
+        logger.info("no data yet in interval_integration")
         return
     
     # Retrieve the channel information for the interval
     interval_data = interval_integrations.get(interval)
     if not interval_data:
-        print(f"No data found for interval {interval}")
+        logger.info(f"No data found for interval {interval}")
         return
     
     for channel_data in interval_data:
@@ -177,18 +179,19 @@ def send_to_integration(job_id):
             logger.error("An error occured", e)
 
 
-@app.task(name='telex_queue_processor.handle_new_message')
+@app.task(name='telex_queue_processor.handle_new_message', max_retries=1, default_retry_delay=1)
 def new_message_task(data):
     channel_id = data['channel_id']
     message_content = data['message_content']
     return_url = data['return_url']
+
 
     if not(channel_id):
         return "No channel id supplied, exiting early"
     
     query = f"""
 SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-    oci.*, 
+    oci.is_active, 
     cis.setting_entry,
     oi.json_url
 FROM "organisation_channels_integrations" AS oci
@@ -201,57 +204,61 @@ WHERE oci.channel_id = %s
     AND oci.is_active = '1'
 ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 """
-
-    cache_key = f"handle_new_message:{channel_id}"
-
-    if cache_key in cache:
-        integrations = cache[cache_key]
-        print("integration in cache already lol")
-    else:
-        integrations = fetch_rows(query, (channel_id,))
-        cache[cache_key] = integrations
-
     
-    integrations = fetch_rows(query, (channel_id,))
-    integrations.sort(key=lambda x: x.get('integration_type', None) != 'm')
+    integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
+    
+    # Get both integrations and their JSON content while maintaining the relationship
+    integration_results = process_integrations(integrations)
+    
+    modifier_integrations = []
+    interval_integrations = []
 
-    send_back = False
+    for integration, json_content in integration_results:
+        if json_content is None:
+            continue
+            
+        data = json_content.get("data", None)
+        if not data:
+            continue
 
-    logger.info("Processing integration data for channel with id: %s", channel_id)
-
-    for integration in integrations:
-        if integration['send_back']:
-            send_back = True
-
-        # supporting new changes of having integration type in json
-        integration_type = integration.get("integration_type", None)
-        integration_settings = integration.get("setting_entry", None)
-
-
-        if not(integration_type):
-            json_url = integration.get("json_url", None)
-            if json_url:
-                integration_details = fetch_integration_details(json_url)
-                integration_type = integration_details.get("integration_type", None)
+        if data.get("integration_type") == "modifier":
+            modifier_integrations.append({
+                "target_url": data.get("target_url", None),
+                "setting_entry": integration.setting_entry,  
+                "is_active": integration.is_active
+            })
+        elif data.get("integration_type") == "interval":
+            pass  # TODO: figure out this later
 
 
-        if integration_type == 'modifier':
-            modified_message = handle_filter_integration(
-                integration=integration,
-                integration_settings=integration_settings,
-                message_content=message_content,
-            )
-            message_content = modified_message
-        elif integration_type == 'output':
-            handle_output_integration(
-                integration=integration,
-                integration_settings=integration_settings,
-                message_content=message_content,
-            )
+    for integration in modifier_integrations:
+        if not(integration.get("target_url")): continue
 
-    if send_back:
-        logger.info("Finished processing message. Output is %s", json.dumps(message_content))
+        target_url = integration.get("target_url")
+
+        request_object = {
+            "message": message_content.get("message", ""),
+            "settings": json.loads(integration.get("setting_entry", "{}"))
+        }
+
+        try:
+            response = requests.post(target_url, json=request_object, headers={"Content-Type": "application/json"})
+
+            if response.status_code != 200:
+                logger.error(f"Failed to send message to {target_url} with request body {json.dumps(request_object)}: {response.text} - {response.status_code}")
+                continue
+        except:
+            logger.error(f"Integration failed: {str(e)}")
+
+        try:
+            response_json = response.json()
+            message_content["message"] = response_json.get("message")
+        except:
+            logger.error(f"Failed to parse integration response as JSON")
+            continue
+
+    if len(modifier_integrations):
         send_to_telex_channel(return_url, message_content)
 
-    return "Finished processing task"
+    return "Finished processing new message task"
 

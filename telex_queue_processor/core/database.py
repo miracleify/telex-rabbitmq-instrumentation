@@ -1,0 +1,62 @@
+import os
+from typing import Optional, List, Any, Dict, Tuple, Type
+import psycopg2
+from dotenv import load_dotenv
+from pydantic import SecretStr
+from telex_queue_processor.config.logger import logger
+from telex_queue_processor.models.database import DatabaseConfig, QueryResult
+
+def get_db_config() -> DatabaseConfig:
+    """Create DatabaseConfig from environment variables"""
+    load_dotenv()
+    return DatabaseConfig(
+        hostname=os.getenv('DB_HOSTNAME', ''),
+        database=os.getenv('DB_DATABASE', ''),
+        username=os.getenv('DB_USERNAME', ''),
+        password=SecretStr(os.getenv('DB_PASSWORD', '')),
+        port=int(os.getenv('DB_PORT', 5432))
+    )
+
+def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
+    """Get connection parameters as a dictionary"""
+    return {
+        'host': config.hostname,
+        'database': config.database,
+        'user': config.username,
+        'password': config.password.get_secret_value(),
+        'port': config.port
+    }
+
+def fetch_rows(
+    query: str, 
+    model_class: Type[QueryResult], 
+    params: Optional[Tuple[Any, ...]] = None
+) -> List[QueryResult]:
+    """Fetch rows and return them as Pydantic models"""
+    config = get_db_config()
+    
+    try:
+        with psycopg2.connect(**get_connection_params(config)) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(query, params)
+                rows = cursor.fetchall()
+                colnames = [desc[0] for desc in cursor.description]
+
+                return [
+                    model_class(**dict(zip(colnames, row))) 
+                    for row in rows
+                ]
+
+    except Exception as error:
+        print(f"Error: {error}")
+        return []
+
+# Example usage:
+if __name__ == "__main__":
+    from telex_queue_processor.models.database import User
+    
+    users: List[User] = fetch_rows(
+        "SELECT * FROM users LIMIT 3",
+        User
+    )
+    print([user.model_dump() for user in users])

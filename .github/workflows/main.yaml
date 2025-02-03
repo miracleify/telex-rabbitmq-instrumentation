@@ -1,0 +1,29 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  deploy:
+    env:
+      SSH_USERNAME: ${{ secrets.MAIN_SSH_USERNAME }}
+      SSH_HOST: ${{ secrets.MAIN_SSH_HOST }}
+      SSH_KEY: ${{ secrets.MAIN_SSH_KEY }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create ssh key
+        run: echo "$SSH_KEY" > sshkey.pem && chmod 600 sshkey.pem
+      - name: ssh into server
+        run: |
+          ssh -o StrictHostKeyChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST '
+            cd /var/www/telex_queue_processor || exit
+            git reset --hard
+            git pull origin main
+            bash scripts/update-dependencies.sh
+            chmod +x start.sh
+            supervisorctl restart telex_queue_processor
+          '
+      - name: Remove ssh key
+        run: rm sshkey.pem

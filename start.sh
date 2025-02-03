@@ -3,6 +3,13 @@
 cd $(git rev-parse --show-toplevel)
 source .venv/bin/activate
 
+# Detect if running on Windows
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == CYGWIN* || "$(uname -s)" == MSYS* ]]; then
+    source .venv/Scripts/activate  # Windows activation
+else
+    source .venv/bin/activate  # Linux/Mac activation
+fi
+
 if [ -f .env ]; then
     export $(grep -v '^#' .env | xargs)
 fi

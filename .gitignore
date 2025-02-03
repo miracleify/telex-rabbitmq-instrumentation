@@ -2,4 +2,4 @@
 .venv
 __pycache__
 dump.rdb
-celerybeat-schedule.db
+celerybeat-schedule*

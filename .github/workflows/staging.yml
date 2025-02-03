@@ -16,13 +16,13 @@ jobs:
         run: echo "$SSH_KEY" > sshkey.pem && chmod 600 sshkey.pem
       - name: ssh into server
         run: |
-          ssh -o StrictHostKeyChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST <<EOF
-          cd ~/deployments/queue_processor/staging || exit
-          git reset --hard
-          git pull origin staging
-          bash scripts/update-dependencies.sh
-          chmod +x start.sh
-          supervisorctl restart queue-processor-staging
-EOF
+          ssh -o StrictHostKeyChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST '
+            cd ~/deployments/queue_processor/staging || exit
+            git reset --hard
+            git pull origin staging
+            bash scripts/update-dependencies.sh
+            chmod +x start.sh
+            supervisorctl restart queue-processor-staging
+          '
       - name: Remove ssh key
         run: rm sshkey.pem

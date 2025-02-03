@@ -23,6 +23,6 @@ jobs:
               bash scripts/update-dependencies.sh
               chmod +x start.sh
               supervisorctl restart queue-processor-staging
-        EO
+        EOF
       - name: Remove ssh key
         run: rm sshkey.pem

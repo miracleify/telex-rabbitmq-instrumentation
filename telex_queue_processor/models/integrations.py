@@ -1,14 +1,19 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, HttpUrl, Field
+from pydantic import BaseModel, HttpUrl, Field, field_validator
 from typing import Optional, Union, List
 
 from telex_queue_processor.models.database import QueryResult
 
 class Integration(QueryResult):
-    is_active: bool
-    setting_entry: str
+    setting_entry: str = "{}"
     json_url: str
+
+    @field_validator("setting_entry", mode="before")
+    @classmethod
+    def convert_none_to_empty_list(cls, value):
+        """Convert None to '{}' for setting_entry"""
+        return "{}" if value is None else value
 
     class Config:
         extra = "allow" 

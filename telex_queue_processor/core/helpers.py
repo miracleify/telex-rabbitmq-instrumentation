@@ -1,6 +1,6 @@
 import requests
 import json
-from logger import logger
+from telex_queue_processor.config.logger import logger
 
 def send_to_filter_integration(target_url, message_content):
     if not target_url:

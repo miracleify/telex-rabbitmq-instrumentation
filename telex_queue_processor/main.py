@@ -208,7 +208,6 @@ def new_message_task(data):
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
 
-    if modifier_integrations:
-        send_to_telex_channel(return_url, message_content)
+    send_to_telex_channel(return_url, message_content)
 
     return "Finished processing new message task"

@@ -164,7 +164,8 @@ def new_message_task(data):
         ON oci.integration_id = oi.integration_id
     WHERE oci.channel_id = %s
         AND oi.json_url IS NOT NULL
-        AND oci.is_active = '1'
+        AND oci.is_active = TRUE
+        AND oi.is_active = TRUE
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
     

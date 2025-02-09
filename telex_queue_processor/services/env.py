@@ -7,6 +7,7 @@ def validate_environment():
         'MAIN_QUEUE': os.getenv('MAIN_QUEUE'),
         'REDIS_PORT': os.getenv('REDIS_PORT'),
         'REDIS_DB': os.getenv('REDIS_DB'),
+        'APP_ENV': os.getenv('APP_ENV')
     }
     
     missing_vars = [key for key, value in required_vars.items() if value is None]

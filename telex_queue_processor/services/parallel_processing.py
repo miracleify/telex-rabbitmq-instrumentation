@@ -12,7 +12,13 @@ def get_timeout() -> int:
     """
     Get timeout value based on environment
     """
-    return 10 if os.getenv("APP_ENV") == "dev" else 1
+    app_env = os.getenv("APP_ENV", "dev")
+
+    if app_env == "dev":
+        return 10
+    elif app_env == "staging":
+        return 5
+    return 1
 
 def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integration, Dict[str, Any]]:
     """

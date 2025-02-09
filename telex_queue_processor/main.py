@@ -180,6 +180,8 @@ def new_message_task(data):
         if json_content and json_content.get("data", {}).get("integration_type") == "modifier"
     ]
 
+    logger.info(f"the modifier integrations are {modifier_integrations}")
+
     for integration in modifier_integrations:
         target_url = integration["target_url"]
         if not target_url:
@@ -207,6 +209,10 @@ def new_message_task(data):
         except requests.RequestException as e:
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
+
+    message_content["channel_id"] = channel_id
+
+    logger.info(f"Sending to telex channel {channel_id} with return url {return_url} and message content {json.dumps(message_content)}")
 
     send_to_telex_channel(return_url, message_content)
 

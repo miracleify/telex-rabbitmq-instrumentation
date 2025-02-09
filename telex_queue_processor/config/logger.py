@@ -16,7 +16,7 @@ file_handler = TimedRotatingFileHandler(
     LOG_FILE,
     when="midnight",
     interval=1,
-    backupCount=7
+    backupCount=2
 )
 file_handler.setLevel(logging.DEBUG)
 file_handler.suffix = "%Y-%m-%d"

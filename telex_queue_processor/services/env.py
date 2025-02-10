@@ -1,0 +1,19 @@
+import os
+
+def validate_environment():
+    required_vars = {
+        'CELERY_BROKER_URL': os.getenv('CELERY_BROKER_URL'),
+        'CELERY_BACKEND_URL': os.getenv('CELERY_BACKEND_URL'),
+        'MAIN_QUEUE': os.getenv('MAIN_QUEUE'),
+        'REDIS_PORT': os.getenv('REDIS_PORT'),
+        'REDIS_DB': os.getenv('REDIS_DB'),
+        'APP_ENV': os.getenv('APP_ENV')
+    }
+    
+    missing_vars = [key for key, value in required_vars.items() if value is None]
+    
+    if missing_vars:
+        raise RuntimeError(f"Missing required environment variables: {', '.join(missing_vars)}")
+    
+    return required_vars
+

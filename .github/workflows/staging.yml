@@ -21,7 +21,7 @@ jobs:
             cd ~/deployments/queue_processor/staging || exit
             git reset --hard
             git pull origin staging
-            bash scripts/update-dependencies.sh
+            bash telex_queue_processor/scripts/update-dependencies.sh
             chmod +x start.sh
             supervisorctl restart queue-processor-staging
           '

@@ -1,7 +1,7 @@
 import time
 import requests
 from cachetools import TTLCache
-from logger import logger
+from telex_queue_processor.config.logger import logger
 
 integration_details_cache = TTLCache(maxsize=100, ttl=300)
 

@@ -1,0 +1,19 @@
+import os
+import redis
+from telex_queue_processor.config.logger import logger
+
+def get_redis_client():
+    try:
+        redis_port = int(os.getenv('REDIS_PORT', 6379))  
+        redis_db = int(os.getenv('REDIS_DB', 0))       
+        
+        return redis.Redis(
+            host='localhost',
+            port=redis_port,
+            db=redis_db,
+            decode_responses=True  # Add this if you want strings instead of bytes
+        )
+    except (TypeError, ValueError) as e:
+        logger.error(f"Error initializing Redis client: {e}")
+        raise RuntimeError(f"Invalid Redis configuration: {e}")
+

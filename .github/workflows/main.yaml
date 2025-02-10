@@ -21,7 +21,7 @@ jobs:
             cd /var/www/telex_queue_processor || exit
             git reset --hard
             git pull origin main
-            bash scripts/update-dependencies.sh
+            bash telex_queue_processor/scripts/update-dependencies.sh
             chmod +x start.sh
             supervisorctl restart telex_queue_processor
           '

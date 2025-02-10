@@ -32,16 +32,16 @@ redis_client = get_redis_client()
 app.conf.timezone = 'UTC'
 app.conf.task_default_queue = main_queue
 
-app.conf.beat_schedule = {
-    'interval-task': {
-        'task': 'telex_queue_processor.refetch_integrations',
-        'schedule': timedelta(minutes=1),
-    },
-    "job-1-minute": {
-        "task": "telex_queue_processor.send_to_integration",
-        "schedule": timedelta(minutes=1)
-    },
-}
+# app.conf.beat_schedule = {
+#     'interval-task': {
+#         'task': 'telex_queue_processor.refetch_integrations',
+#         'schedule': timedelta(minutes=1),
+#     },
+#     "job-1-minute": {
+#         "task": "telex_queue_processor.send_to_integration",
+#         "schedule": timedelta(minutes=1)
+#     },
+# }
 
 
 @app.task(name="telex_queue_processor.refetch_integrations")
@@ -170,17 +170,30 @@ def new_message_task(data):
     """
     
     integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
-    integration_results = process_integrations(integrations)
+    
+    modifier_integrations = []
 
-    modifier_integrations = [
-        {
-            "target_url": json_content.get("data", {}).get("target_url"),
-            "setting_entry": integration.setting_entry,  
-        }
-        for integration, json_content in integration_results
-        if json_content and json_content.get("data", {}).get("integration_type") == "modifier"
-    ]
+    for integration in integrations:
+        json_url = integration.json_url
+        if not json_url:
+            continue
 
+        json_content_response = requests.get(json_url)
+        if json_content_response.ok:
+            json_content_obj = json_content_response.json()
+
+            integration_type = json_content_obj.get("data").get("integration_type")
+            settings = json_content_obj.get("data").get("settings")
+            target_url = json_content_obj.get("data").get("target_url", "")
+
+
+            if integration_type == "modifier":
+                modifier_integrations.append({
+                    "target_url": target_url,
+                    "settings": settings
+                })
+                
+ 
     logger.info(f"the modifier integrations are {modifier_integrations}")
 
     for integration in modifier_integrations:
@@ -190,7 +203,7 @@ def new_message_task(data):
 
         request_object = {
             "message": message_content.get("message", ""),
-            "settings": json.loads(integration.get("setting_entry", "{}"))
+            "settings": integration["settings"]
         }
 
         try:

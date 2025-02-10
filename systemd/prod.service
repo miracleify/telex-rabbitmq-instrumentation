@@ -4,8 +4,8 @@ After=network.target
 
 [Service]
 Type=forking
-User=telex
-Group=telex
+User=vicradon
+Group=vicradon
 WorkingDirectory=/var/www/telex_queue_processor/
 Environment=PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/www/telex_queue_processor/"
 ExecStart=/var/www/telex_queue_processor/execute.sh start

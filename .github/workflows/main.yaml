@@ -22,8 +22,8 @@ jobs:
             git reset --hard
             git pull origin main
             bash telex_queue_processor/scripts/update-dependencies.sh
-            chmod +x start.sh
-            supervisorctl restart telex_queue_processor
+            chmod +x execute.sh
+            sudo systemctl restart telex_queue_processor_prod.service
           '
       - name: Remove ssh key
         run: rm sshkey.pem

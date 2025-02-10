@@ -1,0 +1,4 @@
+1. Open the sudoers file sudo visudo
+2. Append this line 
+    username ALL=(ALL) NOPASSWD: /bin/systemctl restart telex_queue_processor_<staging|prod>.service
+3. Thrive

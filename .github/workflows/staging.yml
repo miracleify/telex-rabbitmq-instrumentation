@@ -22,8 +22,8 @@ jobs:
             git reset --hard
             git pull origin staging
             bash telex_queue_processor/scripts/update-dependencies.sh
-            chmod +x start.sh
-            supervisorctl restart queue-processor-staging
+            chmod +x execute.sh
+            sudo systemctl restart telex_queue_processor_staging.service
           '
       - name: Remove ssh key
         run: rm sshkey.pem

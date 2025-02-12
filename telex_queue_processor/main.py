@@ -10,7 +10,7 @@ from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import process_integrations
+from telex_queue_processor.services.parallel_processing import process_filter_integrations
 from telex_queue_processor.services.redis import get_redis_client
 
 load_dotenv()
@@ -32,16 +32,16 @@ redis_client = get_redis_client()
 app.conf.timezone = 'UTC'
 app.conf.task_default_queue = main_queue
 
-# app.conf.beat_schedule = {
-#     'interval-task': {
-#         'task': 'telex_queue_processor.refetch_integrations',
-#         'schedule': timedelta(minutes=1),
-#     },
-#     "job-1-minute": {
-#         "task": "telex_queue_processor.send_to_integration",
-#         "schedule": timedelta(minutes=1)
-#     },
-# }
+app.conf.beat_schedule = {
+    'refetch-interval-integrations': {
+        'task': 'telex_queue_processor.refetch_integrations',
+        'schedule': timedelta(minutes=1),
+    },
+    "execute-interval-integrations": {
+        "task": "telex_queue_processor.execute_interval_integrations",
+        "schedule": timedelta(minutes=1)
+    },
+}
 
 
 @app.task(name="telex_queue_processor.refetch_integrations")
@@ -50,6 +50,7 @@ def refetch_integrations():
         query = f"""
 SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
     cis.setting_entry,
+    oci.channel_id,
     oi.json_url
 FROM "organisation_channels_integrations" AS oci
 LEFT JOIN "custom_integrations_settings" AS cis 
@@ -57,12 +58,13 @@ LEFT JOIN "custom_integrations_settings" AS cis
 LEFT JOIN "organisation_integrations" AS oi 
     ON oci.integration_id = oi.integration_id
 WHERE oi.json_url IS NOT NULL
-    AND oci.is_active = '1'
+    AND oci.is_active = TRUE
+    AND oi.is_active = TRUE
 ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
         rows = fetch_rows(query=query, model_class=Integration)
-        integration_results = process_integrations(rows)
+        integration_results = process_filter_integrations(rows)
 
         interval_integrations = []
         current_time = datetime.now()
@@ -80,14 +82,21 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                     next_execution = next(CronSim(interval, current_time))
                     
                     integration_data = {
+                        "channel_id": integration.channel_id,
                         "target_url": json_content.get("data", {}).get("target_url"),
                         "tick_url": json_content.get("data", {}).get("tick_url"),
                         "interval": interval,
                         "next_execution": next_execution.isoformat() if next_execution else None,
-                        "setting_entry": settings,
+                        "settings": settings
                     }
                     
                     interval_integrations.append(integration_data)
+                    
+                    existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+                    for entry in existing_entries:
+                        entry_data = json.loads(entry)
+                        if entry_data.get('channel_id') == integration.channel_id:
+                            redis_client.zrem('integration_schedule', entry)
                     
                     # Store individual integration data with next_execution as score
                     if next_execution:
@@ -96,14 +105,13 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                             {json.dumps(integration_data): next_execution.timestamp()}
                         )
 
-        logger.info(interval_integrations)
         redis_client.set('interval_integrations', json.dumps(interval_integrations))
 
     except Exception as e:
         logger.error(e)
 
-@app.task(name='telex_queue_processor.send_to_integration')
-def send_to_integration():
+@app.task(name='telex_queue_processor.execute_interval_integrations')
+def execute_interval_integrations():
     try:
         current_time = datetime.now().timestamp()
         
@@ -117,12 +125,19 @@ def send_to_integration():
         for integration_json in due_integrations:
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
-            
+
             if tick_url:
                 # Execute the integration
-                # Your integration execution logic here
+                # TODO: Do this in a thread so the task is distributed
                 logger.info(f"Executing integration with tick_url: {tick_url}")
-                
+                requests.post(
+                    tick_url, 
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "channel_id": integration_data["channel_id"], 
+                        "settings": integration_data["settings"]
+                    }
+                )                
                 # Calculate and update next execution time
                 interval = integration_data.get('interval')
                 if interval:
@@ -140,7 +155,7 @@ def send_to_integration():
             redis_client.zrem('integration_schedule', integration_json)
 
     except Exception as e:
-        logger.error(f"Error in send_to_integration: {e}")
+        logger.error(f"Error in execute_interval_integration: {e}")
         raise
 
 

@@ -44,6 +44,10 @@ stop_celery() {
         echo "Stopping Celery worker (PID: $WORKER_PID)..."
         kill $WORKER_PID
         rm /tmp/celery_worker.pid
+
+        while ps -p $WORKER_PID > /dev/null; do
+            sleep 1
+        done
     fi
 
     if [ -f /tmp/celery_beat.pid ]; then
@@ -51,6 +55,10 @@ stop_celery() {
         echo "Stopping Celery beat (PID: $BEAT_PID)..."
         kill $BEAT_PID
         rm /tmp/celery_beat.pid
+
+        while ps -p $BEAT_PID > /dev/null; do
+            sleep 1
+        done
     fi
 
     echo "Stopped Celery processes."
@@ -80,6 +88,12 @@ status_celery() {
     fi
 }
 
+restart_celery() {
+    echo "Restarting Celery..."
+    stop_celery
+    start_celery
+}
+
 trap stop_celery SIGINT SIGTERM
 
 case "$1" in
@@ -91,6 +105,9 @@ case "$1" in
         ;;
     status)
         status_celery
+        ;;
+    restart)
+        restart_celery
         ;;
     *)
         echo "Usage: $0 {start|stop|status}"

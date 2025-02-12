@@ -38,28 +38,15 @@ def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integrati
         logger.error(f"Error decoding JSON from {integration.json_url}: {str(e)}")
         return integration, None
 
-def process_integrations(integrations: List[Integration], max_workers: int = None) -> List[Tuple[Integration, Dict]]:
+def process_filter_integrations(integrations: List[Integration], max_workers: int = None) -> List[Tuple[Integration, Dict]]:
     """
     Process multiple integrations in parallel while maintaining their relationships
     """
     if max_workers is None:
         max_workers = min(32, mp.cpu_count() * 4)
 
-    max_workers = min(len(integrations), max_workers) if integrations else 1
-
     timeout = get_timeout()
     logger.info(f"Using timeout of {timeout} seconds based on environment")
-
-
-    # Defaulting to a simple fetch when number of integrations is low (1)
-    if len(integrations) == 1:
-        try:
-            integration = integrations[0]
-            return [(integration, fetch_json(integration, timeout))]
-        except Exception as e:
-            logger.error(f"Exception occurred while processing {integration.json_url}: {str(e)}")
-            return [(integration, None)]
-
 
     # Using a thread pool for integration count > 1
     results = []

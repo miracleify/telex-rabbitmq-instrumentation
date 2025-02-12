@@ -181,6 +181,7 @@ def new_message_task(data):
 
     query = """
     SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
+        oci.channel_id,
         cis.setting_entry,
         oi.json_url
     FROM "organisation_channels_integrations" AS oci

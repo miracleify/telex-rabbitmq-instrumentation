@@ -206,6 +206,7 @@ def new_message_task(data):
 
         json_content_response = requests.get(json_url)
         if json_content_response.ok:
+            logger.info("Modifier JSON content response is ok")
             json_content_obj = json_content_response.json()
 
             integration_type = json_content_obj.get("data").get("integration_type")
@@ -258,14 +259,12 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
-
 @app.task(
-    name='telex_queue_processor.handle_interval_processed_message', 
+    name='telex_queue_processor.handle_processed_intervals_message', 
     max_retries=1, 
     default_retry_delay=1,
-    queue=""
 )
-def handle_interval_processed_message(data):
+def handle_processed_intervals_message(data):
     logger.info(data)
 
 

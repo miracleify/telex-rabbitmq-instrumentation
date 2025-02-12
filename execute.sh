@@ -23,27 +23,44 @@ export PYTHONPATH="$PROJECT_ROOT"
 start_celery() {
     cd telex_queue_processor
 
-    echo "Starting Celery worker..."
-    setsid celery -A main worker --loglevel=INFO --concurrency=5 --hostname=${WORKER_NAME} &
-    WORKER_PID=$!
+    echo "Starting new_message Celery worker..."
+    setsid celery -A main worker -Q "$MAIN_QUEUE" --loglevel=INFO --concurrency=5 --hostname=${WORKER_NAME}_main_queue &
+    MAIN_WORKER_PID=$!
+
+    echo "Starting processed_intervals Celery worker..."
+    setsid celery -A main worker -Q "$PROCESSED_INTERVALS_QUEUE" --loglevel=INFO --concurrency=5 --hostname=${WORKER_NAME}_processed_intervals_queue &
+    PROCESSED_INTERVAL_WORKER_PID=$!
 
     echo "Starting Celery beat..."
     setsid celery -A main beat --loglevel=INFO &
     BEAT_PID=$!
 
-    echo $WORKER_PID > /tmp/telex_queue_processor_celery_worker.pid
+    echo $MAIN_WORKER_PID > /tmp/telex_queue_processor_celery_main_worker.pid
+    echo $PROCESSED_INTERVAL_WORKER_PID > /tmp/telex_queue_processor_celery_processed_intervals_worker.pid
     echo $BEAT_PID > /tmp/telex_queue_processor_celery_beat.pid
 
-    echo "Celery worker PID: $WORKER_PID"
+    echo "Celery main worker PID: $MAIN_WORKER_PID"
+    echo "Celery processed interval worker PID: $PROCESSED_INTERVAL_WORKER_PID"
     echo "Celery beat PID: $BEAT_PID"
 }
 
 stop_celery() {
-    if [ -f /tmp/telex_queue_processor_celery_worker.pid ]; then
-        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_worker.pid)
-        echo "Stopping Celery worker (PID: $WORKER_PID)..."
+    if [ -f /tmp/telex_queue_processor_celery_main_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_main_worker.pid)
+        echo "Stopping Celery main worker (PID: $WORKER_PID)..."
         kill $WORKER_PID
-        rm /tmp/telex_queue_processor_celery_worker.pid
+        rm /tmp/telex_queue_processor_celery_main_worker.pid
+
+        while ps -p $WORKER_PID > /dev/null; do
+            sleep 1
+        done
+    fi
+
+    if [ -f /tmp/telex_queue_processor_celery_processed_intervals_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_processed_intervals_worker.pid)
+        echo "Stopping Celery processed intervals worker (PID: $WORKER_PID)..."
+        kill $WORKER_PID
+        rm /tmp/telex_queue_processor_celery_processed_intervals_worker.pid
 
         while ps -p $WORKER_PID > /dev/null; do
             sleep 1
@@ -65,15 +82,26 @@ stop_celery() {
 }
 
 status_celery() {
-    if [ -f /tmp/telex_queue_processor_celery_worker.pid ]; then
-        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_worker.pid)
+    if [ -f /tmp/telex_queue_processor_celery_main_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_main_worker.pid)
         if ps -p $WORKER_PID > /dev/null; then
-            echo "Celery worker is running (PID: $WORKER_PID)"
+            echo "Celery main worker is running (PID: $WORKER_PID)"
         else
-            echo "Celery worker is not running"
+            echo "Celery main worker is not running"
         fi
     else
-        echo "Celery worker is not running"
+        echo "Celery main worker is not running"
+    fi
+
+    if [ -f /tmp/telex_queue_processor_celery_processed_intervals_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_processed_intervals_worker.pid)
+        if ps -p $WORKER_PID > /dev/null; then
+            echo "Celery processed intervals worker is running (PID: $WORKER_PID)"
+        else
+            echo "Celery processed intervals worker is not running"
+        fi
+    else
+        echo "Celery processed intervals worker is not running"
     fi
 
     if [ -f /tmp/telex_queue_processor_celery_beat.pid ]; then

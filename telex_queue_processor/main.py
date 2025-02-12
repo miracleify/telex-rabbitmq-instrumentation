@@ -23,13 +23,13 @@ cache = TTLCache(maxsize=500, ttl=300)
 
 app = Celery(
     'telex_queue_processor',
-    broker=broker_url,
-    backend=backend_url,
+    broker=broker_url
 )
 
 redis_client = get_redis_client()
 
 app.conf.timezone = 'UTC'
+app.conf.task_ignore_result = True
 app.conf.task_default_queue = main_queue
 
 app.conf.beat_schedule = {
@@ -69,8 +69,12 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
         interval_integrations = []
         current_time = datetime.now()
 
+        active_channel_ids = set()
+
         for integration, json_content in integration_results:
             if json_content and json_content.get("data", {}).get("integration_type") == "interval":
+                channel_id = integration.channel_id
+                active_channel_ids.add(channel_id)
                 settings = json.loads(integration.setting_entry).get("settings", [])
                 
                 interval = next(
@@ -104,6 +108,13 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                             'integration_schedule',
                             {json.dumps(integration_data): next_execution.timestamp()}
                         )
+
+        # Clean up deactivated integrations
+        existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+        for entry in existing_entries:
+            entry_data = json.loads(entry)
+            if entry_data.get('channel_id') not in active_channel_ids:
+                redis_client.zrem('integration_schedule', entry)
 
         redis_client.set('interval_integrations', json.dumps(interval_integrations))
 
@@ -246,3 +257,16 @@ def new_message_task(data):
     send_to_telex_channel(return_url, message_content)
 
     return "Finished processing new message task"
+
+
+@app.task(
+    name='telex_queue_processor.handle_interval_processed_message', 
+    max_retries=1, 
+    default_retry_delay=1,
+    queue=""
+)
+def handle_interval_processed_message(data):
+    logger.info(data)
+
+
+    return "Successfully sent interval processed message to Telex!"

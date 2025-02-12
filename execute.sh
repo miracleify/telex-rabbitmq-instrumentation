@@ -31,30 +31,30 @@ start_celery() {
     setsid celery -A main beat --loglevel=INFO &
     BEAT_PID=$!
 
-    echo $WORKER_PID > /tmp/celery_worker.pid
-    echo $BEAT_PID > /tmp/celery_beat.pid
+    echo $WORKER_PID > /tmp/telex_queue_processor_celery_worker.pid
+    echo $BEAT_PID > /tmp/telex_queue_processor_celery_beat.pid
 
     echo "Celery worker PID: $WORKER_PID"
     echo "Celery beat PID: $BEAT_PID"
 }
 
 stop_celery() {
-    if [ -f /tmp/celery_worker.pid ]; then
-        WORKER_PID=$(cat /tmp/celery_worker.pid)
+    if [ -f /tmp/telex_queue_processor_celery_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_worker.pid)
         echo "Stopping Celery worker (PID: $WORKER_PID)..."
         kill $WORKER_PID
-        rm /tmp/celery_worker.pid
+        rm /tmp/telex_queue_processor_celery_worker.pid
 
         while ps -p $WORKER_PID > /dev/null; do
             sleep 1
         done
     fi
 
-    if [ -f /tmp/celery_beat.pid ]; then
-        BEAT_PID=$(cat /tmp/celery_beat.pid)
+    if [ -f /tmp/telex_queue_processor_celery_beat.pid ]; then
+        BEAT_PID=$(cat /tmp/telex_queue_processor_celery_beat.pid)
         echo "Stopping Celery beat (PID: $BEAT_PID)..."
         kill $BEAT_PID
-        rm /tmp/celery_beat.pid
+        rm /tmp/telex_queue_processor_celery_beat.pid
 
         while ps -p $BEAT_PID > /dev/null; do
             sleep 1
@@ -65,8 +65,8 @@ stop_celery() {
 }
 
 status_celery() {
-    if [ -f /tmp/celery_worker.pid ]; then
-        WORKER_PID=$(cat /tmp/celery_worker.pid)
+    if [ -f /tmp/telex_queue_processor_celery_worker.pid ]; then
+        WORKER_PID=$(cat /tmp/telex_queue_processor_celery_worker.pid)
         if ps -p $WORKER_PID > /dev/null; then
             echo "Celery worker is running (PID: $WORKER_PID)"
         else
@@ -76,8 +76,8 @@ status_celery() {
         echo "Celery worker is not running"
     fi
 
-    if [ -f /tmp/celery_beat.pid ]; then
-        BEAT_PID=$(cat /tmp/celery_beat.pid)
+    if [ -f /tmp/telex_queue_processor_celery_beat.pid ]; then
+        BEAT_PID=$(cat /tmp/telex_queue_processor_celery_beat.pid)
         if ps -p $BEAT_PID > /dev/null; then
             echo "Celery beat is running (PID: $BEAT_PID)"
         else
@@ -110,7 +110,7 @@ case "$1" in
         restart_celery
         ;;
     *)
-        echo "Usage: $0 {start|stop|status}"
+        echo "Usage: $0 {start|stop|status|restart}"
         exit 1
         ;;
 esac

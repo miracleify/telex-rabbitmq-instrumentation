@@ -8,7 +8,8 @@ from telex_queue_processor.models.database import QueryResult
 class Integration(QueryResult):
     setting_entry: str = "{}"
     json_url: str
-
+    channel_id: str
+    
     @field_validator("setting_entry", mode="before")
     @classmethod
     def convert_none_to_empty_list(cls, value):

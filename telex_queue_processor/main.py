@@ -1,4 +1,6 @@
 import json
+
+from pydantic import ValidationError
 from cronsim import CronSim
 import requests
 from celery import Celery
@@ -9,8 +11,9 @@ from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import process_integrations
+from telex_queue_processor.services.parallel_processing import process_filter_integrations
 from telex_queue_processor.services.redis import get_redis_client
 
 load_dotenv()
@@ -23,25 +26,25 @@ cache = TTLCache(maxsize=500, ttl=300)
 
 app = Celery(
     'telex_queue_processor',
-    broker=broker_url,
-    backend=backend_url,
+    broker=broker_url
 )
 
 redis_client = get_redis_client()
 
 app.conf.timezone = 'UTC'
+app.conf.task_ignore_result = True
 app.conf.task_default_queue = main_queue
 
-# app.conf.beat_schedule = {
-#     'interval-task': {
-#         'task': 'telex_queue_processor.refetch_integrations',
-#         'schedule': timedelta(minutes=1),
-#     },
-#     "job-1-minute": {
-#         "task": "telex_queue_processor.send_to_integration",
-#         "schedule": timedelta(minutes=1)
-#     },
-# }
+app.conf.beat_schedule = {
+    'refetch-interval-integrations': {
+        'task': 'telex_queue_processor.refetch_integrations',
+        'schedule': timedelta(minutes=1),
+    },
+    "execute-interval-integrations": {
+        "task": "telex_queue_processor.execute_interval_integrations",
+        "schedule": timedelta(minutes=1)
+    },
+}
 
 
 @app.task(name="telex_queue_processor.refetch_integrations")
@@ -50,6 +53,7 @@ def refetch_integrations():
         query = f"""
 SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
     cis.setting_entry,
+    oci.channel_id,
     oi.json_url
 FROM "organisation_channels_integrations" AS oci
 LEFT JOIN "custom_integrations_settings" AS cis 
@@ -57,18 +61,23 @@ LEFT JOIN "custom_integrations_settings" AS cis
 LEFT JOIN "organisation_integrations" AS oi 
     ON oci.integration_id = oi.integration_id
 WHERE oi.json_url IS NOT NULL
-    AND oci.is_active = '1'
+    AND oci.is_active = TRUE
+    AND oi.is_active = TRUE
 ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
         rows = fetch_rows(query=query, model_class=Integration)
-        integration_results = process_integrations(rows)
+        integration_results = process_filter_integrations(rows)
 
         interval_integrations = []
         current_time = datetime.now()
 
+        active_channel_ids = set()
+
         for integration, json_content in integration_results:
             if json_content and json_content.get("data", {}).get("integration_type") == "interval":
+                channel_id = integration.channel_id
+                active_channel_ids.add(channel_id)
                 settings = json.loads(integration.setting_entry).get("settings", [])
                 
                 interval = next(
@@ -80,14 +89,21 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                     next_execution = next(CronSim(interval, current_time))
                     
                     integration_data = {
+                        "channel_id": integration.channel_id,
                         "target_url": json_content.get("data", {}).get("target_url"),
                         "tick_url": json_content.get("data", {}).get("tick_url"),
                         "interval": interval,
                         "next_execution": next_execution.isoformat() if next_execution else None,
-                        "setting_entry": settings,
+                        "settings": settings
                     }
                     
                     interval_integrations.append(integration_data)
+                    
+                    existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+                    for entry in existing_entries:
+                        entry_data = json.loads(entry)
+                        if entry_data.get('channel_id') == integration.channel_id:
+                            redis_client.zrem('integration_schedule', entry)
                     
                     # Store individual integration data with next_execution as score
                     if next_execution:
@@ -96,14 +112,20 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
                             {json.dumps(integration_data): next_execution.timestamp()}
                         )
 
-        logger.info(interval_integrations)
+        # Clean up deactivated integrations
+        existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+        for entry in existing_entries:
+            entry_data = json.loads(entry)
+            if entry_data.get('channel_id') not in active_channel_ids:
+                redis_client.zrem('integration_schedule', entry)
+
         redis_client.set('interval_integrations', json.dumps(interval_integrations))
 
     except Exception as e:
         logger.error(e)
 
-@app.task(name='telex_queue_processor.send_to_integration')
-def send_to_integration():
+@app.task(name='telex_queue_processor.execute_interval_integrations')
+def execute_interval_integrations():
     try:
         current_time = datetime.now().timestamp()
         
@@ -117,12 +139,19 @@ def send_to_integration():
         for integration_json in due_integrations:
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
-            
+
             if tick_url:
                 # Execute the integration
-                # Your integration execution logic here
+                # TODO: Do this in a thread so the task is distributed
                 logger.info(f"Executing integration with tick_url: {tick_url}")
-                
+                requests.post(
+                    tick_url, 
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "channel_id": integration_data["channel_id"], 
+                        "settings": integration_data["settings"]
+                    }
+                )                
                 # Calculate and update next execution time
                 interval = integration_data.get('interval')
                 if interval:
@@ -140,7 +169,7 @@ def send_to_integration():
             redis_client.zrem('integration_schedule', integration_json)
 
     except Exception as e:
-        logger.error(f"Error in send_to_integration: {e}")
+        logger.error(f"Error in execute_interval_integration: {e}")
         raise
 
 
@@ -155,6 +184,7 @@ def new_message_task(data):
 
     query = """
     SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
+        oci.channel_id,
         cis.setting_entry,
         oi.json_url
     FROM "organisation_channels_integrations" AS oci
@@ -180,6 +210,7 @@ def new_message_task(data):
 
         json_content_response = requests.get(json_url)
         if json_content_response.ok:
+            logger.info("Modifier JSON content response is ok")
             json_content_obj = json_content_response.json()
 
             integration_type = json_content_obj.get("data").get("integration_type")
@@ -231,3 +262,31 @@ def new_message_task(data):
     send_to_telex_channel(return_url, message_content)
 
     return "Finished processing new message task"
+
+@app.task(
+    name='telex_queue_processor.handle_processed_intervals_message', 
+    max_retries=1, 
+    default_retry_delay=1,
+)
+def handle_processed_intervals_message(data):
+    channel_id = data.get('channel_id')
+    return_url = data.get('return_url')
+    message_content = data.get('message_content', {})
+
+    try:
+        TelexStandardFormatModel(**message_content)
+    except ValidationError as e:
+        logger.error(f"Error validating the processed interval message {e.errors()}")
+        return "Error validating the processed interval messag"
+    
+
+    message_content["channel_id"] = channel_id
+
+    headers = {"Content-Type": "application/json"}
+    res = requests.post(return_url, headers=headers, json=message_content)
+
+    if res.ok:
+        return "Successfully sent interval processed message to Telex!"
+    else:
+        logger.error(res.text)
+        return "Error in sending interval processed message to Telex"

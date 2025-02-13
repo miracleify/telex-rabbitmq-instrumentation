@@ -5,6 +5,7 @@ def validate_environment():
         'CELERY_BROKER_URL': os.getenv('CELERY_BROKER_URL'),
         'CELERY_BACKEND_URL': os.getenv('CELERY_BACKEND_URL'),
         'MAIN_QUEUE': os.getenv('MAIN_QUEUE'),
+        'PROCESSED_INTERVALS_QUEUE': os.getenv('PROCESSED_INTERVALS_QUEUE'),
         'REDIS_PORT': os.getenv('REDIS_PORT'),
         'REDIS_DB': os.getenv('REDIS_DB'),
         'APP_ENV': os.getenv('APP_ENV')

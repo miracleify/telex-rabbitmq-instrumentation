@@ -1,4 +1,6 @@
 import json
+
+from pydantic import ValidationError
 from cronsim import CronSim
 import requests
 from celery import Celery
@@ -9,6 +11,7 @@ from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations
 from telex_queue_processor.services.redis import get_redis_client
@@ -266,7 +269,24 @@ def new_message_task(data):
     default_retry_delay=1,
 )
 def handle_processed_intervals_message(data):
-    logger.info(data)
+    channel_id = data.get('channel_id')
+    return_url = data.get('return_url')
+    message_content = data.get('message_content', {})
 
+    try:
+        TelexStandardFormatModel(**message_content)
+    except ValidationError as e:
+        logger.error(f"Error validating the processed interval message {e.errors()}")
+        return "Error validating the processed interval messag"
+    
 
-    return "Successfully sent interval processed message to Telex!"
+    message_content["channel_id"] = channel_id
+
+    headers = {"Content-Type": "application/json"}
+    res = requests.post(return_url, headers=headers, json=message_content)
+
+    if res.ok:
+        return "Successfully sent interval processed message to Telex!"
+    else:
+        logger.error(res.text)
+        return "Error in sending interval processed message to Telex"

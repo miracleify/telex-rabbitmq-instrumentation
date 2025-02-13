@@ -7,6 +7,7 @@ from celery import Celery
 from datetime import datetime, timedelta
 from cachetools import TTLCache
 from dotenv import load_dotenv
+from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import send_to_telex_channel
@@ -22,6 +23,8 @@ env_vars = validate_environment()
 broker_url = env_vars['CELERY_BROKER_URL']
 backend_url = env_vars['CELERY_BACKEND_URL']
 main_queue = env_vars['MAIN_QUEUE']
+app_env = env_vars['APP_ENV']
+
 cache = TTLCache(maxsize=500, ttl=300)
 
 app = Celery(
@@ -148,7 +151,8 @@ def execute_interval_integrations():
                     tick_url, 
                     headers={"Content-Type": "application/json"},
                     json={
-                        "channel_id": integration_data["channel_id"], 
+                        "channel_id": integration_data["channel_id"],
+                        "return_url": get_return_url(app_env, integration_data["channel_id"]), 
                         "settings": integration_data["settings"]
                     }
                 )                

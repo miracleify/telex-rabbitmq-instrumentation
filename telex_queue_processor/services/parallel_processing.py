@@ -1,8 +1,10 @@
 import multiprocessing as mp
+from concurrent.futures import ThreadPoolExecutor
 import requests
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.models.pydantic import OutputIntegration
 from functools import partial
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -70,3 +72,35 @@ def process_filter_integrations(integrations: List[Integration], max_workers: in
                 results.append((integration, None))
 
     return results
+
+def send_actual_data_to_output_integration(target_url, payload):
+    try:
+        res = requests.post(target_url, headers={"Content-Type": "application/json"}, json=payload)
+        if res.ok:
+            logger.info(f"Sent payload to {target_url}: {json.dumps(payload)}")
+        else:
+            logger.error(f"Failed to send to {target_url} - Status: {res.status_code} - {res.text}")
+    except Exception as e:
+        logger.error(f"Exception sending to {target_url}: {e}")
+
+
+def send_to_output_integrations(message_content, output_integrations, max_workers=10):
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        for integration in output_integrations:
+            try:
+                OutputIntegration(**integration)
+            except Exception as e:
+                logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
+                continue
+
+            message_text = message_content.get("message")
+            if message_text is None:
+                logger.warning("Message content missing 'message' key. Skipping.")
+                continue
+
+            payload = {
+                "message": message_text,
+                "settings": integration["settings"]
+            }
+
+            executor.submit(send_actual_data_to_output_integration, integration["target_url"], payload)

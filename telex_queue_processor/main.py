@@ -14,7 +14,7 @@ from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import process_filter_integrations
+from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations
 from telex_queue_processor.services.redis import get_redis_client
 
 load_dotenv()
@@ -204,8 +204,9 @@ def new_message_task(data):
     """
     
     integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
-    
+
     modifier_integrations = []
+    output_integrations = []
 
     for integration in integrations:
         json_url = integration.json_url
@@ -218,16 +219,19 @@ def new_message_task(data):
             json_content_obj = json_content_response.json()
 
             integration_type = json_content_obj.get("data").get("integration_type")
-            settings = json_content_obj.get("data").get("settings")
             target_url = json_content_obj.get("data").get("target_url", "")
-
+            settings = (json.loads(integration.setting_entry)).get("settings", [])
 
             if integration_type == "modifier":
                 modifier_integrations.append({
                     "target_url": target_url,
                     "settings": settings
                 })
-                
+            elif integration_type == "output":
+                output_integrations.append({
+                    "target_url": target_url,
+                    "settings": settings
+                })
  
     logger.info(f"the modifier integrations are {modifier_integrations}")
 
@@ -264,6 +268,7 @@ def new_message_task(data):
     logger.info(f"Sending to telex channel {channel_id} with return url {return_url} and message content {json.dumps(message_content)}")
 
     send_to_telex_channel(return_url, message_content)
+    send_to_output_integrations(message_content, output_integrations)
 
     return "Finished processing new message task"
 

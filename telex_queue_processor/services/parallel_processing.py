@@ -1,5 +1,5 @@
 import multiprocessing as mp
-from multiprocessing import Process
+from concurrent.futures import ThreadPoolExecutor
 import requests
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
@@ -84,23 +84,23 @@ def send_actual_data_to_output_integration(target_url, payload):
         logger.error(f"Exception sending to {target_url}: {e}")
 
 
-def send_to_output_integrations(message_content, output_integrations):
-    for integration in output_integrations:
-        try:
-            OutputIntegration(**integration)
-        except Exception as e:
-            logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
-            continue
+def send_to_output_integrations(message_content, output_integrations, max_workers=10):
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        for integration in output_integrations:
+            try:
+                OutputIntegration(**integration)
+            except Exception as e:
+                logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
+                continue
 
-        message_text = message_content.get("message")
-        if message_text is None:
-            logger.warning("Message content missing 'message' key. Skipping.")
-            continue
+            message_text = message_content.get("message")
+            if message_text is None:
+                logger.warning("Message content missing 'message' key. Skipping.")
+                continue
 
-        payload = {
-            "message": message_text,
-            "settings": integration["settings"]
-        }
+            payload = {
+                "message": message_text,
+                "settings": integration["settings"]
+            }
 
-        p = Process(target=send_actual_data_to_output_integration, args=(integration["target_url"], payload))
-        p.start()
+            executor.submit(send_actual_data_to_output_integration, integration["target_url"], payload)

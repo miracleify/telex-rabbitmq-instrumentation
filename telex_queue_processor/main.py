@@ -204,7 +204,7 @@ def new_message_task(data):
     """
     
     integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
-    
+
     modifier_integrations = []
     output_integrations = []
 
@@ -219,9 +219,8 @@ def new_message_task(data):
             json_content_obj = json_content_response.json()
 
             integration_type = json_content_obj.get("data").get("integration_type")
-            settings = json_content_obj.get("data").get("settings")
             target_url = json_content_obj.get("data").get("target_url", "")
-
+            settings = (json.loads(integration.setting_entry)).get("settings", [])
 
             if integration_type == "modifier":
                 modifier_integrations.append({
@@ -233,7 +232,6 @@ def new_message_task(data):
                     "target_url": target_url,
                     "settings": settings
                 })
-                
  
     logger.info(f"the modifier integrations are {modifier_integrations}")
 

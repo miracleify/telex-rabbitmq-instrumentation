@@ -7,6 +7,7 @@ from celery import Celery
 from datetime import datetime, timedelta
 from cachetools import TTLCache
 from dotenv import load_dotenv
+from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
@@ -16,6 +17,7 @@ from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations
 from telex_queue_processor.services.redis import get_redis_client
+from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug
 
 load_dotenv()
 env_vars = validate_environment()
@@ -51,6 +53,7 @@ app.conf.beat_schedule = {
 
 
 @app.task(name="telex_queue_processor.refetch_integrations")
+@safe_execution
 def refetch_integrations():
     try:
         query = f"""
@@ -128,6 +131,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
         logger.error(e)
 
 @app.task(name='telex_queue_processor.execute_interval_integrations')
+@safe_execution
 def execute_interval_integrations():
     try:
         current_time = datetime.now().timestamp()
@@ -178,32 +182,33 @@ def execute_interval_integrations():
 
 
 @app.task(name='telex_queue_processor.handle_new_message', max_retries=1, default_retry_delay=1)
+@safe_execution
 def new_message_task(data):
+    if not isinstance(data, dict):
+        logger.error(f"Invalid data type received: {type(data)}")
+        return "Invalid data format, exiting early"
+
     channel_id = data.get('channel_id')
+    webhook_slug     = data.get('webhook_slug')
     message_content = data.get('message_content', {})
     return_url = data.get('return_url')
 
     if not channel_id:
         return "No channel id supplied, exiting early"
 
-    query = """
-    SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-        oci.channel_id,
-        cis.setting_entry,
-        oi.json_url
-    FROM "organisation_channels_integrations" AS oci
-    LEFT JOIN "custom_integrations_settings" AS cis 
-        ON cis.integration_id = oci.integration_id
-    LEFT JOIN "organisation_integrations" AS oi 
-        ON oci.integration_id = oi.integration_id
-    WHERE oci.channel_id = %s
-        AND oi.json_url IS NOT NULL
-        AND oci.is_active = TRUE
-        AND oi.is_active = TRUE
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
+    query = None
+
+    if webhook_slug:
+        query = fetch_integration_by_webhook_slug
+    else:
+        query = fetch_integration_by_channel_id
     
-    integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
+    integrations = []
+    try:
+        integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
+    except Exception as e:
+        logger.error(f"Database query failed: {e}")
+        return "Database error, exiting early"
 
     modifier_integrations = []
     output_integrations = []
@@ -211,9 +216,16 @@ def new_message_task(data):
     for integration in integrations:
         json_url = integration.json_url
         if not json_url:
+            logger.error(f"No json_url found for integration with channel_id {channel_id}")
             continue
 
-        json_content_response = requests.get(json_url)
+        json_content_response = None
+        try:
+            json_content_response = requests.get(json_url)
+        except Exception as e:
+            logger.info(f"Cannot fetch {json_url}: {e}")
+            continue
+
         if json_content_response.ok:
             logger.info("Modifier JSON content response is ok")
             json_content_obj = json_content_response.json()
@@ -277,6 +289,7 @@ def new_message_task(data):
     max_retries=1, 
     default_retry_delay=1,
 )
+@safe_execution
 def handle_processed_intervals_message(data):
     channel_id = data.get('channel_id')
     return_url = data.get('return_url')

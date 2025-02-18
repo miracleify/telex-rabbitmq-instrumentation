@@ -15,7 +15,7 @@ from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations
+from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client
 from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug
 
@@ -80,6 +80,8 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 
         active_channel_ids = set()
 
+        logger.info("the refect integration function")
+
         for integration, json_content in integration_results:
             if json_content and json_content.get("data", {}).get("integration_type") == "interval":
                 channel_id = integration.channel_id
@@ -134,6 +136,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 @safe_execution
 def execute_interval_integrations():
     try:
+        logger.info("yoooo, this shit ain't working")
         current_time = datetime.now().timestamp()
         
         # Get all integrations that need to be executed up to current time
@@ -143,9 +146,12 @@ def execute_interval_integrations():
             current_time  # Up to current time
         )
 
+        logger.info(f"running {len(due_integrations)} integrations right now")
         for integration_json in due_integrations:
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
+
+            logger.info(f"The tick url is {tick_url}")
 
             if tick_url:
                 # Execute the integration
@@ -211,6 +217,7 @@ def new_message_task(data):
         return "Database error, exiting early"
 
     modifier_integrations = []
+    interval_integrations = []
     output_integrations = []
 
     for integration in integrations:
@@ -238,6 +245,12 @@ def new_message_task(data):
                 modifier_integrations.append({
                     "target_url": target_url,
                     "settings": settings
+                })
+            if integration_type == "interval" and target_url:
+                interval_integrations.append({
+                    "channel_id": channel_id,
+                    "target_url": target_url,
+                    "settings": settings  
                 })
             elif integration_type == "output":
                 output_integrations.append({
@@ -280,6 +293,7 @@ def new_message_task(data):
     logger.info(f"Sending to telex channel {channel_id} with return url {return_url} and message content {json.dumps(message_content)}")
 
     send_to_telex_channel(return_url, message_content)
+    send_to_interval_integrations(message_content, interval_integrations)
     send_to_output_integrations(message_content, output_integrations)
 
     return "Finished processing new message task"

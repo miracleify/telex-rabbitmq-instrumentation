@@ -80,6 +80,8 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 
         active_channel_ids = set()
 
+        logger.info("the refect integration function")
+
         for integration, json_content in integration_results:
             if json_content and json_content.get("data", {}).get("integration_type") == "interval":
                 channel_id = integration.channel_id
@@ -134,6 +136,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 @safe_execution
 def execute_interval_integrations():
     try:
+        logger.info("yoooo, this shit ain't working")
         current_time = datetime.now().timestamp()
         
         # Get all integrations that need to be executed up to current time

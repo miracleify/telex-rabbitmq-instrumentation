@@ -254,6 +254,8 @@ def new_message_task(data):
 
         request_object = {
             "message": message_content.get("message", ""),
+            "channel_id": channel_id,
+            "return_url": get_return_url(app_env, channel_id), 
             "settings": integration["settings"]
         }
 

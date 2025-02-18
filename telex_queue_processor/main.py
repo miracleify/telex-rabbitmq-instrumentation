@@ -241,7 +241,7 @@ def new_message_task(data):
                     "settings": settings
                 })
             if integration_type == "interval" and target_url:
-                interval_integration.append({
+                interval_integrations.append({
                     "channel_id": channel_id,
                     "target_url": target_url,
                     "settings": settings  

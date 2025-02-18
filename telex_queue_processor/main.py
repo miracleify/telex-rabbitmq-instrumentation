@@ -147,6 +147,8 @@ def execute_interval_integrations():
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
 
+            logger.info(f"The tick url is {tick_url}")
+
             if tick_url:
                 # Execute the integration
                 # TODO: Do this in a thread so the task is distributed

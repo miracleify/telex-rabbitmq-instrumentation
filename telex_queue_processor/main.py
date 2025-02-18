@@ -211,7 +211,7 @@ def new_message_task(data):
         return "Database error, exiting early"
 
     modifier_integrations = []
-    interval_integration = []
+    interval_integrations = []
     output_integrations = []
 
     for integration in integrations:

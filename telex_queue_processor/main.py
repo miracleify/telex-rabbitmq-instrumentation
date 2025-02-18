@@ -15,7 +15,7 @@ from telex_queue_processor.core.helpers import send_to_telex_channel
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations
+from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client
 from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug
 
@@ -211,6 +211,7 @@ def new_message_task(data):
         return "Database error, exiting early"
 
     modifier_integrations = []
+    interval_integration = []
     output_integrations = []
 
     for integration in integrations:
@@ -238,6 +239,12 @@ def new_message_task(data):
                 modifier_integrations.append({
                     "target_url": target_url,
                     "settings": settings
+                })
+            if integration_type == "interval" and target_url:
+                interval_integration.append({
+                    "channel_id": channel_id,
+                    "target_url": target_url,
+                    "settings": settings  
                 })
             elif integration_type == "output":
                 output_integrations.append({
@@ -280,6 +287,7 @@ def new_message_task(data):
     logger.info(f"Sending to telex channel {channel_id} with return url {return_url} and message content {json.dumps(message_content)}")
 
     send_to_telex_channel(return_url, message_content)
+    send_to_interval_integrations(message_content, interval_integrations)
     send_to_output_integrations(message_content, output_integrations)
 
     return "Finished processing new message task"

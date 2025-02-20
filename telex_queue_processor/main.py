@@ -56,11 +56,12 @@ def refetch_integrations():
         logger.info("Entering the refetch interval integrations function")
         query = fetch_interval_integrations
 
-        rows, row_count = fetch_rows(query=query, model_class=Integration, return_count=True)
-        redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
+        rows = fetch_rows(query=query, model_class=Integration)
+        logger.info(f"The number of rows fetched is {len(rows)}")
+        # redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
         integration_results = process_filter_integrations(rows)
 
-        redis_client.set(f"integration_result_count:{int(time.time())}", len(integration_results), ex=86400) 
+        # redis_client.set(f"integration_result_count:{int(time.time())}", len(integration_results), ex=86400) 
 
         interval_integrations = []
         current_time = datetime.now()

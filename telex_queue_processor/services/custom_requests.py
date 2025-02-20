@@ -1,7 +1,7 @@
 import requests
 
 class CustomRequests:
-    def __init__(self, timeout=1):
+    def __init__(self, timeout=5):
         self.timeout = timeout
 
     def __getattr__(self, name):

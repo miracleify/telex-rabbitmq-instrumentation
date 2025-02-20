@@ -30,8 +30,9 @@ def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
 def fetch_rows(
     query: str, 
     model_class: Type[QueryResult], 
-    params: Optional[Tuple[Any, ...]] = None
-) -> List[QueryResult]:
+    params: Optional[Tuple[Any, ...]] = None,
+    return_count: bool = False
+) -> Union[List[QueryResult], Tuple[List[QueryResult], int]]:
     """Fetch rows and return them as Pydantic models"""
     config = get_db_config()
     
@@ -42,14 +43,16 @@ def fetch_rows(
                 rows = cursor.fetchall()
                 colnames = [desc[0] for desc in cursor.description]
 
-                return [
+                results = [
                     model_class(**dict(zip(colnames, row))) 
                     for row in rows
                 ]
 
+                return (results, len(results)) if return_count else results
+
     except Exception as error:
         print(f"Error: {error}")
-        return []
+        return ([], 0) if return_count else []
 
 # Example usage:
 if __name__ == "__main__":

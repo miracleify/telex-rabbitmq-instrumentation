@@ -69,7 +69,8 @@ WHERE oi.json_url IS NOT NULL
 ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
-        rows = fetch_rows(query=query, model_class=Integration)
+        rows, row_count = fetch_rows(query=query, model_class=Integration, return_count=True)
+        redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
         integration_results = process_filter_integrations(rows)
 
         interval_integrations = []

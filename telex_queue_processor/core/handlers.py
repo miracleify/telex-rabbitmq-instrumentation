@@ -1,4 +1,4 @@
-import requests
+from telex_queue_processor.services.custom_requests import http
 import threading
 import json
 import time
@@ -43,7 +43,7 @@ def send_message(output_details, org_id, message_content):
         if json_url in json_url_cache and (current_time - json_url_cache[json_url]['timestamp'] < json_url_cache_expiry):
             target_channel_url = json_url_cache[json_url]['url']
         else:
-            integration_details = requests.get(json_url)
+            integration_details = http.get(json_url)
             if integration_details.status_code != 200:
                 logger.error(f"Failed to fetch integration details from {json_url}: {integration_details.status_code}")
                 return  
@@ -63,7 +63,7 @@ def send_message(output_details, org_id, message_content):
             }
         }
         
-        response = requests.post(target_channel_url, data=json.dumps(request_obj))
+        response = http.post(target_channel_url, data=json.dumps(request_obj))
         if response.status_code != 200:
             logger.error(f"Failed to send message to {target_channel_url} with request body {json.dumps(request_obj)}: {response.status_code}")
 
@@ -95,7 +95,7 @@ def handle_filter_integration(integration, integration_settings, message_content
         return message_content
     
 def send_output_integration_message(integration_target_url, integration_request_object):
-    response = requests.post(integration_target_url, data=json.dumps(integration_request_object))
+    response = http.post(integration_target_url, data=json.dumps(integration_request_object))
     response.raise_for_status()
 
 

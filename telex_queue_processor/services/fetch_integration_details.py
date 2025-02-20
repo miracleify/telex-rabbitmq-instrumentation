@@ -1,5 +1,5 @@
 import time
-import requests
+from telex_queue_processor.services.custom_requests import http
 from cachetools import TTLCache
 from telex_queue_processor.config.logger import logger
 
@@ -14,7 +14,7 @@ def fetch_integration_details(json_url):
         }
     
     try:
-        response = requests.get(json_url)
+        response = http.get(json_url)
         if response.status_code != 200:
             logger.error(f"Failed to fetch data from {json_url} with status code {response.status_code}")
             return {}

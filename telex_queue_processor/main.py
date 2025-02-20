@@ -66,12 +66,15 @@ LEFT JOIN "organisation_integrations" AS oi
 WHERE oi.json_url IS NOT NULL
     AND oci.is_active = TRUE
     AND oi.is_active = TRUE
+    AND cis.setting_entry::TEXT ILIKE '%"interval"%'
 ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
         rows, row_count = fetch_rows(query=query, model_class=Integration, return_count=True)
         redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
         integration_results = process_filter_integrations(rows)
+
+        redis_client.set(f"integration_result_count:{int(time.time())}", len(integration_results), ex=86400) 
 
         interval_integrations = []
         current_time = datetime.now()
@@ -168,7 +171,7 @@ def execute_interval_integrations():
                     )
                 except Exception as e:
                     logger.error(f"Skipping integration with tick url {tick_url} due to exception {e}")
-                       
+
                 # Calculate and update next execution time
                 interval = integration_data.get('interval')
                 if interval:

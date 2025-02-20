@@ -155,15 +155,20 @@ def execute_interval_integrations():
                 # Execute the integration
                 # TODO: Do this in a thread so the task is distributed
                 logger.info(f"Executing integration with tick_url: {tick_url}")
-                http.post(
-                    tick_url, 
-                    headers={"Content-Type": "application/json"},
-                    json={
-                        "channel_id": integration_data["channel_id"],
-                        "return_url": get_return_url(app_env, integration_data["channel_id"]), 
-                        "settings": integration_data["settings"]
-                    }
-                )                
+
+                try:
+                    http.post(
+                        tick_url, 
+                        headers={"Content-Type": "application/json"},
+                        json={
+                            "channel_id": integration_data["channel_id"],
+                            "return_url": get_return_url(app_env, integration_data["channel_id"]), 
+                            "settings": integration_data["settings"]
+                        }
+                    )
+                except Exception as e:
+                    logger.error(f"Skipping integration with tick url {tick_url} due to exception {e}")
+                       
                 # Calculate and update next execution time
                 interval = integration_data.get('interval')
                 if interval:

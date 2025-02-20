@@ -6,8 +6,12 @@ from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import OutputIntegration, IntervalIntegration
 from functools import partial
+from cachetools import TTLCache
+import requests
 import json
 import os
+
+json_cache = TTLCache(maxsize=5000, ttl=60)
 
 def get_timeout() -> int:
     """
@@ -19,7 +23,10 @@ def get_timeout() -> int:
         return 10
     elif app_env == "staging":
         return 5
+    elif app_env == "prod":
+        return 5
     return 1
+
 
 def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integration, Dict[str, Any]]:
     """
@@ -29,7 +36,7 @@ def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integrati
         timeout = get_timeout()
         
     try:
-        response = http.get(integration.json_url, timeout=timeout)
+        response = requests.get(integration.json_url, timeout=timeout)
         response.raise_for_status()
         return integration, response.json()
     except http.RequestException as e:
@@ -39,12 +46,12 @@ def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integrati
         logger.error(f"Error decoding JSON from {integration.json_url}: {str(e)}")
         return integration, None
 
+
 def process_filter_integrations(integrations: List[Integration], max_workers: int = None) -> List[Tuple[Integration, Dict]]:
     """
     Process multiple integrations in parallel while maintaining their relationships
     """
-    if max_workers is None:
-        max_workers = min(32, mp.cpu_count() * 4)
+    max_workers = min(200, (mp.cpu_count() * 10))
 
     timeout = get_timeout()
     logger.info(f"Using timeout of {timeout} seconds based on environment")

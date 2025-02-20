@@ -34,3 +34,21 @@ fetch_integration_by_webhook_slug = """
     AND oi.is_active = TRUE
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
+
+fetch_count_of_integrations = """
+    SELECT COUNT(*) FROM (
+        SELECT DISTINCT ON (oci.integration_id, oci.channel_id)
+            oci.channel_id,
+            cis.setting_entry,
+            oi.json_url
+        FROM "organisation_channels_integrations" AS oci
+        LEFT JOIN "custom_integrations_settings" AS cis
+            ON cis.integration_id = oci.integration_id
+        LEFT JOIN "organisation_integrations" AS oi
+            ON oci.integration_id = oi.integration_id
+        WHERE oi.json_url IS NOT NULL
+            AND oci.is_active = TRUE
+            AND oi.is_active = TRUE
+        ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC
+    ) AS subquery;
+"""

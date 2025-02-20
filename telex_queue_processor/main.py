@@ -5,7 +5,6 @@ from cronsim import CronSim
 from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
-from cachetools import TTLCache
 from dotenv import load_dotenv
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
@@ -26,8 +25,6 @@ broker_url = env_vars['CELERY_BROKER_URL']
 backend_url = env_vars['CELERY_BACKEND_URL']
 main_queue = env_vars['MAIN_QUEUE']
 app_env = env_vars['APP_ENV']
-
-cache = TTLCache(maxsize=500, ttl=300)
 
 app = Celery(
     'telex_queue_processor',

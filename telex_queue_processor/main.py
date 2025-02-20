@@ -1,5 +1,5 @@
 import json
-
+import time
 from pydantic import ValidationError
 from cronsim import CronSim
 from telex_queue_processor.services.custom_requests import http
@@ -56,12 +56,11 @@ def refetch_integrations():
         logger.info("Entering the refetch interval integrations function")
         query = fetch_interval_integrations
 
-        rows = fetch_rows(query=query, model_class=Integration)
+        rows, row_count  = fetch_rows(query=query, model_class=Integration, return_count=True)
         logger.info(f"The number of rows fetched is {len(rows)}")
-        # redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
+        redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
         integration_results = process_filter_integrations(rows)
-
-        # redis_client.set(f"integration_result_count:{int(time.time())}", len(integration_results), ex=86400) 
+        redis_client.set(f"integration_result_count:{int(time.time())}", len(integration_results), ex=86400) 
 
         interval_integrations = []
         current_time = datetime.now()
@@ -70,43 +69,46 @@ def refetch_integrations():
 
         logger.info("the refetch integration function")
 
-        for integration, json_content in integration_results:
-            if json_content and json_content.get("data", {}).get("integration_type") == "interval":
-                channel_id = integration.channel_id
-                active_channel_ids.add(channel_id)
-                settings = json.loads(integration.setting_entry).get("settings", [])
-                
-                interval = next(
-                    (item.get("default") for item in settings if item.get("label") == "interval"),
-                    None
-                )
+        try:
+            for integration, json_content in integration_results:
+                if json_content and json_content.get("data", {}).get("integration_type") == "interval":
+                    channel_id = integration.channel_id
+                    active_channel_ids.add(channel_id)
+                    settings = json.loads(integration.setting_entry).get("settings", [])
+                    
+                    interval = next(
+                        (item.get("default") for item in settings if item.get("label") == "interval"),
+                        None
+                    )
 
-                if interval:
-                    next_execution = next(CronSim(interval, current_time))
-                    
-                    integration_data = {
-                        "channel_id": integration.channel_id,
-                        "target_url": json_content.get("data", {}).get("target_url"),
-                        "tick_url": json_content.get("data", {}).get("tick_url"),
-                        "interval": interval,
-                        "next_execution": next_execution.isoformat() if next_execution else None,
-                        "settings": settings
-                    }
-                    
-                    interval_integrations.append(integration_data)
-                    
-                    existing_entries = redis_client.zrange('integration_schedule', 0, -1)
-                    for entry in existing_entries:
-                        entry_data = json.loads(entry)
-                        if entry_data.get('channel_id') == integration.channel_id:
-                            redis_client.zrem('integration_schedule', entry)
-                    
-                    # Store individual integration data with next_execution as score
-                    if next_execution:
-                        redis_client.zadd(
-                            'integration_schedule',
-                            {json.dumps(integration_data): next_execution.timestamp()}
-                        )
+                    if interval:
+                        next_execution = next(CronSim(interval, current_time))
+                        
+                        integration_data = {
+                            "channel_id": integration.channel_id,
+                            "target_url": json_content.get("data", {}).get("target_url"),
+                            "tick_url": json_content.get("data", {}).get("tick_url"),
+                            "interval": interval,
+                            "next_execution": next_execution.isoformat() if next_execution else None,
+                            "settings": settings
+                        }
+                        
+                        interval_integrations.append(integration_data)
+                        
+                        existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+                        for entry in existing_entries:
+                            entry_data = json.loads(entry)
+                            if entry_data.get('channel_id') == integration.channel_id:
+                                redis_client.zrem('integration_schedule', entry)
+                        
+                        # Store individual integration data with next_execution as score
+                        if next_execution:
+                            redis_client.zadd(
+                                'integration_schedule',
+                                {json.dumps(integration_data): next_execution.timestamp()}
+                            )
+        except Exception as e:
+            logger.error(f"The interval for loop fails at {e}")
 
         # Clean up deactivated integrations
         existing_entries = redis_client.zrange('integration_schedule', 0, -1)

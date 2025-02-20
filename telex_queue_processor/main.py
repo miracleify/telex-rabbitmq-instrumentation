@@ -2,7 +2,7 @@ import json
 
 from pydantic import ValidationError
 from cronsim import CronSim
-import requests
+from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
 from cachetools import TTLCache
@@ -157,7 +157,7 @@ def execute_interval_integrations():
                 # Execute the integration
                 # TODO: Do this in a thread so the task is distributed
                 logger.info(f"Executing integration with tick_url: {tick_url}")
-                requests.post(
+                http.post(
                     tick_url, 
                     headers={"Content-Type": "application/json"},
                     json={
@@ -228,7 +228,7 @@ def new_message_task(data):
 
         json_content_response = None
         try:
-            json_content_response = requests.get(json_url)
+            json_content_response = http.get(json_url)
         except Exception as e:
             logger.info(f"Cannot fetch {json_url}: {e}")
             continue
@@ -271,7 +271,7 @@ def new_message_task(data):
         }
 
         try:
-            response = requests.post(target_url, json=request_object, headers={"Content-Type": "application/json"})
+            response = http.post(target_url, json=request_object, headers={"Content-Type": "application/json"})
             
             if response.status_code != 200:
                 logger.error(f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
@@ -284,7 +284,7 @@ def new_message_task(data):
                 logger.error(f"Failed to parse JSON response from {target_url}: {response.text}")
                 continue  # Move to next integration
 
-        except requests.RequestException as e:
+        except http.RequestException as e:
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
 
@@ -319,7 +319,7 @@ def handle_processed_intervals_message(data):
     message_content["channel_id"] = channel_id
 
     headers = {"Content-Type": "application/json"}
-    res = requests.post(return_url, headers=headers, json=message_content)
+    res = http.post(return_url, headers=headers, json=message_content)
 
     if res.ok:
         return "Successfully sent interval processed message to Telex!"

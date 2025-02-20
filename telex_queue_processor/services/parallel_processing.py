@@ -1,6 +1,6 @@
 import multiprocessing as mp
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import requests
+from telex_queue_processor.services.custom_requests import http
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import Integration
@@ -29,10 +29,10 @@ def fetch_json(integration: Integration, timeout: int = None) -> Tuple[Integrati
         timeout = get_timeout()
         
     try:
-        response = requests.get(integration.json_url, timeout=timeout)
+        response = http.get(integration.json_url, timeout=timeout)
         response.raise_for_status()
         return integration, response.json()
-    except requests.RequestException as e:
+    except http.RequestException as e:
         logger.error(f"Error fetching {integration.json_url}: {str(e)}")
         return integration, None
     except json.JSONDecodeError as e:
@@ -74,7 +74,7 @@ def process_filter_integrations(integrations: List[Integration], max_workers: in
 
 def send_data_to_integration(target_url, payload):
     try:
-        res = requests.post(target_url, headers={"Content-Type": "application/json"}, json=payload)
+        res = http.post(target_url, headers={"Content-Type": "application/json"}, json=payload)
         if res.ok:
             logger.info(f"Sent payload to {target_url}: {json.dumps(payload)}")
         else:

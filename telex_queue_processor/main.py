@@ -33,7 +33,7 @@ app = Celery(
 
 redis_client = get_redis_client()
 
-app.conf.timezone = 'UTC+1'
+app.conf.timezone = 'Africa/Lagos'
 app.conf.task_ignore_result = True
 app.conf.task_default_queue = main_queue
 

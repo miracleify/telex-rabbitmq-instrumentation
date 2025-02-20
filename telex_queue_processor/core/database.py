@@ -1,5 +1,5 @@
 import os
-from typing import Optional, List, Any, Dict, Tuple, Type
+from typing import Optional, List, Any, Dict, Tuple, Type, Union
 import psycopg2
 from dotenv import load_dotenv
 from pydantic import SecretStr

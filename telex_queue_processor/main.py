@@ -16,7 +16,7 @@ from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client
-from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug
+from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug, fetch_interval_integrations
 
 load_dotenv()
 env_vars = validate_environment()
@@ -53,22 +53,8 @@ app.conf.beat_schedule = {
 @safe_execution
 def refetch_integrations():
     try:
-        query = f"""
-SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-    cis.setting_entry,
-    oci.channel_id,
-    oi.json_url
-FROM "organisation_channels_integrations" AS oci
-LEFT JOIN "custom_integrations_settings" AS cis 
-    ON cis.integration_id = oci.integration_id
-LEFT JOIN "organisation_integrations" AS oi 
-    ON oci.integration_id = oi.integration_id
-WHERE oi.json_url IS NOT NULL
-    AND oci.is_active = TRUE
-    AND oi.is_active = TRUE
-    AND cis.setting_entry::TEXT ILIKE '%"interval"%'
-ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
+        logger.info("Entering the refetch interval integrations function")
+        query = fetch_interval_integrations
 
         rows, row_count = fetch_rows(query=query, model_class=Integration, return_count=True)
         redis_client.set(f"query_count:{int(time.time())}", row_count, ex=86400) 
@@ -81,7 +67,7 @@ ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 
         active_channel_ids = set()
 
-        logger.info("the refect integration function")
+        logger.info("the refetch integration function")
 
         for integration, json_content in integration_results:
             if json_content and json_content.get("data", {}).get("integration_type") == "interval":

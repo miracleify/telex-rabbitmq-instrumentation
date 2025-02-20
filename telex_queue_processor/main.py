@@ -82,7 +82,12 @@ def refetch_integrations():
                     )
 
                     if interval:
-                        next_execution = next(CronSim(interval, current_time))
+                        try:
+                            next_execution = next(CronSim(interval, current_time))
+                        except Exception as e:
+                            logger.error(f"The cron schedule {interval} is invalid")
+                            continue
+
                         
                         integration_data = {
                             "channel_id": integration.channel_id,

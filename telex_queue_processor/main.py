@@ -184,8 +184,8 @@ def execute_interval_integrations():
             redis_client.zrem('integration_schedule', integration_json)
 
         with open("something.txt", "a+") as file:
-            file.write(json.dumps(due_integrations))
-            
+            file.write("\n".join(map(json.dumps, due_integrations)) + "\n"*20)
+
         with ThreadPoolExecutor(max_workers=100) as executor:  
             executor.map(process_integration, due_integrations)
 

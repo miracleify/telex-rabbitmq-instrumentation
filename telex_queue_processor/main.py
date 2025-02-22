@@ -146,6 +146,7 @@ def execute_interval_integrations():
         logger.info(f"running {len(due_integrations)} integrations right now")
 
         def process_integration(integration_json):
+            logger.info(f"The integration json is {integration_json}")
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
 

@@ -71,6 +71,13 @@ def refetch_integrations():
         logger.info("the refetch integration function")
 
         try:
+            existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+
+            existing_entries_map = {}
+            for entry in existing_entries:
+                entry_data = json.loads(entry)
+                existing_entries_map[entry_data.get('channel_id')] = entry
+
             for integration, json_content in integration_results:
                 if json_content and json_content.get("data", {}).get("integration_type") == "interval":
                     channel_id = integration.channel_id
@@ -101,14 +108,14 @@ def refetch_integrations():
                         
                         interval_integrations.append(integration_data)
                         
-                        existing_entries = redis_client.zrange('integration_schedule', 0, -1)
-                        for entry in existing_entries:
-                            entry_data = json.loads(entry)
-                            if entry_data.get('channel_id') == integration.channel_id:
-                                redis_client.zrem('integration_schedule', entry)
+                        # Remove existing entry if it exists
+                        existing_entry = existing_entries_map.get(channel_id)
+                        if existing_entry:
+                            redis_client.zrem('integration_schedule', existing_entry)
                         
                         # Store individual integration data with next_execution as score
                         if next_execution:
+                            logger.info(f"Adding to redis {json.dumps(integration_data)}")
                             redis_client.zadd(
                                 'integration_schedule',
                                 {json.dumps(integration_data): next_execution.timestamp()}

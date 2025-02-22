@@ -6,6 +6,7 @@ from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
+from concurrent.futures import ThreadPoolExecutor
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
@@ -127,6 +128,7 @@ def refetch_integrations():
     except Exception as e:
         logger.error(e)
 
+
 @app.task(name='telex_queue_processor.execute_interval_integrations')
 @safe_execution
 def execute_interval_integrations():
@@ -142,17 +144,15 @@ def execute_interval_integrations():
         )
 
         logger.info(f"running {len(due_integrations)} integrations right now")
-        for integration_json in due_integrations:
+
+        def process_integration(integration_json):
             integration_data = json.loads(integration_json)
             tick_url = integration_data.get('tick_url')
 
             logger.info(f"The tick url is {tick_url}")
 
             if tick_url:
-                # Execute the integration
-                # TODO: Do this in a thread so the task is distributed
                 logger.info(f"Executing integration with tick_url: {tick_url}")
-
                 try:
                     http.post(
                         tick_url, 
@@ -172,7 +172,7 @@ def execute_interval_integrations():
                     current_dt = datetime.now()
                     next_execution = next(CronSim(interval, current_dt))
                     integration_data['next_execution'] = next_execution.isoformat()
-                    
+
                     # Update the schedule
                     redis_client.zadd(
                         'integration_schedule',
@@ -182,8 +182,11 @@ def execute_interval_integrations():
             # Remove the current execution time from the sorted set
             redis_client.zrem('integration_schedule', integration_json)
 
+        with ThreadPoolExecutor(max_workers=100) as executor:  
+            executor.map(process_integration, due_integrations)
+
     except Exception as e:
-        logger.error(f"Error in execute_interval_integration: {e}")
+        logger.error(f"Error in execute_interval_integrations: {e}")
         raise
 
 

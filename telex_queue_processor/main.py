@@ -2,6 +2,7 @@ import json
 import time
 from pydantic import ValidationError
 from cronsim import CronSim
+import requests
 from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
@@ -149,9 +150,7 @@ def execute_interval_integrations():
         )
 
         logger.info(f"running {len(due_integrations)} integrations right now")
-        with open("something.txt", "a+") as file:
-            file.write("before run")
-            file.write("\n".join(due_integrations) + "\n"*20)
+        
 
         def process_integration(integration_json):
             logger.info(f"The integration json is {integration_json}")
@@ -190,10 +189,6 @@ def execute_interval_integrations():
             
             # Remove the current execution time from the sorted set
             redis_client.zrem('integration_schedule', integration_json)
-
-        with open("something.txt", "a+") as file:
-            file.write("after run")
-            file.write("\n".join(due_integrations) + "\n"*20)
 
         with ThreadPoolExecutor(max_workers=100) as executor:  
             executor.map(process_integration, due_integrations)
@@ -314,11 +309,7 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
-@app.task(
-    name='telex_queue_processor.handle_processed_intervals_message', 
-    max_retries=1, 
-    default_retry_delay=1,
-)
+@app.task(name='telex_queue_processor.handle_processed_intervals_message')
 @safe_execution
 def handle_processed_intervals_message(data):
     channel_id = data.get('channel_id')
@@ -329,16 +320,16 @@ def handle_processed_intervals_message(data):
         TelexStandardFormatModel(**message_content)
     except ValidationError as e:
         logger.error(f"Error validating the processed interval message {e.errors()}")
-        return "Error validating the processed interval messag"
+        return "Error validating the processed interval message"
     
 
     message_content["channel_id"] = channel_id
 
     headers = {"Content-Type": "application/json"}
-    res = http.post(return_url, headers=headers, json=message_content)
+    res = requests.post(return_url, headers=headers, json=message_content)
 
     if res.ok:
         return "Successfully sent interval processed message to Telex!"
     else:
-        logger.error(res.text)
+        logger.error(f"Error in sending interval processed message to Telex: {res.text}")
         return "Error in sending interval processed message to Telex"

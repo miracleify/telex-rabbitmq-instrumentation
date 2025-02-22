@@ -183,6 +183,8 @@ def execute_interval_integrations():
             # Remove the current execution time from the sorted set
             redis_client.zrem('integration_schedule', integration_json)
 
+        with open("something.txt", "a+") as file:
+            file.write(json.loads(due_integrations))
         with ThreadPoolExecutor(max_workers=100) as executor:  
             executor.map(process_integration, due_integrations)
 

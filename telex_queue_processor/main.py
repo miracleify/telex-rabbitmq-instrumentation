@@ -144,6 +144,9 @@ def execute_interval_integrations():
         )
 
         logger.info(f"running {len(due_integrations)} integrations right now")
+        with open("something.txt", "a+") as file:
+            file.write("before run")
+            file.write("\n".join(due_integrations) + "\n"*20)
 
         def process_integration(integration_json):
             logger.info(f"The integration json is {integration_json}")
@@ -184,6 +187,7 @@ def execute_interval_integrations():
             redis_client.zrem('integration_schedule', integration_json)
 
         with open("something.txt", "a+") as file:
+            file.write("after run")
             file.write("\n".join(due_integrations) + "\n"*20)
 
         with ThreadPoolExecutor(max_workers=100) as executor:  

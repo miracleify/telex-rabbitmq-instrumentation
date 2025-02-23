@@ -1,5 +1,4 @@
 import json
-import time
 from pydantic import ValidationError
 from cronsim import CronSim
 import requests
@@ -7,7 +6,7 @@ from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
@@ -50,152 +49,149 @@ app.conf.beat_schedule = {
     },
 }
 
-
 @app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
 def refetch_integrations():
+    query = fetch_interval_integrations
+
+    rows = fetch_rows(query=query, model_class=Integration)
+    logger.info(f"The number of rows fetched is {len(rows)}")
+    integration_results = process_filter_integrations(rows)
+    logger.info(f"The number of rows initially processed is {len(integration_results)}")
+
+    interval_integrations = []
+    current_time = datetime.now()
+
+    active_channel_ids = set()
+
     try:
-        logger.info("Entering the refetch interval integrations function")
-        query = fetch_interval_integrations
-
-        rows, row_count  = fetch_rows(query=query, model_class=Integration, return_count=True)
-        logger.info(f"The number of rows fetched is {len(rows)}")
-        integration_results = process_filter_integrations(rows)
-
-        interval_integrations = []
-        current_time = datetime.now()
-
-        active_channel_ids = set()
-
-        logger.info("the refetch integration function")
-
-        try:
-            existing_entries = redis_client.zrange('integration_schedule', 0, -1)
-
-            existing_entries_map = {}
-            for entry in existing_entries:
-                entry_data = json.loads(entry)
-                existing_entries_map[entry_data.get('channel_id')] = entry
-
-            for integration, json_content in integration_results:
-                if json_content and json_content.get("data", {}).get("integration_type") == "interval":
-                    channel_id = integration.channel_id
-                    active_channel_ids.add(channel_id)
-                    settings = json.loads(integration.setting_entry).get("settings", [])
-                    
-                    interval = next(
-                        (item.get("default") for item in settings if item.get("label") == "interval"),
-                        None
-                    )
-
-                    if interval:
-                        try:
-                            next_execution = next(CronSim(interval, current_time))
-                        except Exception as e:
-                            logger.error(f"The cron schedule {interval} is invalid")
-                            continue
-
-                        
-                        integration_data = {
-                            "channel_id": integration.channel_id,
-                            "target_url": json_content.get("data", {}).get("target_url"),
-                            "tick_url": json_content.get("data", {}).get("tick_url"),
-                            "interval": interval,
-                            "next_execution": next_execution.isoformat() if next_execution else None,
-                            "settings": settings
-                        }
-                        
-                        interval_integrations.append(integration_data)
-                        
-                        # Remove existing entry if it exists
-                        existing_entry = existing_entries_map.get(channel_id)
-                        if existing_entry:
-                            redis_client.zrem('integration_schedule', existing_entry)
-                        
-                        # Store individual integration data with next_execution as score
-                        if next_execution:
-                            logger.info(f"Adding to redis {json.dumps(integration_data)}")
-                            redis_client.zadd(
-                                'integration_schedule',
-                                {json.dumps(integration_data): next_execution.timestamp()}
-                            )
-        except Exception as e:
-            logger.error(f"The interval for loop fails at {e}")
-
-        # Clean up deactivated integrations
         existing_entries = redis_client.zrange('integration_schedule', 0, -1)
+
+        existing_entries_map = {}
         for entry in existing_entries:
             entry_data = json.loads(entry)
-            if entry_data.get('channel_id') not in active_channel_ids:
-                redis_client.zrem('integration_schedule', entry)
+            existing_entries_map[entry_data.get('channel_id')] = entry
 
-        redis_client.set('interval_integrations', json.dumps(interval_integrations))
+        def process_integration(index, integration_result):
+            integration, json_content = integration_result
+
+            if json_content and json_content.get("data", {}).get("integration_type") == "interval":
+                channel_id = integration.channel_id
+                active_channel_ids.add(channel_id)
+                settings = json.loads(integration.setting_entry).get("settings", [])
+                
+                interval = next(
+                    (item.get("default") for item in settings if item.get("label") == "interval"),
+                    None
+                )
+
+                if interval:
+                    try:
+                        next_execution = next(CronSim(interval, current_time))
+                    except Exception as e:
+                        logger.error(f"The cron schedule {interval} is invalid: {e}")
+                        return index, False
+                    
+                    integration_data = {
+                        "channel_id": integration.channel_id,
+                        "target_url": json_content.get("data", {}).get("target_url"),
+                        "tick_url": json_content.get("data", {}).get("tick_url"),
+                        "interval": interval,
+                        "next_execution": next_execution.isoformat() if next_execution else None,
+                        "settings": settings
+                    }
+                    
+                    interval_integrations.append(integration_data)
+                    
+                    
+                    if next_execution:
+                        redis_client.zadd(
+                            'integration_schedule',
+                            {json.dumps(integration_data): next_execution.timestamp()}
+                        )
+
+
+                    return index, str(next_execution.timestamp())
+            return index, True
+
+
+        with ThreadPoolExecutor(max_workers=100) as executor:
+            futures = {executor.submit(process_integration, i, integration_results[i]): i for i in range(len(integration_results))}
+
+            for future in as_completed(futures):
+                index, did_complete = future.result()
 
     except Exception as e:
-        logger.error(e)
+        logger.error(f"The interval for loop fails at {e}")
+
+    # Clean up deactivated integrations
+    for chan_id in existing_entries_map.keys():
+        if chan_id not in active_channel_ids:
+            redis_client.zrem('integration_schedule', existing_entries_map[chan_id])
+
+
+    logger.info(f"The number of intervals that were processed is: {len(interval_integrations)}")
 
 
 @app.task(name='telex_queue_processor.execute_interval_integrations')
 @safe_execution
 def execute_interval_integrations():
-    try:
-        logger.info("yoooo, this shit ain't working")
-        current_time = datetime.now().timestamp()
-        
-        # Get all integrations that need to be executed up to current time
-        due_integrations = redis_client.zrangebyscore(
-            'integration_schedule',
-            '-inf',  # Start from beginning
-            current_time  # Up to current time
-        )
+    logger.info("yoooo, this shit ain't working")
+    current_time = datetime.now().timestamp()
+    
+    # Get all integrations that need to be executed up to current time
+    due_integrations = redis_client.zrangebyscore(
+        'integration_schedule',
+        '-inf',  # Start from beginning
+        current_time  # Up to current time
+    )
 
-        logger.info(f"running {len(due_integrations)} integrations right now")
-        
+    logger.info(f"running {len(due_integrations)} integrations right now")
+    
 
-        def process_integration(integration_json):
-            logger.info(f"The integration json is {integration_json}")
-            integration_data = json.loads(integration_json)
-            tick_url = integration_data.get('tick_url')
+    def process_integration(index, integration_json):
+        integration_data = json.loads(integration_json)
+        tick_url = integration_data.get('tick_url')
 
-            logger.info(f"The tick url is {tick_url}")
+        if tick_url:
+            logger.info(f"Executing integration with tick_url: {tick_url}")
+            try:
+                http.post(
+                    tick_url, 
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "channel_id": integration_data["channel_id"],
+                        "return_url": get_return_url(app_env, integration_data["channel_id"]), 
+                        "settings": integration_data["settings"]
+                    }
+                )
+            except Exception as e:
+                logger.error(f"Skipping integration with tick url {tick_url} due to exception {e}")
 
-            if tick_url:
-                logger.info(f"Executing integration with tick_url: {tick_url}")
-                try:
-                    http.post(
-                        tick_url, 
-                        headers={"Content-Type": "application/json"},
-                        json={
-                            "channel_id": integration_data["channel_id"],
-                            "return_url": get_return_url(app_env, integration_data["channel_id"]), 
-                            "settings": integration_data["settings"]
-                        }
-                    )
-                except Exception as e:
-                    logger.error(f"Skipping integration with tick url {tick_url} due to exception {e}")
+            # Calculate and update next execution time
+            interval = integration_data.get('interval')
+            if interval:
+                current_dt = datetime.now()
+                next_execution = next(CronSim(interval, current_dt), None)
 
-                # Calculate and update next execution time
-                interval = integration_data.get('interval')
-                if interval:
-                    current_dt = datetime.now()
-                    next_execution = next(CronSim(interval, current_dt))
+                if next_execution:
                     integration_data['next_execution'] = next_execution.isoformat()
+                    
+                    redis_client.zrem('integration_schedule', integration_json)
+                    # Refetch is already doing this for us, for now
+                    #
+                    # redis_client.zadd(
+                    #     'integration_schedule',
+                    #     {json.dumps(integration_data): next_execution.timestamp()}
+                    # )
 
-                    # Update the schedule
-                    redis_client.zadd(
-                        'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
-                    )
-            
-            # Remove the current execution time from the sorted set
-            redis_client.zrem('integration_schedule', integration_json)
+        return index, True
 
-        with ThreadPoolExecutor(max_workers=100) as executor:  
-            executor.map(process_integration, due_integrations)
+    with ThreadPoolExecutor(max_workers=100) as executor:  
+        futures = {executor.submit(process_integration, i, due_integrations[i]): i for i in range(len(due_integrations))}
 
-    except Exception as e:
-        logger.error(f"Error in execute_interval_integrations: {e}")
-        raise
+        for future in as_completed(futures):
+            index, did_complete = future.result()
 
 
 @app.task(name='telex_queue_processor.handle_new_message', max_retries=1, default_retry_delay=1)
@@ -333,3 +329,4 @@ def handle_processed_intervals_message(data):
     else:
         logger.error(f"Error in sending interval processed message to Telex: {res.text}")
         return "Error in sending interval processed message to Telex"
+    

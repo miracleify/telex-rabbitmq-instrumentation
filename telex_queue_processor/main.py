@@ -110,7 +110,6 @@ def refetch_integrations():
                             {json.dumps(integration_data): next_execution.timestamp()}
                         )
 
-
                     return index, str(next_execution.timestamp())
             return index, True
 
@@ -131,6 +130,7 @@ def refetch_integrations():
 
 
     logger.info(f"The number of intervals that were processed is: {len(interval_integrations)}")
+
 
 
 @app.task(name='telex_queue_processor.execute_interval_integrations')
@@ -192,7 +192,6 @@ def execute_interval_integrations():
 
         for future in as_completed(futures):
             index, did_complete = future.result()
-
 
 @app.task(name='telex_queue_processor.handle_new_message', max_retries=1, default_retry_delay=1)
 @safe_execution
@@ -329,4 +328,4 @@ def handle_processed_intervals_message(data):
     else:
         logger.error(f"Error in sending interval processed message to Telex: {res.text}")
         return "Error in sending interval processed message to Telex"
-    
+   

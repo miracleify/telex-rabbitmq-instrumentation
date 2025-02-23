@@ -9,6 +9,10 @@ class Integration(QueryResult):
     setting_entry: str = "{}"
     json_url: str
     channel_id: str
+
+    type: Optional[str] = None
+    target_url: Optional[str] = None
+    tick_url: Optional[str] = None
     
     @field_validator("setting_entry", mode="before")
     @classmethod

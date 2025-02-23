@@ -51,7 +51,7 @@ def fetch_rows(
                 return (results, len(results)) if return_count else results
 
     except Exception as error:
-        print(f"Error: {error}")
+        logger.error(f"Database Query Error: {error}")
         return ([], 0) if return_count else []
 
 # Example usage:

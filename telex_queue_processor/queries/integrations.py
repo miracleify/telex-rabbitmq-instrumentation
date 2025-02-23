@@ -45,6 +45,10 @@ fetch_interval_integrations = """
         ON cis.integration_id = oci.integration_id
     LEFT JOIN "organisation_integrations" AS oi 
         ON oci.integration_id = oi.integration_id
+    INNER JOIN "channels" AS c  -- Ensure the channel exists
+        ON oci.channel_id = c.id
+    INNER JOIN "organisations" AS o -- Ensure the organisation still exists
+        ON oci.org_id = o.id
     WHERE oi.json_url IS NOT NULL
         AND oci.is_active = TRUE
         AND oi.is_active = TRUE

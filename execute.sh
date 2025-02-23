@@ -24,11 +24,11 @@ start_celery() {
     cd telex_queue_processor
 
     echo "Starting new_message Celery worker..."
-    setsid celery -A main worker -Q "$MAIN_QUEUE" --loglevel=INFO --concurrency=50 --hostname=${WORKER_NAME}_main_queue &
+    setsid celery -A main worker -Q "$MAIN_QUEUE" --loglevel=INFO --concurrency="$MAIN_QUEUE_CONCURRENCY" --hostname=${WORKER_NAME}_main_queue &
     MAIN_WORKER_PID=$!
 
     echo "Starting processed_intervals Celery worker..."
-    setsid celery -A main worker -Q "$PROCESSED_INTERVALS_QUEUE" --loglevel=INFO --concurrency=20 --hostname=${WORKER_NAME}_processed_intervals_queue &
+    setsid celery -A main worker -Q "$PROCESSED_INTERVALS_QUEUE" --loglevel=INFO --concurrency="$PROCESSED_INTERVALS_QUEUE_CONCURRENCY" --hostname=${WORKER_NAME}_processed_intervals_queue &
     PROCESSED_INTERVAL_WORKER_PID=$!
 
     echo "Starting Celery beat..."

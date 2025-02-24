@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, HttpUrl, Field, field_validator
-from typing import Optional, Union, List
+from typing import Optional, Union, List, Any
 
 from telex_queue_processor.models.database import QueryResult
 
@@ -13,6 +13,7 @@ class Integration(QueryResult):
     type: Optional[str] = None
     target_url: Optional[str] = None
     tick_url: Optional[str] = None
+    settings: Optional[Any] = None
     
     @field_validator("setting_entry", mode="before")
     @classmethod

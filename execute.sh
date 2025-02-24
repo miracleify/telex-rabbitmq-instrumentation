@@ -31,9 +31,15 @@ start_celery() {
     setsid celery -A main worker -Q "$PROCESSED_INTERVALS_QUEUE" --loglevel=INFO --concurrency="$PROCESSED_INTERVALS_QUEUE_CONCURRENCY" --hostname=${WORKER_NAME}_processed_intervals_queue &
     PROCESSED_INTERVAL_WORKER_PID=$!
 
-    echo "Starting Celery beat..."
-    setsid celery -A main beat --loglevel=INFO &
-    BEAT_PID=$!
+    if [ -z "$NO_BEAT" ]; then
+        echo "Starting Celery beat..."
+        setsid celery -A main beat --loglevel=INFO &
+        BEAT_PID=$!
+        echo $BEAT_PID > /tmp/telex_queue_processor_celery_beat.pid
+        echo "Celery beat PID: $BEAT_PID"
+    else
+        echo "NO_BEAT is set. Skipping Celery beat startup."
+    fi
 
     echo "Starting Flower on port 8470..."
     setsid celery -A main flower --port=8470 &
@@ -41,12 +47,10 @@ start_celery() {
 
     echo $MAIN_WORKER_PID > /tmp/telex_queue_processor_celery_main_worker.pid
     echo $PROCESSED_INTERVAL_WORKER_PID > /tmp/telex_queue_processor_celery_processed_intervals_worker.pid
-    echo $BEAT_PID > /tmp/telex_queue_processor_celery_beat.pid
     echo $FLOWER_PID > /tmp/telex_queue_processor_celery_flower.pid
 
     echo "Celery main worker PID: $MAIN_WORKER_PID"
     echo "Celery processed interval worker PID: $PROCESSED_INTERVAL_WORKER_PID"
-    echo "Celery beat PID: $BEAT_PID"
     echo "Flower PID: $FLOWER_PID"
 }
 

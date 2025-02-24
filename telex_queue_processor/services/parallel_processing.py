@@ -4,6 +4,7 @@ from telex_queue_processor.services.custom_requests import http
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.models.pydantic import OutputIntegration, IntervalIntegration
 from functools import partial
 from cachetools import TTLCache
@@ -91,7 +92,7 @@ def send_data_to_integration(target_url, payload):
 
 
 # TODO: Decide if we should skip processing if the message in message_content is empty
-def send_to_output_integrations(message_content, output_integrations, max_workers=10):
+def send_to_output_integrations(message_content: TelexStandardFormatModel, output_integrations, max_workers=10):
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in output_integrations:
             try:
@@ -100,7 +101,7 @@ def send_to_output_integrations(message_content, output_integrations, max_worker
                 logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
                 continue
 
-            message_text = message_content.get("message")
+            message_text = message_content.message
             if message_text is None:
                 logger.warning("Message content missing 'message' key. Skipping.")
                 continue
@@ -112,7 +113,7 @@ def send_to_output_integrations(message_content, output_integrations, max_worker
 
             executor.submit(send_data_to_integration, validated_integration.target_url, payload)
 
-def send_to_interval_integrations(message_content, interval_integrations, max_workers=10):
+def send_to_interval_integrations(message_content: TelexStandardFormatModel, interval_integrations, max_workers=10):
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in interval_integrations:
             try:
@@ -121,7 +122,7 @@ def send_to_interval_integrations(message_content, interval_integrations, max_wo
                 logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
                 continue
 
-            message_text = message_content.get("message")
+            message_text = message_content.message
             if message_text is None:
                 logger.warning("Message content missing 'message' key. Skipping.")
                 continue

@@ -189,7 +189,7 @@ def execute_interval_integrations():
         wait(futures)
         return "Completed the execution of the execute integration function"
 
-@app.task(name='telex_queue_processor.handle_new_message', max_retries=1, default_retry_delay=1)
+@app.task(name='telex_queue_processor.handle_new_message')
 @safe_execution
 def new_message_task(data):
     if not isinstance(data, dict):
@@ -198,82 +198,44 @@ def new_message_task(data):
 
     channel_id = data.get('channel_id')
     webhook_slug     = data.get('webhook_slug')
-    message_content = data.get('message_content', {})
+    standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
     return_url = data.get('return_url')
 
     if not channel_id:
         return "No channel id supplied, exiting early"
 
-    query = None
-
-    if webhook_slug:
-        query = fetch_integration_by_webhook_slug
-    else:
-        query = fetch_integration_by_channel_id
-    
-    integrations = []
-    try:
-        integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
-    except Exception as e:
-        logger.error(f"Database query failed: {e}")
-        return "Database error, exiting early"
+    query = fetch_integration_by_webhook_slug if webhook_slug else fetch_integration_by_channel_id
+    integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
 
     modifier_integrations = []
     interval_integrations = []
     output_integrations = []
 
     for integration in integrations:
-        json_url = integration.json_url
-        if not json_url:
-            logger.error(f"No json_url found for integration with channel_id {channel_id}")
-            continue
+        integration = complete_integration_fetch(integration)
 
-        json_content_response = None
-        try:
-            json_content_response = http.get(json_url)
-        except Exception as e:
-            logger.info(f"Cannot fetch {json_url}: {e}")
-            continue
+        base = {"target_url": integration.target_url, "settings": integration.settings}
 
-        if json_content_response.ok:
-            logger.info("Modifier JSON content response is ok")
-            json_content_obj = json_content_response.json()
-
-            integration_type = json_content_obj.get("data").get("integration_type")
-            target_url = json_content_obj.get("data").get("target_url", "")
-            settings = (json.loads(integration.setting_entry)).get("settings", [])
-
-            if integration_type == "modifier":
-                modifier_integrations.append({
-                    "target_url": target_url,
-                    "settings": settings
-                })
-            if integration_type == "interval" and target_url:
-                interval_integrations.append({
-                    "channel_id": channel_id,
-                    "target_url": target_url,
-                    "settings": settings  
-                })
-            elif integration_type == "output":
-                output_integrations.append({
-                    "target_url": target_url,
-                    "settings": settings
-                })
- 
-    logger.info(f"the modifier integrations are {modifier_integrations}")
+        if integration.type == "modifier":
+            modifier_integrations.append(base)
+        elif integration.type == "output":
+            output_integrations.append(base)
+        elif integration.type == "interval" and target_url:
+            base["channel_id"] = channel_id
+            interval_integrations.append(base)
 
     for integration in modifier_integrations:
-        target_url = integration["target_url"]
+        target_url = integration.target_url
         if not target_url:
             continue
 
         request_object = {
-            "message": message_content.get("message", ""),
-            "settings": integration["settings"]
+            "message": standard_msg.message,
+            "settings": integration.settings
         }
 
         try:
-            response = http.post(target_url, json=request_object, headers={"Content-Type": "application/json"})
+            response = http.post(target_url, json=request_object)
             
             if response.status_code != 200:
                 logger.error(f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
@@ -281,7 +243,7 @@ def new_message_task(data):
 
             try:
                 response_json = response.json()
-                message_content["message"] = response_json.get("message", message_content.get("message", ""))
+                standard_msg.message = response_json.get("message", standard_msg.message)
             except ValueError:
                 logger.error(f"Failed to parse JSON response from {target_url}: {response.text}")
                 continue  # Move to next integration
@@ -290,13 +252,13 @@ def new_message_task(data):
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
 
-    message_content["channel_id"] = channel_id
+    standard_msg.channel_id = channel_id
 
-    logger.info(f"Sending to telex channel {channel_id} with return url {return_url} and message content {json.dumps(message_content)}")
+    logger.info(f"Sending to telex channel {channel_id}")
 
-    send_to_telex_channel(return_url, message_content)
-    send_to_interval_integrations(message_content, interval_integrations)
-    send_to_output_integrations(message_content, output_integrations)
+    send_to_telex_channel(return_url, standard_msg)
+    send_to_interval_integrations(standard_msg, interval_integrations)
+    send_to_output_integrations(standard_msg, output_integrations)
 
     return "Finished processing new message task"
 

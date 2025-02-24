@@ -29,7 +29,7 @@ def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
 
 def fetch_single_row(
     query: str, 
-    model_class: Optional[Type[QueryResult]], 
+    model_class: Optional[Type[QueryResult]] = None, 
     params: Optional[Tuple[Any, ...]] = None,
 ) -> Union[QueryResult, Any]:
     """Fetch a single row and return it as a pydantic model if provided"""

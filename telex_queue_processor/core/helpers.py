@@ -51,9 +51,8 @@ def extract_channel_id(channel_id, webhook_slug):
 
     if webhook_slug:
         row = fetch_single_row(query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,))
-        if row.channel_id: 
-            return row.channel_id
-        
+        channel_id = row.get("channel_id", None)
+        return channel_id    
     return None
 
 if __name__ == "__main__":

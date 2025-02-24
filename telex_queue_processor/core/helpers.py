@@ -2,6 +2,8 @@ import json
 from typing import Optional, Tuple
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
+from telex_queue_processor.core.database import fetch_single_row
+from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from cachetools import TTLCache
@@ -42,6 +44,17 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
         logger.error(f"Failed to send to telex channel. ERR_CODE {e.__class__.__name__}")
     finally:
         return None
+
+
+def extract_channel_id(channel_id, webhook_slug):
+    if channel_id: return channel_id
+
+    if webhook_slug:
+        row = fetch_single_row(query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,))
+        if row:
+            channel_id = row.get("channel_id", None)
+            return channel_id    
+    return None
 
 if __name__ == "__main__":
     integration_a = Integration(channel_id="", json_url="https://profanity-checker-omega.vercel.app/api/integration")

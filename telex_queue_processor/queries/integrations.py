@@ -15,6 +15,9 @@ fetch_integration_by_channel_id = """
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
+fetch_channel_id_by_webhook_slug ="""
+    SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
+"""
 
 fetch_integration_by_webhook_slug = """
     SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 

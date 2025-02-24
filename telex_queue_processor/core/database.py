@@ -27,6 +27,32 @@ def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
         'port': config.port
     }
 
+def fetch_single_row(
+    query: str, 
+    model_class: Optional[Type[QueryResult]] = None, 
+    params: Optional[Tuple[Any, ...]] = None,
+) -> Optional[Union[QueryResult, Dict[str, Any]]]:
+    """Fetch a single row and return it as a pydantic model if provided"""
+    config = get_db_config()
+    
+    try:
+        with psycopg2.connect(**get_connection_params(config)) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(query, params)
+                row = cursor.fetchone()
+
+                if row is None:
+                    return dict()
+                
+                colnames = [desc[0] for desc in cursor.description]  
+                row_dict = dict(zip(colnames, row))
+
+                return model_class(**row_dict) if model_class else row_dict
+
+    except Exception as error:
+        logger.error(f"Database Query Error: {error}")
+        return None
+
 def fetch_rows(
     query: str, 
     model_class: Type[QueryResult], 
@@ -59,7 +85,32 @@ if __name__ == "__main__":
     from telex_queue_processor.models.database import User
     
     users: List[User] = fetch_rows(
-        "SELECT * FROM users LIMIT 3",
+        "SELECT * FROM users LIMIT 1",
         User
     )
     print([user.model_dump() for user in users])
+
+    # return the first user's email
+    first_user_email = fetch_single_row(
+        """
+        SELECT email FROM "users" LIMIT 1
+        """
+    )
+    print(first_user_email)
+
+    # none existent field
+    fake_user_email = fetch_single_row(
+        """
+        SELECT email FROM "users" WHERE name='bowser-faker-which-cant-possibly-exist-383782' LIMIT 1
+        """
+    )
+    print(fake_user_email)
+
+
+    # none existent field
+    no_table_email = fetch_single_row(
+        """
+        SELECT email FROM "users_non_existent" LIMIT 1
+        """
+    )
+    print(no_table_email)

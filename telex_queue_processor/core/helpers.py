@@ -32,24 +32,16 @@ def complete_integration_fetch(integration: Integration) -> Tuple[Optional[str],
         return integration
 
 def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
-    if not target_url:
-        logger.error("Target URL is missing.")
-        return None
-
     try:
-        response = http.post(target_url, json=standard_msg.model_dump())
-        
-        if response.status_code >= 400:
-            logger.error("HTTP request failed with status %s: %s", response.status_code, response.text)
+        if not target_url:
+            logger.error(f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
             return None
 
-        return response.json()
-    except ValueError:
-        logger.error("Response content is not valid JSON: %s", response.text)
-    except http.RequestException as e:
-        logger.error("Request failed: %s", e)
-
-    return None
+        http.post(target_url, json=standard_msg.model_dump())
+    except Exception as e:
+        logger.error(f"Failed to send to telex channel. ERR_CODE {e.__class__.__name__}")
+    finally:
+        return None
 
 if __name__ == "__main__":
     integration_a = Integration(channel_id="", json_url="https://profanity-checker-omega.vercel.app/api/integration")

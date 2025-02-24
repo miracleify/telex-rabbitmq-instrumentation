@@ -198,7 +198,8 @@ def new_message_task(data):
 
     channel_id = data.get('channel_id')
     webhook_slug     = data.get('webhook_slug')
-    standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
+    message_content = data.get('message_content', {})
+    standard_msg = TelexStandardFormatModel(**message_content)
     return_url = data.get('return_url')
 
     if not channel_id:
@@ -220,18 +221,18 @@ def new_message_task(data):
             modifier_integrations.append(base)
         elif integration.type == "output":
             output_integrations.append(base)
-        elif integration.type == "interval" and target_url:
+        elif integration.type == "interval" and integration.target_url:
             base["channel_id"] = channel_id
             interval_integrations.append(base)
 
     for integration in modifier_integrations:
-        target_url = integration.target_url
+        target_url = integration.get("target_url", None)
         if not target_url:
             continue
 
         request_object = {
             "message": standard_msg.message,
-            "settings": integration.settings
+            "settings": integration.get("settings", [])
         }
 
         try:
@@ -253,8 +254,6 @@ def new_message_task(data):
             continue  # Move to next integration
 
     standard_msg.channel_id = channel_id
-
-    logger.info(f"Sending to telex channel {channel_id}")
 
     send_to_telex_channel(return_url, standard_msg)
     send_to_interval_integrations(standard_msg, interval_integrations)

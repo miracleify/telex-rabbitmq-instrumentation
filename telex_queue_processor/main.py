@@ -11,13 +11,13 @@ from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel
+from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client
-from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_integration_by_webhook_slug, fetch_interval_integrations
+from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_channel_id_by_webhook_slug, fetch_interval_integrations
 
 load_dotenv()
 env_vars = validate_environment()
@@ -196,17 +196,15 @@ def new_message_task(data):
         logger.error(f"Invalid data type received: {type(data)}")
         return "Invalid data format, exiting early"
 
-    channel_id = data.get('channel_id')
-    webhook_slug     = data.get('webhook_slug')
+    channel_id = extract_channel_id(data.get('channel_id'), data.get('webhook_slug'))
     message_content = data.get('message_content', {})
     standard_msg = TelexStandardFormatModel(**message_content)
     return_url = data.get('return_url')
 
     if not channel_id:
-        return "No channel id supplied, exiting early"
+        return "No channel id or webhook slug supplied, exiting early"
 
-    query = fetch_integration_by_webhook_slug if webhook_slug else fetch_integration_by_channel_id
-    integrations = fetch_rows(query=query, model_class=Integration, params=(channel_id,))
+    integrations = fetch_rows(query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
     modifier_integrations = []
     interval_integrations = []

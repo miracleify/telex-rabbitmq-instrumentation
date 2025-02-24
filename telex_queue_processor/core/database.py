@@ -27,6 +27,32 @@ def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
         'port': config.port
     }
 
+def fetch_single_row(
+    query: str, 
+    model_class: Optional[Type[QueryResult]], 
+    params: Optional[Tuple[Any, ...]] = None,
+) -> Union[QueryResult, Any]:
+    """Fetch a single row and return it as a pydantic model if provided"""
+    config = get_db_config()
+    
+    try:
+        with psycopg2.connect(**get_connection_params(config)) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(query, params)
+                row = cursor.fetchone()
+
+                if row is None:
+                    return None  
+                
+                colnames = [desc[0] for desc in cursor.description]  
+                row_dict = dict(zip(colnames, row))
+
+                return model_class(**row_dict) if model_class else row_dict
+
+    except Exception as error:
+        logger.error(f"Database Query Error: {error}")
+        return None
+
 def fetch_rows(
     query: str, 
     model_class: Type[QueryResult], 
@@ -63,3 +89,10 @@ if __name__ == "__main__":
         User
     )
     print([user.model_dump() for user in users])
+
+    first_channel_id = fetch_single_row(
+        """
+        SELECT email FROM "users" LIMIT 1
+        """
+    )
+    print(first_channel_id)

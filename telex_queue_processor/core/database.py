@@ -31,7 +31,7 @@ def fetch_single_row(
     query: str, 
     model_class: Optional[Type[QueryResult]] = None, 
     params: Optional[Tuple[Any, ...]] = None,
-) -> Union[QueryResult, Any]:
+) -> Optional[Union[QueryResult, Dict[str, Any]]]:
     """Fetch a single row and return it as a pydantic model if provided"""
     config = get_db_config()
     
@@ -42,7 +42,7 @@ def fetch_single_row(
                 row = cursor.fetchone()
 
                 if row is None:
-                    return None  
+                    return dict()
                 
                 colnames = [desc[0] for desc in cursor.description]  
                 row_dict = dict(zip(colnames, row))
@@ -85,14 +85,32 @@ if __name__ == "__main__":
     from telex_queue_processor.models.database import User
     
     users: List[User] = fetch_rows(
-        "SELECT * FROM users LIMIT 3",
+        "SELECT * FROM users LIMIT 1",
         User
     )
     print([user.model_dump() for user in users])
 
-    first_channel_id = fetch_single_row(
+    # return the first user's email
+    first_user_email = fetch_single_row(
         """
         SELECT email FROM "users" LIMIT 1
         """
     )
-    print(first_channel_id)
+    print(first_user_email)
+
+    # none existent field
+    fake_user_email = fetch_single_row(
+        """
+        SELECT email FROM "users" WHERE name='bowser-faker-which-cant-possibly-exist-383782' LIMIT 1
+        """
+    )
+    print(fake_user_email)
+
+
+    # none existent field
+    no_table_email = fetch_single_row(
+        """
+        SELECT email FROM "users_non_existent" LIMIT 1
+        """
+    )
+    print(no_table_email)

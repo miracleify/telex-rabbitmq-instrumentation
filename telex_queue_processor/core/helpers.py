@@ -1,6 +1,6 @@
 import json
 from typing import Optional, Tuple
-from telex_queue_processor.models.integrations import Integration, AuthCredentials
+from telex_queue_processor.models.integrations import Integration, AuthSettings
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug

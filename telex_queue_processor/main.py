@@ -213,7 +213,11 @@ def new_message_task(data):
     for integration in integrations:
         integration = complete_integration_fetch(integration)
 
-        base = {"target_url": integration.target_url, "settings": integration.settings}
+        base = {
+            "target_url": integration.target_url, 
+            "settings": integration.settings, 
+            "auth_settings": integration.auth_settings
+        }
 
         if integration.type == "modifier":
             modifier_integrations.append(base)

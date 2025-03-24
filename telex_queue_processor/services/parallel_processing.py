@@ -109,7 +109,7 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
             payload = {
                 "message": message_text,
                 "settings": validated_integration.settings,
-                "auth_settings": integration.auth_settings
+                "auth_settings": validated_integration.auth_settings
             }
 
             executor.submit(send_data_to_integration, validated_integration.target_url, payload)

@@ -19,7 +19,7 @@ class TelexStandardFormatModel(BaseModel):
 class OutputIntegration(BaseModel):
     target_url: str
     settings: List[Any]
-    auth_settings: Optional[AuthSettings]
+    auth_settings: Optional[AuthSettings] = None
 
 class IntervalIntegration(BaseModel):
     target_url: str

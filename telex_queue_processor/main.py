@@ -279,7 +279,8 @@ def handle_processed_intervals_message(data):
             if integration.type == "output":
                 payload = {
                     "message": standard_msg_obj.message,
-                    "settings": json.loads(integration.setting_entry).get("settings", None)
+                    "settings": json.loads(integration.setting_entry).get("settings", None),
+                    "auth_settings": integration.auth_settings
                 }
 
                 http.post(integration.target_url, json=payload)

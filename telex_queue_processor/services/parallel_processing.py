@@ -108,7 +108,8 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
 
             payload = {
                 "message": message_text,
-                "settings": validated_integration.settings
+                "settings": validated_integration.settings,
+                "auth_settings": integration.auth_settings
             }
 
             executor.submit(send_data_to_integration, validated_integration.target_url, payload)
@@ -130,6 +131,8 @@ def send_to_interval_integrations(message_content: TelexStandardFormatModel, int
             payload = {
                 "message": message_text,
                 "channel_id": validated_integration.channel_id,
+                "thread_id": validated_integration.thread_id,
+                "org_id": validated_integration.org_id,
                 "settings": validated_integration.settings
             }
 

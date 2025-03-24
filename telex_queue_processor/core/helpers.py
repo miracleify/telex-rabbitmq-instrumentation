@@ -1,6 +1,6 @@
 import json
 from typing import Optional, Tuple
-from telex_queue_processor.models.integrations import Integration
+from telex_queue_processor.models.integrations import Integration, AuthCredentials
 from telex_queue_processor.models.pydantic import TelexStandardFormatModel
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
@@ -27,6 +27,11 @@ def complete_integration_fetch(integration: Integration) -> Tuple[Optional[str],
 
         if integration.setting_entry:
             integration.settings = (json.loads(integration.setting_entry)).get("settings", [])
+            integration.auth_settings = (json.loads(integration.setting_entry)).get("auth_credentials", AuthSettings(
+                integration_auth_credentials="",
+                telex_api_key=""
+            ))
+
 
     except Exception as e:
         logger.error(f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}")
@@ -38,6 +43,11 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
         if not target_url:
             logger.error(f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
             return None
+
+        if standard_msg.reply:
+            target_url = target_url.split("telex.im")[0] + "telex.im/api/v1/channels/backend-queue"
+            standard_msg.agent_name = standard_msg.username
+
 
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:

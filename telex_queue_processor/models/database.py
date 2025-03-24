@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ConfigDict
 
 class DatabaseConfig(BaseModel):
     hostname: str
@@ -9,14 +9,14 @@ class DatabaseConfig(BaseModel):
     password: SecretStr
     port: int
 
-    class Config:
-        frozen = True
+    model_config = ConfigDict(frozen=True)
 
 class QueryResult(BaseModel):
     """Base model for query results that can be extended for specific tables"""
-    class Config:
-        arbitrary_types_allowed = True
-        from_attributes = True
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True, 
+        from_attributes=True
+    )
 
 class User(QueryResult):
     """Example user model - adjust fields based on your actual users table schema"""

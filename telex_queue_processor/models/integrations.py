@@ -18,7 +18,7 @@ class Integration(QueryResult):
     target_url: Optional[str] = None
     tick_url: Optional[str] = None
     settings: Optional[Any] = None
-    auth_settings: Optional[AuthSettings] = None
+    auth_settings: Optional[Any] = None
     
     @field_validator("setting_entry", mode="before")
     @classmethod

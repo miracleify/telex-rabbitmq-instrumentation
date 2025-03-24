@@ -1,6 +1,5 @@
 from pydantic import BaseModel
 from typing import List, Any, Optional
-from telex_queue_processor.models.integrations import AuthSettings
 
 class TelexStandardFormatModel(BaseModel):
     message: str
@@ -19,7 +18,7 @@ class TelexStandardFormatModel(BaseModel):
 class OutputIntegration(BaseModel):
     target_url: str
     settings: List[Any]
-    auth_settings: Optional[AuthSettings] = None
+    auth_settings: Optional[Any] = None
 
 class IntervalIntegration(BaseModel):
     target_url: str

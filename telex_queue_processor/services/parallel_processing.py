@@ -82,7 +82,7 @@ def process_filter_integrations(integrations: List[Integration], max_workers: in
 
 def send_data_to_integration(target_url, payload):
     try:
-        res = http.post(target_url, headers={"Content-Type": "application/json"}, json=payload)
+        res = http.post(target_url, headers={"Content-Type": "application/json"}, json=payload, allow_redirects=True)
         if res.ok:
             logger.info(f"Sent payload to {target_url}: {json.dumps(payload)}")
         else:

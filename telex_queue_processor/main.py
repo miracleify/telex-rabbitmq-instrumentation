@@ -12,8 +12,7 @@ from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id
-from telex_queue_processor.models.integrations import Integration
-from telex_queue_processor.models.pydantic import TelexStandardFormatModel
+from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client
@@ -49,6 +48,7 @@ app.conf.beat_schedule = {
     },
 }
 
+
 @app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
 def refetch_integrations():
@@ -57,7 +57,8 @@ def refetch_integrations():
     rows = fetch_rows(query=query, model_class=Integration)
     logger.info(f"The number of rows fetched is {len(rows)}")
     integration_results = process_filter_integrations(rows)
-    logger.info(f"The number of rows initially processed is {len(integration_results)}")
+    logger.info(
+        f"The number of rows initially processed is {len(integration_results)}")
 
     interval_integrations = []
     current_time = datetime.now()
@@ -77,10 +78,12 @@ def refetch_integrations():
         if json_content and json_content.get("data", {}).get("integration_type") == "interval":
             channel_id = integration.channel_id
             active_channel_ids.add(channel_id)
-            settings = json.loads(integration.setting_entry).get("settings", [])
-            
+            settings = json.loads(
+                integration.setting_entry).get("settings", [])
+
             interval = next(
-                (item.get("default") for item in settings if item.get("label") == "interval"),
+                (item.get("default")
+                 for item in settings if item.get("label") == "interval"),
                 None
             )
 
@@ -88,9 +91,10 @@ def refetch_integrations():
                 try:
                     next_execution = next(CronSim(interval, current_time))
                 except Exception as e:
-                    logger.error(f"The cron schedule {interval} is invalid: {e}")
+                    logger.error(
+                        f"The cron schedule {interval} is invalid: {e}")
                     return index, False
-                
+
                 integration_data = {
                     "channel_id": integration.channel_id,
                     "target_url": json_content.get("data", {}).get("target_url"),
@@ -99,33 +103,34 @@ def refetch_integrations():
                     "next_execution": next_execution.isoformat() if next_execution else None,
                     "settings": settings
                 }
-                
+
                 interval_integrations.append(integration_data)
-                
-                
+
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
+                        {json.dumps(integration_data)
+                                    : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
         return index, True
 
-
     with ThreadPoolExecutor(max_workers=100) as executor:
-        futures = {executor.submit(process_integration, i, integration_results[i]): i for i in range(len(integration_results))}
+        futures = {executor.submit(process_integration, i, integration_results[i]): i for i in range(
+            len(integration_results))}
 
         wait(futures)
 
         # Clean up deactivated integrations
         for chan_id in existing_entries_map.keys():
             if chan_id not in active_channel_ids:
-                redis_client.zrem('integration_schedule', existing_entries_map[chan_id])
+                redis_client.zrem('integration_schedule',
+                                  existing_entries_map[chan_id])
 
+    logger.info(
+        f"The number of intervals that were processed is: {len(interval_integrations)}")
 
-    logger.info(f"The number of intervals that were processed is: {len(interval_integrations)}")
-    
     return "Completed the execution of the execute integration function"
 
 
@@ -134,7 +139,7 @@ def refetch_integrations():
 def execute_interval_integrations():
     logger.info("yoooo, this shit ain't working")
     current_time = datetime.now().timestamp()
-    
+
     # Get all integrations that need to be executed up to current time
     due_integrations = redis_client.zrangebyscore(
         'integration_schedule',
@@ -143,7 +148,6 @@ def execute_interval_integrations():
     )
 
     logger.info(f"running {len(due_integrations)} integrations right now")
-    
 
     def process_integration(index, integration_json):
         integration_data = json.loads(integration_json)
@@ -153,16 +157,17 @@ def execute_interval_integrations():
             logger.info(f"Executing integration with tick_url: {tick_url}")
             try:
                 http.post(
-                    tick_url, 
+                    tick_url,
                     headers={"Content-Type": "application/json"},
                     json={
                         "channel_id": integration_data["channel_id"],
-                        "return_url": get_return_url(app_env, integration_data["channel_id"]), 
+                        "return_url": get_return_url(app_env, integration_data["channel_id"]),
                         "settings": integration_data["settings"]
                     }
                 )
             except Exception as e:
-                logger.error(f"Skipping integration with tick url {tick_url} due to exception {e}")
+                logger.error(
+                    f"Skipping integration with tick url {tick_url} due to exception {e}")
 
             # Calculate and update next execution time
             interval = integration_data.get('interval')
@@ -171,8 +176,9 @@ def execute_interval_integrations():
                 next_execution = next(CronSim(interval, current_dt), None)
 
                 if next_execution:
-                    integration_data['next_execution'] = next_execution.isoformat()
-                    
+                    integration_data['next_execution'] = next_execution.isoformat(
+                    )
+
                     redis_client.zrem('integration_schedule', integration_json)
                     # Refetch is already doing this for us, for now
                     #
@@ -183,11 +189,13 @@ def execute_interval_integrations():
 
         return index, True
 
-    with ThreadPoolExecutor(max_workers=100) as executor:  
-        futures = {executor.submit(process_integration, i, due_integrations[i]): i for i in range(len(due_integrations))}
+    with ThreadPoolExecutor(max_workers=100) as executor:
+        futures = {executor.submit(
+            process_integration, i, due_integrations[i]): i for i in range(len(due_integrations))}
 
         wait(futures)
         return "Completed the execution of the execute integration function"
+
 
 @app.task(name='telex_queue_processor.handle_new_message')
 @safe_execution
@@ -196,7 +204,8 @@ def new_message_task(data):
         logger.error(f"Invalid data type received: {type(data)}")
         return "Invalid data format, exiting early"
 
-    channel_id = extract_channel_id(data.get('channel_id'), data.get('webhook_slug'))
+    channel_id = extract_channel_id(
+        data.get('channel_id'), data.get('webhook_slug'))
     message_content = data.get('message_content', {})
     standard_msg = TelexStandardFormatModel(**message_content)
     return_url = data.get('return_url')
@@ -204,7 +213,8 @@ def new_message_task(data):
     if not channel_id:
         return "No channel id or webhook slug supplied, exiting early"
 
-    integrations = fetch_rows(query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
+    integrations = fetch_rows(
+        query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
     modifier_integrations = []
     interval_integrations = []
@@ -213,42 +223,42 @@ def new_message_task(data):
     for integration in integrations:
         integration = complete_integration_fetch(integration)
 
-        base = {
-            "target_url": integration.target_url, 
-            "settings": integration.settings, 
-            "auth_settings": integration.auth_settings
-        }
-
         if integration.type == "modifier":
-            modifier_integrations.append(base)
+            modifier_integrations.append(integration)
         elif integration.type == "output":
-            output_integrations.append(base)
+            output_integrations.append(integration)
         elif integration.type == "interval" and integration.target_url:
-            base["channel_id"] = channel_id
-            interval_integrations.append(base)
+            interval_integrations.append(integration)
 
     for integration in modifier_integrations:
-        target_url = integration.get("target_url", None)
+        target_url = integration.target_url
+
         if not target_url:
             continue
 
         request_object = {
             "message": standard_msg.message,
-            "settings": integration.get("settings", [])
+            "channel_id": integration.channel_id,
+            "thread_id": standard_msg.thread_id,
+            "org_id": standard_msg.org_id,
+            "settings": integration.settings
         }
 
         try:
             response = http.post(target_url, json=request_object)
-            
+
             if response.status_code != 200:
-                logger.error(f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
+                logger.error(
+                    f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
                 continue
 
             try:
                 response_json = response.json()
-                standard_msg.message = response_json.get("message", standard_msg.message)
+                standard_msg.message = response_json.get(
+                    "message", standard_msg.message)
             except ValueError:
-                logger.error(f"Failed to parse JSON response from {target_url}: {response.text}")
+                logger.error(
+                    f"Failed to parse JSON response from {target_url}: {response.text}")
                 continue  # Move to next integration
 
         except http.RequestException as e:
@@ -263,19 +273,23 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
+
 @app.task(name='telex_queue_processor.handle_processed_intervals_message')
 @safe_execution
 def handle_processed_intervals_message(data):
     channel_id = data.get('channel_id')
     return_url = data.get('return_url')
-    standard_msg_obj = TelexStandardFormatModel(**data.get('message_content', {}))
+    standard_msg_obj = TelexStandardFormatModel(
+        **data.get('message_content', {}))
 
     # Send to the Telex channel
-    standard_msg_obj.channel_id = channel_id     
-    channel_response = http.post(return_url, json=standard_msg_obj.model_dump())
+    standard_msg_obj.channel_id = channel_id
+    channel_response = http.post(
+        return_url, json=standard_msg_obj.model_dump())
 
     # Proceed to send to output integrations
-    integrations = fetch_rows(query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
+    integrations = fetch_rows(
+        query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
     def send_to_output(integration: Integration):
         try:
@@ -289,15 +303,17 @@ def handle_processed_intervals_message(data):
 
                 http.post(integration.target_url, json=payload)
         except Exception as e:
-            logger.error(f"Failed to send to output integration - json url {integration.json_url}: ERR_CODE {e.__class__.__name__}")
-    
+            logger.error(
+                f"Failed to send to output integration - json url {integration.json_url}: ERR_CODE {e.__class__.__name__}")
+
     with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = {executor.submit(send_to_output, integration): integration for integration in integrations}
+        futures = {executor.submit(
+            send_to_output, integration): integration for integration in integrations}
         wait(futures)
 
     if channel_response.ok:
         return "Successfully sent interval processed message to Telex!"
     else:
-        logger.error(f"Error in sending interval processed message to Telex: {channel_response.text}")
+        logger.error(
+            f"Error in sending interval processed message to Telex: {channel_response.text}")
         return "Error in sending interval processed message to Telex"
-   

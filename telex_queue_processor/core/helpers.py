@@ -1,7 +1,6 @@
 import json
 from typing import Optional, Tuple
-from telex_queue_processor.models.integrations import Integration, AuthSettings
-from telex_queue_processor.models.pydantic import TelexStandardFormatModel
+from telex_queue_processor.models.integrations import Integration, AuthSettings, TelexStandardFormatModel
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
@@ -10,7 +9,7 @@ from cachetools import TTLCache
 
 cache = TTLCache(maxsize=10_000, ttl=60)
 
-def complete_integration_fetch(integration: Integration) -> Tuple[Optional[str], Optional[dict]]:
+def complete_integration_fetch(integration: Integration) -> Integration:
     try:
         res_json = None
         json_url = integration.json_url

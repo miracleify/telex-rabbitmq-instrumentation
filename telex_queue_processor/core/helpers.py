@@ -10,7 +10,7 @@ from cachetools import TTLCache
 
 cache = TTLCache(maxsize=10_000, ttl=60)
 
-def complete_integration_fetch(integration: Integration) -> Tuple[Optional[str], Optional[dict]]:
+def complete_integration_fetch(integration: Integration) -> Integration:
     try:
         res_json = None
         json_url = integration.json_url

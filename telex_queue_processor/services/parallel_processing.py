@@ -3,9 +3,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from telex_queue_processor.services.custom_requests import http
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.models.integrations import Integration
-from telex_queue_processor.models.pydantic import TelexStandardFormatModel
-from telex_queue_processor.models.pydantic import OutputIntegration, IntervalIntegration
+from telex_queue_processor.models.integrations import Integration, IntegrationPayload, TelexStandardFormatModel 
 from functools import partial
 from cachetools import TTLCache
 import requests
@@ -96,44 +94,36 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in output_integrations:
             try:
-                validated_integration = OutputIntegration(**integration)
+                payload = {
+                    "message": message_content.message,
+                    "settings": integration.settings or [],
+                    "channel_id": integration.channel_id,
+                    "thread_id": message_content.thread_id,
+                    "org_id": message_content.org_id,
+                    "auth_settings": integration.auth_settings
+                }
+                validated_integration = IntegrationPayload(**payload)
+                executor.submit(send_data_to_integration, integration.target_url, validated_integration.model_dump())
             except Exception as e:
                 logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
                 continue
 
-            message_text = message_content.message
-            if message_text is None:
-                logger.warning("Message content missing 'message' key. Skipping.")
-                continue
-
-            payload = {
-                "message": message_text,
-                "settings": validated_integration.settings,
-                "auth_settings": validated_integration.auth_settings
-            }
-
-            executor.submit(send_data_to_integration, validated_integration.target_url, payload)
 
 def send_to_interval_integrations(message_content: TelexStandardFormatModel, interval_integrations, max_workers=10):
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in interval_integrations:
             try:
-                validated_integration = IntervalIntegration(**integration)
+                payload = {
+                    "message": message_content.message,
+                    "settings": integration.settings or [],
+                    "channel_id": integration.channel_id,
+                    "thread_id": message_content.thread_id,
+                    "org_id": message_content.org_id,
+                    "auth_settings": integration.auth_settings
+                }
+
+                validated_integration = IntegrationPayload(**payload)
+                executor.submit(send_data_to_integration, integration.target_url, validated_integration.model_dump())
             except Exception as e:
                 logger.error(f"Failed to validate integration: {json.dumps(integration)}. Error: {e}")
                 continue
-
-            message_text = message_content.message
-            if message_text is None:
-                logger.warning("Message content missing 'message' key. Skipping.")
-                continue
-
-            payload = {
-                "message": message_text,
-                "channel_id": validated_integration.channel_id,
-                "thread_id": validated_integration.thread_id,
-                "org_id": validated_integration.org_id,
-                "settings": validated_integration.settings
-            }
-
-            executor.submit(send_data_to_integration, validated_integration.target_url, payload)

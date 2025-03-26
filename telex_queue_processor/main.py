@@ -213,27 +213,24 @@ def new_message_task(data):
     for integration in integrations:
         integration = complete_integration_fetch(integration)
 
-        base = {
-            "target_url": integration.target_url, 
-            "settings": integration.settings, 
-            "auth_settings": integration.auth_settings
-        }
-
         if integration.type == "modifier":
-            modifier_integrations.append(base)
+            modifier_integrations.append(integration)
         elif integration.type == "output":
-            output_integrations.append(base)
+            output_integrations.append(integration)
         elif integration.type == "interval" and integration.target_url:
-            base["channel_id"] = channel_id
-            interval_integrations.append(base)
+            interval_integrations.append(integration)
 
     for integration in modifier_integrations:
-        target_url = integration.get("target_url", None)
+        target_url = integration.target_url
+        
         if not target_url:
             continue
 
         request_object = {
             "message": standard_msg.message,
+            "channel_id": integration.channel_id,
+            "thread_id": standard_msg.thread_id,
+            "org_id": standard_msg.org_id,
             "settings": integration.get("settings", [])
         }
 

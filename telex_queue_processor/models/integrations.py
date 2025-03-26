@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Optional
 from pydantic import BaseModel, HttpUrl, Field, field_validator
 from typing import Optional, Union, List, Any
 
@@ -29,61 +28,24 @@ class Integration(QueryResult):
     class Config:
         extra = "allow" 
 
-class IntegrationSetting(BaseModel):
-    label: str
-    type: str
-    description: str
-    required: bool = False
-    default: Union[str, int]
-    options: Optional[List[str]] = None
+class TelexStandardFormatModel(BaseModel):
+    message: str
+    event_name: Optional[str] = None
+    username: Optional[str] = None
+    status: Optional[str] = None
+    channel_id: Optional[str] = None
+    org_id: Optional[str] = None
+    thread_id: Optional[str] = None
+    type: Optional[str] = None
+    user_id: Optional[str] = None
+    reply: Optional[bool] = False
+    agent_name: Optional[bool] = None
 
-class IntegrationDescription(BaseModel):
-    app_description: str
-    app_logo: HttpUrl
-    app_name: str
-    app_url: HttpUrl
-    background_color: str
+class IntegrationPayload(BaseModel):
+    message: str
+    settings: List[Any]
+    channel_id: Optional[str] = None 
+    thread_id: Optional[str] = None
+    org_id: Optional[str] = None
+    auth_settings: Optional[Any] = None
 
-class IntegrationDate(BaseModel):
-    created_at: str
-    updated_at: str
-
-class IntegrationPermissions(BaseModel):
-    events: List[str]
-
-class IntegrationJSONModifierType(BaseModel):
-    date: IntegrationDate
-    descriptions: IntegrationDescription
-    is_active: bool
-    integration_type: str = Field(..., pattern="^modifier$")
-    key_features: List[str]
-    permissions: IntegrationPermissions
-    author: str
-    website: HttpUrl
-    settings: List[IntegrationSetting]
-    target_url: HttpUrl
-
-class IntegrationJSONIntervalType(BaseModel):
-    date: IntegrationDate
-    descriptions: IntegrationDescription
-    is_active: bool
-    integration_type: str = Field(..., pattern="^interval$")
-    key_features: List[str]
-    permissions: IntegrationPermissions
-    author: str
-    website: HttpUrl
-    settings: List[IntegrationSetting]
-    target_url: Optional[HttpUrl] = None
-    tick_url: HttpUrl
-
-    @property
-    def interval_setting(self) -> Optional[str]:
-        """Extract the interval setting from settings list"""
-        for setting in self.settings:
-            if setting.label.lower() == 'interval':
-                return setting.default
-        return None
-
-    def validate_interval(self) -> bool:
-        """Ensure interval setting exists and is a valid cron schedule"""
-        return self.interval_setting is not None

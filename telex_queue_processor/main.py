@@ -213,7 +213,11 @@ def new_message_task(data):
     for integration in integrations:
         integration = complete_integration_fetch(integration)
 
-        base = {"target_url": integration.target_url, "settings": integration.settings}
+        base = {
+            "target_url": integration.target_url, 
+            "settings": integration.settings, 
+            "auth_settings": integration.auth_settings
+        }
 
         if integration.type == "modifier":
             modifier_integrations.append(base)
@@ -279,7 +283,8 @@ def handle_processed_intervals_message(data):
             if integration.type == "output":
                 payload = {
                     "message": standard_msg_obj.message,
-                    "settings": json.loads(integration.setting_entry).get("settings", None)
+                    "settings": json.loads(integration.setting_entry).get("settings", None),
+                    "auth_settings": integration.auth_settings
                 }
 
                 http.post(integration.target_url, json=payload)

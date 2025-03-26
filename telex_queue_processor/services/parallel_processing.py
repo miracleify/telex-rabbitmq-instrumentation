@@ -82,7 +82,7 @@ def process_filter_integrations(integrations: List[Integration], max_workers: in
 
 def send_data_to_integration(target_url, payload):
     try:
-        res = http.post(target_url, headers={"Content-Type": "application/json"}, json=payload)
+        res = http.post(target_url, headers={"Content-Type": "application/json"}, json=payload, allow_redirects=True)
         if res.ok:
             logger.info(f"Sent payload to {target_url}: {json.dumps(payload)}")
         else:
@@ -108,7 +108,8 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
 
             payload = {
                 "message": message_text,
-                "settings": validated_integration.settings
+                "settings": validated_integration.settings,
+                "auth_settings": validated_integration.auth_settings
             }
 
             executor.submit(send_data_to_integration, validated_integration.target_url, payload)
@@ -130,6 +131,8 @@ def send_to_interval_integrations(message_content: TelexStandardFormatModel, int
             payload = {
                 "message": message_text,
                 "channel_id": validated_integration.channel_id,
+                "thread_id": validated_integration.thread_id,
+                "org_id": validated_integration.org_id,
                 "settings": validated_integration.settings
             }
 

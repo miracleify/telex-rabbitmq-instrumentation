@@ -12,8 +12,7 @@ from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id
-from telex_queue_processor.models.integrations import Integration
-from telex_queue_processor.models.pydantic import TelexStandardFormatModel
+from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.redis import get_redis_client

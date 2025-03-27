@@ -46,6 +46,7 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
         if standard_msg.reply:
             target_url = target_url.split("telex.im")[0] + "telex.im/api/v1/channels/backend-queue"
             standard_msg.agent_name = standard_msg.username
+            standard_msg.type = "message"
 
 
         http.post(target_url, json=standard_msg.model_dump())

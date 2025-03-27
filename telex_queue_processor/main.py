@@ -109,8 +109,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)
-                                    : next_execution.timestamp()}
+                        {json.dumps(integration_data)                         : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -272,6 +271,13 @@ def new_message_task(data):
     send_to_output_integrations(standard_msg, output_integrations)
 
     return "Finished processing new message task"
+
+
+@app.task(name='telex_queue_processor.handle_direct_message')
+@safe_execution
+def handle_direct_message(data):
+    print(data)
+    return "Finished direct message processing"
 
 
 @app.task(name='telex_queue_processor.handle_processed_intervals_message')

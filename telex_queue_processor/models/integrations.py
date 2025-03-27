@@ -39,7 +39,7 @@ class TelexStandardFormatModel(BaseModel):
     type: Optional[str] = None
     user_id: Optional[str] = None
     reply: Optional[bool] = False
-    agent_name: Optional[bool] = None
+    agent_name: Optional[str] = None
 
 class IntegrationPayload(BaseModel):
     message: str

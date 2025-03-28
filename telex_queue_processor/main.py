@@ -240,7 +240,8 @@ def new_message_task(data):
             "channel_id": integration.channel_id,
             "thread_id": standard_msg.thread_id,
             "org_id": standard_msg.org_id,
-            "settings": integration.settings
+            "settings": integration.settings,
+            "media": standard_msg.media
         }
 
         try:

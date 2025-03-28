@@ -43,8 +43,8 @@ class TelexStandardFormatModel(BaseModel):
     user_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
-    media: Optional[Any] = None
-    mentions: Optional[Any] = None
+    media: Optional[List[Any]] = None
+    mentions: Optional[List[Any]] = None
 
 
 class IntegrationPayload(BaseModel):
@@ -54,4 +54,4 @@ class IntegrationPayload(BaseModel):
     thread_id: Optional[str] = None
     org_id: Optional[str] = None
     auth_settings: Optional[Any] = None
-    media: Optional[Any] = None
+    media: Optional[List[Any]] = None

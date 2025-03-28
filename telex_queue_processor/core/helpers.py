@@ -9,6 +9,7 @@ from cachetools import TTLCache
 
 cache = TTLCache(maxsize=10_000, ttl=60)
 
+
 def complete_integration_fetch(integration: Integration) -> Integration:
     try:
         res_json = None
@@ -19,57 +20,70 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         else:
             res_json = (http.get(json_url)).json()
             cache[json_url] = res_json
-        
-        integration.type = res_json.get("data", {}).get("integration_type", None)
-        integration.target_url = res_json.get("data", {}).get("target_url", None)
+
+        integration.type = res_json.get(
+            "data", {}).get("integration_type", None)
+        integration.target_url = res_json.get(
+            "data", {}).get("target_url", None)
         integration.tick_url = res_json.get("data", {}).get("tick_url", None)
 
         if integration.setting_entry:
-            integration.settings = (json.loads(integration.setting_entry)).get("settings", [])
+            integration.settings = (json.loads(
+                integration.setting_entry)).get("settings", [])
             integration.auth_settings = (json.loads(integration.setting_entry)).get("auth_credentials", AuthSettings(
                 integration_auth_credentials="",
                 telex_api_key=""
             ))
 
-
     except Exception as e:
-        logger.error(f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}")
+        logger.error(
+            f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}")
     finally:
         return integration
+
 
 def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
     try:
         if not target_url:
-            logger.error(f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
+            logger.error(
+                f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
             return None
 
         if standard_msg.reply:
-            target_url = target_url.split("telex.im")[0] + "telex.im/api/v1/channels/backend-queue"
+            target_url = target_url.split(
+                "telex.im")[0] + "telex.im/api/v1/channels/backend-queue"
             standard_msg.agent_name = standard_msg.username
             standard_msg.type = "message"
-
+        else:
+            standard_msg.type = "message/thread"
 
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:
-        logger.error(f"Failed to send to telex channel. ERR_CODE {e.__class__.__name__}")
+        logger.error(
+            f"Failed to send to telex channel. ERR_CODE {e.__class__.__name__}")
     finally:
         return None
 
 
 def extract_channel_id(channel_id, webhook_slug):
-    if channel_id: return channel_id
+    if channel_id:
+        return channel_id
 
     if webhook_slug:
-        row = fetch_single_row(query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,))
+        row = fetch_single_row(
+            query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,))
         if row:
             channel_id = row.get("channel_id", None)
-            return channel_id    
+            return channel_id
     return None
 
+
 if __name__ == "__main__":
-    integration_a = Integration(channel_id="", json_url="https://profanity-checker-omega.vercel.app/api/integration")
-    integration_b = Integration(channel_id="", json_url="https://fakeintegration.com/integration.json")
-    
+    integration_a = Integration(
+        channel_id="", json_url="https://profanity-checker-omega.vercel.app/api/integration")
+    integration_b = Integration(
+        channel_id="", json_url="https://fakeintegration.com/integration.json")
+
     complete_integration_fetch(integration_a)
     complete_integration_fetch(integration_b)
 

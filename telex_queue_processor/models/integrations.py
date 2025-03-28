@@ -4,9 +4,11 @@ from typing import Optional, Union, List, Any
 
 from telex_queue_processor.models.database import QueryResult
 
+
 class AuthSettings(BaseModel):
     integration_auth_credentials: str
     telex_api_key: str
+
 
 class Integration(QueryResult):
     setting_entry: str = "{}"
@@ -18,7 +20,7 @@ class Integration(QueryResult):
     tick_url: Optional[str] = None
     settings: Optional[Any] = None
     auth_settings: Optional[Any] = None
-    
+
     @field_validator("setting_entry", mode="before")
     @classmethod
     def convert_none_to_empty_list(cls, value):
@@ -26,7 +28,8 @@ class Integration(QueryResult):
         return "{}" if value is None else value
 
     class Config:
-        extra = "allow" 
+        extra = "allow"
+
 
 class TelexStandardFormatModel(BaseModel):
     message: str
@@ -40,12 +43,15 @@ class TelexStandardFormatModel(BaseModel):
     user_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
+    media: Optional[Any] = None
+    mentions: Optional[Any] = None
+
 
 class IntegrationPayload(BaseModel):
     message: str
     settings: List[Any]
-    channel_id: Optional[str] = None 
+    channel_id: Optional[str] = None
     thread_id: Optional[str] = None
     org_id: Optional[str] = None
     auth_settings: Optional[Any] = None
-
+    media: Optional[Any] = None

@@ -304,7 +304,11 @@ def handle_processed_intervals_message(data):
                 payload = {
                     "message": standard_msg_obj.message,
                     "settings": json.loads(integration.setting_entry).get("settings", None),
-                    "auth_settings": integration.auth_settings
+                    "channel_id": integration.channel_id,
+                    "auth_settings": integration.auth_settings,
+                    "thread_id": standard_msg_obj.thread_id,
+                    "org_id": standard_msg_obj.org_id,
+                    "media": standard_msg_obj.media
                 }
 
                 http.post(integration.target_url, json=payload)

@@ -109,7 +109,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)                         : next_execution.timestamp()}
+                        {json.dumps(integration_data): next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -291,8 +291,7 @@ def handle_processed_intervals_message(data):
 
     # Send to the Telex channel
     standard_msg_obj.channel_id = channel_id
-    channel_response = http.post(
-        return_url, json=standard_msg_obj.model_dump())
+    send_to_telex_channel(return_url, standard_msg)
 
     # Proceed to send to output integrations
     integrations = fetch_rows(
@@ -322,9 +321,4 @@ def handle_processed_intervals_message(data):
             send_to_output, integration): integration for integration in integrations}
         wait(futures)
 
-    if channel_response.ok:
-        return "Successfully sent interval processed message to Telex!"
-    else:
-        logger.error(
-            f"Error in sending interval processed message to Telex: {channel_response.text}")
-        return "Error in sending interval processed message to Telex"
+    return "Sent return message to telex channel and output integrations"

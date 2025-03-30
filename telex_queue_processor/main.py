@@ -292,7 +292,7 @@ def handle_processed_intervals_message(data):
     # Send to the Telex channel
     logger.info("sending via return url to channel")
     standard_msg_obj.channel_id = channel_id
-    send_to_telex_channel(return_url, standard_msg)
+    send_to_telex_channel(return_url, standard_msg_obj)
 
     # Proceed to send to output integrations
     integrations = fetch_rows(

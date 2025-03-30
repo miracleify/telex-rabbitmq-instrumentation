@@ -110,7 +110,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)                         : next_execution.timestamp()}
+                        {json.dumps(integration_data): next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -246,14 +246,9 @@ def handle_processed_intervals_message(data):
     channel_id = extract_channel_id(
         data.get('channel_id'), data.get('webhook_slug'))
     return_url = data.get('return_url')
-    standard_msg = TelexStandardFormatModel(
-        **data.get('message_content', {}))
-
-    # Send to the Telex channel
-    logger.info("sending via return url to channel")
+    standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
     standard_msg.channel_id = channel_id
 
-    # Proceed to send to modifier and output integrations
     integrations = fetch_rows(
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 

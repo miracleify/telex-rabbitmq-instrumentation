@@ -12,6 +12,8 @@ def group_integrations_by_type(integrations: List[Integration], interests: Optio
 
     for integration in integrations:
         if interests and integration.type not in interests:
+            logger.info(
+                f"Interests are defined and the integration type is {integration.type}")
             continue
 
         integration = complete_integration_fetch(integration)

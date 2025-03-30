@@ -5,18 +5,12 @@ from telex_queue_processor.core.helpers import complete_integration_fetch
 from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration
 
 
-def group_integrations_by_type(integrations: List[Integration], interests: Optional[List[str]] = []) -> Tuple[List[Integration], List[Integration], List[Integration]]:
+def group_integrations_by_type(integrations: List[Integration]) -> Tuple[List[Integration], List[Integration], List[Integration]]:
     modifier_integrations = []
     interval_integrations = []
     output_integrations = []
 
     for integration in integrations:
-        logger.info(f"Type is {integration.type}")
-        if interests and integration.type not in interests:
-            logger.info(
-                f"Interests are defined and the integration type is {integration.type}")
-            continue
-
         integration = complete_integration_fetch(integration)
 
         if integration.type == "modifier":

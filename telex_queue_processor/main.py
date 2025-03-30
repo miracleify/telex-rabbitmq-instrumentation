@@ -110,7 +110,8 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
+                        {json.dumps(integration_data)
+                                    : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -253,7 +254,7 @@ def handle_processed_intervals_message(data):
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
     modifier_integrations, _, output_integrations = group_integrations_by_type(
-        integrations, interests=["modifier", "output"])
+        integrations)
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)

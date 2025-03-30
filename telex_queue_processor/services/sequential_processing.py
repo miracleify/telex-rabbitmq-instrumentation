@@ -1,15 +1,19 @@
+from typing import List, Optional, Tuple
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch
-from telex_queue_processor.models.integrations import TelexStandardFormatModel
+from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration
 
 
-def group_integrations_by_type(integrations):
+def group_integrations_by_type(integrations: List[Integration], interests: Optional[List[str]] = []) -> Tuple[List[Integration], List[Integration], List[Integration]]:
     modifier_integrations = []
     interval_integrations = []
     output_integrations = []
 
     for integration in integrations:
+        if interests and integration.type not in interests:
+            continue
+
         integration = complete_integration_fetch(integration)
 
         if integration.type == "modifier":
@@ -22,8 +26,7 @@ def group_integrations_by_type(integrations):
     return modifier_integrations, interval_integrations, output_integrations
 
 
-def modify_message_in_chain(standard_msg_input, modifier_integrations) -> TelexStandardFormatModel:
-    standard_msg = standard_msg_input
+def modify_message_in_chain(standard_msg, modifier_integrations) -> TelexStandardFormatModel:
     for integration in modifier_integrations:
         target_url = integration.target_url
 

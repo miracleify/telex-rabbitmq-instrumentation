@@ -110,8 +110,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)
-                                    : next_execution.timestamp()}
+                        {json.dumps(integration_data)                         : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -247,46 +246,23 @@ def handle_processed_intervals_message(data):
     channel_id = extract_channel_id(
         data.get('channel_id'), data.get('webhook_slug'))
     return_url = data.get('return_url')
-    standard_msg_obj = TelexStandardFormatModel(
+    standard_msg = TelexStandardFormatModel(
         **data.get('message_content', {}))
 
     # Send to the Telex channel
     logger.info("sending via return url to channel")
-    standard_msg_obj.channel_id = channel_id
-    send_to_telex_channel(return_url, standard_msg_obj)
+    standard_msg.channel_id = channel_id
+    send_to_telex_channel(return_url, standard_msg)
 
-    # Proceed to send to output integrations
+    # Proceed to send to modifier and output integrations
     integrations = fetch_rows(
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
     modifier_integrations, _, output_integrations = group_integrations_by_type(
-        integrations)
+        integrations, interests=["modifier", "output"])
 
-    standard_msg_obj = modify_message_in_chain(
-        standard_msg_obj, modifier_integrations)
-
-    def send_to_output(integration: Integration):
-        try:
-            integration = complete_integration_fetch(integration)
-            if integration.type == "output":
-                payload = {
-                    "message": standard_msg_obj.message,
-                    "settings": json.loads(integration.setting_entry).get("settings", None),
-                    "channel_id": integration.channel_id,
-                    "auth_settings": integration.auth_settings,
-                    "thread_id": standard_msg_obj.thread_id,
-                    "org_id": standard_msg_obj.org_id,
-                    "media": standard_msg_obj.media
-                }
-
-                http.post(integration.target_url, json=payload)
-        except Exception as e:
-            logger.error(
-                f"Failed to send to output integration - json url {integration.json_url}: ERR_CODE {e.__class__.__name__}")
-
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = {executor.submit(
-            send_to_output, integration): integration for integration in integrations}
-        wait(futures)
+    standard_msg = modify_message_in_chain(
+        standard_msg, modifier_integrations)
+    send_to_output_integrations(standard_msg, output_integrations)
 
     return "Sent return message to telex channel and output integrations"

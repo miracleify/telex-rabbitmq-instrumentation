@@ -1,6 +1,7 @@
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch
+from telex_queue_processor.models.integrations import TelexStandardFormatModel
 
 
 def group_integrations_by_type(integrations):
@@ -21,7 +22,7 @@ def group_integrations_by_type(integrations):
     return modifier_integrations, interval_integrations, output_integrations
 
 
-def modify_message_in_chain(standard_msg_input, modifier_integrations):
+def modify_message_in_chain(standard_msg_input, modifier_integrations) -> TelexStandardFormatModel:
     standard_msg = standard_msg_input
     for integration in modifier_integrations:
         target_url = integration.target_url
@@ -59,4 +60,6 @@ def modify_message_in_chain(standard_msg_input, modifier_integrations):
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
 
+    logger.info(
+        f"After all modifications, we have {standard_msg.model_dump()}")
     return standard_msg

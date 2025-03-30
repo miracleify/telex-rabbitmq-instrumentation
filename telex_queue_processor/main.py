@@ -289,7 +289,8 @@ def handle_direct_message(data):
 @app.task(name='telex_queue_processor.handle_processed_intervals_message')
 @safe_execution
 def handle_processed_intervals_message(data):
-    channel_id = data.get('channel_id')
+    channel_id = extract_channel_id(
+        data.get('channel_id'), data.get('webhook_slug'))
     return_url = data.get('return_url')
     standard_msg_obj = TelexStandardFormatModel(
         **data.get('message_content', {}))

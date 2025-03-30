@@ -11,6 +11,7 @@ def group_integrations_by_type(integrations: List[Integration], interests: Optio
     output_integrations = []
 
     for integration in integrations:
+        logger.info(f"Type is {integration.type}")
         if interests and integration.type not in interests:
             logger.info(
                 f"Interests are defined and the integration type is {integration.type}")

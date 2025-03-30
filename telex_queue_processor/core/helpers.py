@@ -49,16 +49,17 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
                 f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
             return None
 
-        if standard_msg.reply:
+        send_as_webhook = standard_msg.event_name and standard_msg.status
+
+        if not (send_as_webhook):
+            standard_msg.type = "message/thread"
+            standard_msg.agent_name = standard_msg.username
             target_url = target_url.split(
                 "telex.im")[0] + "telex.im/api/v1/channels/backend-queue"
-            standard_msg.agent_name = standard_msg.username
-            standard_msg.type = "message"
-        else:
-            standard_msg.type = "message/thread"
 
-        logger.info(
-            f"{target_url} ================== {standard_msg.model_dump()}")
+            if standard_msg.reply and standard_msg.thread_id:
+                standard_msg.type = "message"
+
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:
         logger.error(

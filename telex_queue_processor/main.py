@@ -136,7 +136,6 @@ def refetch_integrations():
 @app.task(name='telex_queue_processor.execute_interval_integrations')
 @safe_execution
 def execute_interval_integrations():
-    logger.info("yoooo, this shit ain't working")
     current_time = datetime.now().timestamp()
 
     # Get all integrations that need to be executed up to current time
@@ -277,7 +276,13 @@ def new_message_task(data):
 @app.task(name='telex_queue_processor.handle_direct_message')
 @safe_execution
 def handle_direct_message(data):
-    print(data)
+    channel_id = data.get('channel_id')
+    return_url = data.get('return_url')
+    standard_msg_obj = TelexStandardFormatModel(
+        **data.get('message_content', {}))
+
+    send_to_telex_channel(return_url, standard_msg_obj)
+
     return "Finished direct message processing"
 
 

@@ -252,7 +252,6 @@ def handle_processed_intervals_message(data):
     # Send to the Telex channel
     logger.info("sending via return url to channel")
     standard_msg.channel_id = channel_id
-    send_to_telex_channel(return_url, standard_msg)
 
     # Proceed to send to modifier and output integrations
     integrations = fetch_rows(
@@ -261,8 +260,8 @@ def handle_processed_intervals_message(data):
     modifier_integrations, _, output_integrations = group_integrations_by_type(
         integrations, interests=["modifier", "output"])
 
-    standard_msg = modify_message_in_chain(
-        standard_msg, modifier_integrations)
+    standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
+    send_to_telex_channel(return_url, standard_msg)
     send_to_output_integrations(standard_msg, output_integrations)
 
     return "Sent return message to telex channel and output integrations"

@@ -15,6 +15,7 @@ from telex_queue_processor.core.helpers import complete_integration_fetch, send_
 from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
+from telex_queue_processor.services.sequential_processing import modify_message_in_chain, group_integrations_by_type
 from telex_queue_processor.services.redis import get_redis_client
 from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_channel_id_by_webhook_slug, fetch_interval_integrations
 
@@ -109,7 +110,8 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
+                        {json.dumps(integration_data)
+                                    : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -206,6 +208,7 @@ def new_message_task(data):
         data.get('channel_id'), data.get('webhook_slug'))
     message_content = data.get('message_content', {})
     standard_msg = TelexStandardFormatModel(**message_content)
+    standard_msg.channel_id = channel_id
     return_url = data.get('return_url')
 
     if not channel_id:
@@ -214,58 +217,10 @@ def new_message_task(data):
     integrations = fetch_rows(
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
 
-    modifier_integrations = []
-    interval_integrations = []
-    output_integrations = []
+    modifier_integrations, interval_integrations, output_integrations = group_integrations_by_type(
+        integrations)
 
-    for integration in integrations:
-        integration = complete_integration_fetch(integration)
-
-        if integration.type == "modifier":
-            modifier_integrations.append(integration)
-        elif integration.type == "output":
-            output_integrations.append(integration)
-        elif integration.type == "interval" and integration.target_url:
-            interval_integrations.append(integration)
-
-    for integration in modifier_integrations:
-        target_url = integration.target_url
-
-        if not target_url:
-            continue
-
-        request_object = {
-            "message": standard_msg.message,
-            "channel_id": integration.channel_id,
-            "thread_id": standard_msg.thread_id,
-            "org_id": standard_msg.org_id,
-            "settings": integration.settings,
-            "media": standard_msg.media
-        }
-
-        try:
-            response = http.post(target_url, json=request_object)
-
-            if response.status_code != 200:
-                logger.error(
-                    f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
-                continue
-
-            try:
-                response_json = response.json()
-                standard_msg.message = response_json.get(
-                    "message", standard_msg.message)
-            except ValueError:
-                logger.error(
-                    f"Failed to parse JSON response from {target_url}: {response.text}")
-                continue  # Move to next integration
-
-        except http.RequestException as e:
-            logger.error(f"Request failed for {target_url}: {e}")
-            continue  # Move to next integration
-
-    standard_msg.channel_id = channel_id
-
+    standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
     send_to_interval_integrations(standard_msg, interval_integrations)
     send_to_output_integrations(standard_msg, output_integrations)
@@ -303,6 +258,12 @@ def handle_processed_intervals_message(data):
     # Proceed to send to output integrations
     integrations = fetch_rows(
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))
+
+    modifier_integrations, _, output_integrations = group_integrations_by_type(
+        integrations)
+
+    standard_msg_obj = modify_message_in_chain(
+        standard_msg_obj, modifier_integrations)
 
     def send_to_output(integration: Integration):
         try:

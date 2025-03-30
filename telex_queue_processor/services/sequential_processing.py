@@ -21,7 +21,8 @@ def group_integrations_by_type(integrations):
     return modifier_integrations, interval_integrations, output_integrations
 
 
-def modify_message_in_chain(standard_msg, modifier_integrations):
+def modify_message_in_chain(standard_msg_input, modifier_integrations):
+    standard_msg = standard_msg_input
     for integration in modifier_integrations:
         target_url = integration.target_url
 

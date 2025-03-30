@@ -57,7 +57,8 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
         else:
             standard_msg.type = "message/thread"
 
-        logger.info(target_url, standard_msg.model_dump())
+        logger.info(
+            f"{target_url} ================== {standard_msg.model_dump()}")
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:
         logger.error(

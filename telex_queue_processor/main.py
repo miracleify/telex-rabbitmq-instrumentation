@@ -11,7 +11,7 @@ from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id
+from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id, send_to_dm_channel
 from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
@@ -237,6 +237,7 @@ def handle_direct_message(data):
     standard_msg = TelexStandardFormatModel(
         **data.get('message_content', {}))
 
+    redis_client.sadd("direct_message_channels", channel_id)
     agent_details = fetch_single_row(
         query=fetch_agent_details, model_class=Integration, params=(agent_id,))
     agent = complete_integration_fetch(integration=agent_details)
@@ -251,9 +252,15 @@ def handle_direct_message(data):
 def handle_processed_intervals_message(data):
     channel_id = extract_channel_id(
         data.get('channel_id'), data.get('webhook_slug'))
-    return_url = data.get('return_url')
+    return_url = data.get("return_url")
+    is_dm_channel = redis_client.sismember(
+        "direct_message_channels", channel_id)
     standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
     standard_msg.channel_id = channel_id
+
+    if is_dm_channel:
+        send_to_dm_channel(return_url, standard_msg)
+        return "Sent return message to DM conversation"
 
     integrations = fetch_rows(
         query=fetch_integration_by_channel_id, model_class=Integration, params=(channel_id,))

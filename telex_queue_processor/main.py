@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
-from telex_queue_processor.core.database import fetch_rows
+from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id
 from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
@@ -17,7 +17,7 @@ from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
 from telex_queue_processor.services.sequential_processing import modify_message_in_chain, group_integrations_by_type
 from telex_queue_processor.services.redis import get_redis_client
-from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_channel_id_by_webhook_slug, fetch_interval_integrations
+from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id, fetch_channel_id_by_webhook_slug, fetch_interval_integrations, fetch_agent_details
 
 load_dotenv()
 env_vars = validate_environment()
@@ -110,7 +110,8 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
+                        {json.dumps(integration_data)
+                                    : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -233,10 +234,14 @@ def handle_direct_message(data):
     channel_id = data.get('channel_id')
     return_url = data.get('return_url')
     agent_id = data.get("agent_id")
-    standard_msg_obj = TelexStandardFormatModel(
+    standard_msg = TelexStandardFormatModel(
         **data.get('message_content', {}))
 
-    send_to_telex_channel(return_url, standard_msg_obj)
+    agent_details = fetch_single_row(
+        query=fetch_agent_details, model_class=Integration, params=(agent_id,))
+    agent = complete_integration_fetch(integration=agent_details)
+
+    send_to_output_integrations(standard_msg, [agent])
 
     return "Finished direct message processing"
 

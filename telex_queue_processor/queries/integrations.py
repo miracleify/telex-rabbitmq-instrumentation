@@ -78,5 +78,9 @@ fetch_count_of_integrations = """
 """
 
 fetch_agent_details = """
-    SELECT * FROM organisation_integrations WHERE integration_id=%s;
+    SELECT json_url, setting_entry 
+    FROM "organisation_integrations" AS oi 
+    LEFT JOIN "custom_integrations_settings" AS cis 
+        ON oi.integration_id=cis.integration_id 
+    WHERE oi.integration_id=%s;
 """

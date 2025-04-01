@@ -110,8 +110,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)
-                                    : next_execution.timestamp()}
+                        {json.dumps(integration_data): next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -233,6 +232,7 @@ def new_message_task(data):
 def handle_direct_message(data):
     channel_id = data.get('channel_id')
     return_url = data.get('return_url')
+    agent_id = data.get("agent_id")
     standard_msg_obj = TelexStandardFormatModel(
         **data.get('message_content', {}))
 

@@ -11,6 +11,7 @@ fetch_integration_by_channel_id = """
     WHERE oci.channel_id = %s
         AND oi.json_url IS NOT NULL
         AND oci.is_active = TRUE
+        AND oi.is_active = TRUE
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
@@ -33,6 +34,7 @@ fetch_integration_by_webhook_slug = """
     )
     AND oi.json_url IS NOT NULL
     AND oci.is_active = TRUE
+    AND oi.is_active = TRUE
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
     """
 
@@ -52,6 +54,7 @@ fetch_interval_integrations = """
         ON oci.org_id = o.id
     WHERE oi.json_url IS NOT NULL
         AND oci.is_active = TRUE
+        AND oi.is_active = TRUE
         AND cis.setting_entry::TEXT ILIKE '%"interval"%'
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 """
@@ -69,6 +72,11 @@ fetch_count_of_integrations = """
             ON oci.integration_id = oi.integration_id
         WHERE oi.json_url IS NOT NULL
             AND oci.is_active = TRUE
+            AND oi.is_active = TRUE
         ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC
     ) AS subquery;
+"""
+
+fetch_agent_details = """
+    SELECT * FROM organisation_integrations WHERE integration_id=%s;
 """

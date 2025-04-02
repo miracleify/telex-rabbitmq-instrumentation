@@ -67,12 +67,15 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
         send_as_webhook = standard_msg.event_name and standard_msg.status
 
         if not (send_as_webhook):
-            standard_msg.type = "message/thread"
-            standard_msg.agent_name = standard_msg.username
-            target_url = get_target_url(target_url, TargetURLType.CHANNEL)
+            if standard_msg.user_id and standard_msg.type == "message":
+                pass
+            else:
+                standard_msg.type = "message/thread"
+                standard_msg.agent_name = standard_msg.username
+                target_url = get_target_url(target_url, TargetURLType.CHANNEL)
 
-            if standard_msg.reply and standard_msg.thread_id:
-                standard_msg.type = "message"
+                if standard_msg.reply and standard_msg.thread_id:
+                    standard_msg.type = "message"
 
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:

@@ -36,7 +36,8 @@ def modify_message_in_chain(standard_msg, modifier_integrations) -> TelexStandar
             "thread_id": standard_msg.thread_id,
             "org_id": standard_msg.org_id,
             "settings": integration.settings,
-            "media": standard_msg.media
+            "media": standard_msg.media,
+            "user_type": "user" if standard_msg.user_id else "bot"
         }
 
         try:

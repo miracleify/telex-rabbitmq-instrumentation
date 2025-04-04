@@ -107,7 +107,8 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
                     "thread_id": message_content.thread_id,
                     "org_id": message_content.org_id,
                     "auth_settings": integration.auth_settings,
-                    "media": message_content.media
+                    "media": message_content.media,
+                    "user_type": "user" if message_content.user_id else "bot"
                 }
                 validated_integration = IntegrationPayload(**payload)
                 executor.submit(
@@ -129,7 +130,8 @@ def send_to_interval_integrations(message_content: TelexStandardFormatModel, int
                     "thread_id": message_content.thread_id,
                     "org_id": message_content.org_id,
                     "auth_settings": integration.auth_settings,
-                    "media": message_content.media
+                    "media": message_content.media,
+                    "user_type": "user" if message_content.user_id else "bot"
                 }
 
                 validated_integration = IntegrationPayload(**payload)

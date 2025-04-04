@@ -55,3 +55,4 @@ class IntegrationPayload(BaseModel):
     org_id: Optional[str] = None
     auth_settings: Optional[Any] = None
     media: Optional[List[Any]] = None
+    user_type: Optional[str] = None

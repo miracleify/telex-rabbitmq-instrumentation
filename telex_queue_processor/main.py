@@ -235,15 +235,12 @@ def handle_direct_message(data):
     agent_id = data.get("agent_id")
     standard_msg = TelexStandardFormatModel(
         **data.get('message_content', {}))
-
-    # add is_dm message to this
+    standard_msg.is_dm = True
 
     redis_client.sadd("direct_message_channels", channel_id)
     agent_details = fetch_single_row(
         query=fetch_agent_details, model_class=Integration, params=(agent_id,))
-    logger.info(f"Agent details {agent_details.model_dump_json()}")
     agent = complete_integration_fetch(integration=agent_details)
-    logger.info(f"Agent details after fetch {agent.model_dump_json()}")
 
     send_to_output_integrations(standard_msg, [agent])
 

@@ -46,6 +46,7 @@ class TelexStandardFormatModel(BaseModel):
     agent_name: Optional[str] = None
     media: Optional[List[Any]] = None
     mentions: Optional[List[Any]] = None
+    is_dm: Optional[bool] = False
 
 
 class IntegrationPayload(BaseModel):

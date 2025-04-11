@@ -108,6 +108,7 @@ def send_to_output_integrations(message_content: TelexStandardFormatModel, outpu
                     "org_id": message_content.org_id,
                     "auth_settings": integration.auth_settings,
                     "media": message_content.media,
+                    "is_dm": message_content.is_dm,
                     "user_type": "user" if message_content.user_id else "bot"
                 }
                 validated_integration = IntegrationPayload(**payload)
@@ -131,6 +132,7 @@ def send_to_interval_integrations(message_content: TelexStandardFormatModel, int
                     "org_id": message_content.org_id,
                     "auth_settings": integration.auth_settings,
                     "media": message_content.media,
+                    "is_dm": message_content.is_dm,
                     "user_type": "user" if message_content.user_id else "bot"
                 }
 

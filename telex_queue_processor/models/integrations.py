@@ -11,9 +11,10 @@ class AuthSettings(BaseModel):
 
 
 class Integration(QueryResult):
-    setting_entry: str = "{}"
     json_url: str
-    channel_id: str
+
+    setting_entry: str = "{}"
+    channel_id: Optional[str] = None
 
     type: Optional[str] = None
     target_url: Optional[str] = None

@@ -110,7 +110,7 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data)                         : next_execution.timestamp()}
+                        {json.dumps(integration_data): next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -255,6 +255,9 @@ def handle_processed_intervals_message(data):
     return_url = data.get("return_url")
     is_dm_channel = redis_client.sismember(
         "direct_message_channels", channel_id)
+
+    logger.info(
+        f"Is it dm channel {is_dm_channel} with channel_id {channel_id}")
     standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
     standard_msg.channel_id = channel_id
 

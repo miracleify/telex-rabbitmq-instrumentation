@@ -51,6 +51,8 @@ def complete_integration_fetch(integration: Integration) -> Integration:
 def send_to_dm_channel(target_url, standard_msg: TelexStandardFormatModel):
     try:
         target_url = get_target_url(target_url, url_type=TargetURLType.DM)
+        logger.info(
+            f"Sending to dm channel with target url {target_url} and json {standard_msg.model_dump()}")
         http.post(target_url, json=standard_msg.model_dump())
     except Exception as e:
         logger.error(

@@ -12,6 +12,7 @@ from telex_queue_processor.queries.integrations import fetch_agent_details
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.main import env_vars
 from telex_queue_processor.config.logger import logger
 from cachetools import TTLCache
 

@@ -11,7 +11,7 @@ from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id, send_to_dm_channel
+from telex_queue_processor.core.helpers import complete_integration_fetch, send_to_telex_channel, extract_channel_id, send_to_dm_channel, get_agent_details_from_api_key
 from telex_queue_processor.models.integrations import Integration, TelexStandardFormatModel
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import process_filter_integrations, send_to_output_integrations, send_to_interval_integrations
@@ -110,7 +110,8 @@ def refetch_integrations():
                 if next_execution:
                     redis_client.zadd(
                         'integration_schedule',
-                        {json.dumps(integration_data): next_execution.timestamp()}
+                        {json.dumps(integration_data)
+                                    : next_execution.timestamp()}
                     )
 
                 return index, str(next_execution.timestamp())
@@ -247,17 +248,19 @@ def handle_direct_message(data):
     return "Finished direct message processing"
 
 
+# TODO: Add handling to ensure that agents are actually bots before sending message
 @app.task(name='telex_queue_processor.handle_processed_intervals_message')
 @safe_execution
 def handle_processed_intervals_message(data):
     channel_id = extract_channel_id(
         data.get('channel_id'), data.get('webhook_slug'))
     return_url = data.get("return_url")
+    api_key = data.get("api_key")
     is_dm_channel = redis_client.sismember(
         "direct_message_channels", channel_id)
 
-    logger.info(
-        f"Is it dm channel {is_dm_channel} with channel_id {channel_id}")
+    agent_details = get_agent_details_from_api_key(api_key)
+
     standard_msg = TelexStandardFormatModel(**data.get('message_content', {}))
     standard_msg.channel_id = channel_id
 
@@ -272,7 +275,7 @@ def handle_processed_intervals_message(data):
         integrations)
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
-    send_to_telex_channel(return_url, standard_msg)
+    send_to_telex_channel(return_url, standard_msg, agent_details)
     send_to_output_integrations(standard_msg, output_integrations)
 
     return "Sent return message to telex channel and output integrations"

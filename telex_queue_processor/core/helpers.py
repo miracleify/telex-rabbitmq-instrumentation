@@ -6,11 +6,18 @@ from telex_queue_processor.models.integrations import (
     AuthSettings,
     TelexStandardFormatModel,
 )
+from dotenv import load_dotenv
+from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
+from telex_queue_processor.queries.integrations import fetch_agent_details
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from cachetools import TTLCache
+
+load_dotenv()
+telex_encryption_key = env_vars['TELEX_ENCRYPTION_KEY']
+
 
 cache = TTLCache(maxsize=10_000, ttl=60)
 
@@ -31,6 +38,9 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         integration.target_url = res_json.get(
             "data", {}).get("target_url", None)
         integration.tick_url = res_json.get("data", {}).get("tick_url", None)
+
+        integration.bot_profile.name = res_json.get(
+            "data", {}).get("bot_profile", {}).get("name", None)
 
         if integration.setting_entry:
             integration.settings = (json.loads(
@@ -59,7 +69,7 @@ def send_to_dm_channel(target_url, standard_msg: TelexStandardFormatModel):
             f"Failed to send to DM channel. ERR_CODE {e.__class__.__name__}")
 
 
-def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
+def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel, agent_details: Integration = None):
     try:
         if not target_url:
             logger.error(
@@ -73,7 +83,8 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel):
                 pass
             else:
                 standard_msg.type = "message/thread"
-                standard_msg.agent_name = standard_msg.username
+                if agent_details:
+                    standard_msg.agent_name = agent_details.bot_profile.name
                 target_url = get_target_url(target_url, TargetURLType.CHANNEL)
 
                 if standard_msg.reply and standard_msg.thread_id:
@@ -133,3 +144,19 @@ def get_target_url(return_url, url_type: TargetURLType = TargetURLType.WEBHOOK):
         return_url = host_and_server + "telex.im/api/v1/dms/bot-dm-response"
 
     return return_url
+
+
+def get_agent_details_from_api_key(api_key: str):
+    org_id_partial, agent_id_partial = decrypt_api_key(
+        api_key, telex_encryption_key)
+
+    if not (agent_id_partial):
+        return None
+
+    agent_id = f"%{agent_id_partial}"
+
+    agent_details = fetch_single_row(
+        query=fetch_agent_details, model_class=Integration, params=(agent_id,))
+    agent_details = complete_integration_fetch(agent_details)
+
+    return agent_details

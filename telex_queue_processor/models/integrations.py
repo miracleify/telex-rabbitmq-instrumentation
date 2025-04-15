@@ -10,6 +10,10 @@ class AuthSettings(BaseModel):
     telex_api_key: str
 
 
+class BotProfile(BaseModel):
+    name: Optional[str] = None
+
+
 class Integration(QueryResult):
     json_url: str
 
@@ -21,6 +25,8 @@ class Integration(QueryResult):
     tick_url: Optional[str] = None
     settings: Optional[Any] = None
     auth_settings: Optional[Any] = None
+
+    bot_profile: Optional[BotProfile] = None
 
     @field_validator("setting_entry", mode="before")
     @classmethod

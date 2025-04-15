@@ -82,5 +82,5 @@ fetch_agent_details = """
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 
-    WHERE oi.integration_id=%s;
+    WHERE oi.integration_id::text LIKE %s;
 """

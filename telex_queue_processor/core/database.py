@@ -5,6 +5,8 @@ from dotenv import load_dotenv
 from pydantic import SecretStr
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.database import DatabaseConfig, QueryResult
+from telex_queue_processor.queries.integrations import fetch_integration_by_channel_id
+
 
 def get_db_config() -> DatabaseConfig:
     """Create DatabaseConfig from environment variables"""
@@ -17,6 +19,7 @@ def get_db_config() -> DatabaseConfig:
         port=int(os.getenv('DB_PORT', 5432))
     )
 
+
 def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
     """Get connection parameters as a dictionary"""
     return {
@@ -27,14 +30,15 @@ def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
         'port': config.port
     }
 
+
 def fetch_single_row(
-    query: str, 
-    model_class: Optional[Type[QueryResult]] = None, 
+    query: str,
+    model_class: Optional[Type[QueryResult]] = None,
     params: Optional[Tuple[Any, ...]] = None,
+    config=get_db_config()
 ) -> Optional[Union[QueryResult, Dict[str, Any]]]:
     """Fetch a single row and return it as a pydantic model if provided"""
-    config = get_db_config()
-    
+
     try:
         with psycopg2.connect(**get_connection_params(config)) as connection:
             with connection.cursor() as cursor:
@@ -43,8 +47,8 @@ def fetch_single_row(
 
                 if row is None:
                     return dict()
-                
-                colnames = [desc[0] for desc in cursor.description]  
+
+                colnames = [desc[0] for desc in cursor.description]
                 row_dict = dict(zip(colnames, row))
 
                 return model_class(**row_dict) if model_class else row_dict
@@ -53,15 +57,16 @@ def fetch_single_row(
         logger.error(f"Database Query Error: {error}")
         return None
 
+
 def fetch_rows(
-    query: str, 
-    model_class: Type[QueryResult], 
+    query: str,
+    model_class: Type[QueryResult],
     params: Optional[Tuple[Any, ...]] = None,
-    return_count: bool = False
+    return_count: bool = False,
+    config=get_db_config()
 ) -> Union[List[QueryResult], Tuple[List[QueryResult], int]]:
     """Fetch rows and return them as Pydantic models"""
-    config = get_db_config()
-    
+
     try:
         with psycopg2.connect(**get_connection_params(config)) as connection:
             with connection.cursor() as cursor:
@@ -70,7 +75,7 @@ def fetch_rows(
                 colnames = [desc[0] for desc in cursor.description]
 
                 results = [
-                    model_class(**dict(zip(colnames, row))) 
+                    model_class(**dict(zip(colnames, row)))
                     for row in rows
                 ]
 
@@ -80,10 +85,12 @@ def fetch_rows(
         logger.error(f"Database Query Error: {error}")
         return ([], 0) if return_count else []
 
+
 # Example usage:
 if __name__ == "__main__":
     from telex_queue_processor.models.database import User
-    
+    from telex_queue_processor.models.integrations import Integration
+
     users: List[User] = fetch_rows(
         "SELECT * FROM users LIMIT 1",
         User
@@ -106,11 +113,11 @@ if __name__ == "__main__":
     )
     print(fake_user_email)
 
-
-    # none existent field
-    no_table_email = fetch_single_row(
-        """
-        SELECT email FROM "users_non_existent" LIMIT 1
-        """
+    integrations = fetch_rows(
+        query=fetch_integration_by_channel_id,
+        model_class=Integration,
+        params=("%82b2dd86f08e%",
+                "0195e84e-193c-7e62-a585-0cb3a5aa5035")
     )
-    print(no_table_email)
+
+    print(integrations)

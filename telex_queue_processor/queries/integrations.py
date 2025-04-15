@@ -1,42 +1,24 @@
 fetch_integration_by_channel_id = """
-    SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-        oci.channel_id,
-        cis.setting_entry,
-        oi.json_url
-    FROM "organisation_channels_integrations" AS oci
-    LEFT JOIN "custom_integrations_settings" AS cis 
-        ON cis.integration_id = oci.integration_id
-    LEFT JOIN "organisation_integrations" AS oi 
-        ON oci.integration_id = oi.integration_id
-    WHERE oci.channel_id = %s
-        AND oi.json_url IS NOT NULL
+    SELECT 
+        oi.integration_id, 
+        oi.json_url, 
+        oci.channel_id, 
+        cis.setting_entry
+    FROM organisation_integrations AS oi 
+    INNER JOIN organisation_channels_integrations AS oci
+        ON oi.integration_id = oci.integration_id 
+    INNER JOIN custom_integrations_settings AS cis
+        ON oi.integration_id = cis.integration_id
+    WHERE oi.org_id::text LIKE %s 
+        AND oci.channel_id = %s
+        AND oi.is_active = TRUE 
         AND oci.is_active = TRUE
-        AND oi.is_active = TRUE
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
+        AND oi.json_url IS NOT NULL;
+"""
 
 fetch_channel_id_by_webhook_slug = """
     SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
 """
-
-fetch_integration_by_webhook_slug = """
-    SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-        oci.channel_id,
-        cis.setting_entry,
-        oi.json_url
-    FROM "organisation_channels_integrations" AS oci
-    LEFT JOIN "custom_integrations_settings" AS cis 
-        ON cis.integration_id = oci.integration_id
-    LEFT JOIN "organisation_integrations" AS oi 
-        ON oci.integration_id = oi.integration_id
-    WHERE oci.channel_id = (
-        SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
-    )
-    AND oi.json_url IS NOT NULL
-    AND oci.is_active = TRUE
-    AND oi.is_active = TRUE
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
 
 fetch_interval_integrations = """
     SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
@@ -59,6 +41,7 @@ fetch_interval_integrations = """
     ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
 """
 
+# not in use
 fetch_count_of_integrations = """
     SELECT COUNT(*) FROM (
         SELECT DISTINCT ON (oci.integration_id, oci.channel_id)

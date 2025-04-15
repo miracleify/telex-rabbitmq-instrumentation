@@ -17,6 +17,9 @@ def decrypt_api_key(api_key: str, encryption_key: str) -> tuple[Optional[str], O
         - Last 12 characters of the org_id (UUID)
         - Last 12 characters of the agent_id (UUID)
     """
+    if not (api_key) or not (encryption_key):
+        return None, None
+
     if not api_key.startswith("tlx-"):
         logger.error(f"Invalid API key supplied: {api_key}")
         return None, None

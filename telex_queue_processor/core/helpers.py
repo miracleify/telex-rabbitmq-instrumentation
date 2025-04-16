@@ -5,6 +5,7 @@ from telex_queue_processor.models.integrations import (
     Integration,
     AuthSettings,
     TelexStandardFormatModel,
+    MessageType,
 )
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
@@ -13,14 +14,15 @@ from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
+from telex_queue_processor.services.redis import get_redis_client
 from telex_queue_processor.services.env import validate_environment
 from cachetools import TTLCache
 
 load_dotenv()
 env_vars = validate_environment()
-telex_encryption_key = env_vars['TELEX_ENCRYPTION_KEY']
+telex_encryption_key = env_vars["TELEX_ENCRYPTION_KEY"]
 
-
+redis_client = get_redis_client()
 cache = TTLCache(maxsize=10_000, ttl=60)
 
 
@@ -35,27 +37,27 @@ def complete_integration_fetch(integration: Integration) -> Integration:
             res_json = (http.get(json_url)).json()
             cache[json_url] = res_json
 
-        integration.type = res_json.get(
-            "data", {}).get("integration_type", None)
-        integration.target_url = res_json.get(
-            "data", {}).get("target_url", None)
+        integration.type = res_json.get("data", {}).get("integration_type", None)
+        integration.target_url = res_json.get("data", {}).get("target_url", None)
         integration.tick_url = res_json.get("data", {}).get("tick_url", None)
 
-        integration.bot_profile.name = res_json.get(
-            "data", {}).get("bot_profile", {}).get("name", None)
+        bot_profile = res_json.get("data", {}).get("bot_profile", {})
+        if bot_profile:
+            integration.bot_profile.name = bot_profile.get("name", None)
 
         if integration.setting_entry:
-            integration.settings = (json.loads(
-                integration.setting_entry)).get("settings", [])
+            integration.settings = (json.loads(integration.setting_entry)).get(
+                "settings", []
+            )
             integration.auth_settings = (json.loads(integration.setting_entry)).get(
                 "auth_credentials",
-                AuthSettings(integration_auth_credentials="",
-                             telex_api_key=""),
+                AuthSettings(integration_auth_credentials="", telex_api_key=""),
             )
 
     except Exception as e:
         logger.error(
-            f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}")
+            f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}"
+        )
     finally:
         return integration
 
@@ -64,18 +66,25 @@ def send_to_dm_channel(target_url, standard_msg: TelexStandardFormatModel):
     try:
         target_url = get_target_url(target_url, url_type=TargetURLType.DM)
         logger.info(
-            f"Sending to dm channel with target url {target_url} and json {standard_msg.model_dump()}")
-        http.post(target_url, json=standard_msg.model_dump())
+            f"Sending to dm channel with target url {target_url} and json {standard_msg.model_dump()}"
+        )
+        res = http.post(target_url, data=standard_msg.model_dump_json())
+        if not (res.ok):
+            raise Exception(f"{res.status_code}, {res.text}")
     except Exception as e:
-        logger.error(
-            f"Failed to send to DM channel. ERR_CODE {e.__class__.__name__}")
+        logger.error(f"Failed to send to DM channel: {e}")
 
 
-def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel, agent_details: Integration = None):
+def send_to_telex_channel(
+    target_url,
+    standard_msg: TelexStandardFormatModel,
+    agent_details: Integration = None,
+):
     try:
         if not target_url:
             logger.error(
-                f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing.")
+                f"Failed to send to Telex channel {standard_msg.channel_id}. Target URL is missing."
+            )
             return None
 
         send_as_webhook = standard_msg.event_name and standard_msg.status
@@ -84,18 +93,20 @@ def send_to_telex_channel(target_url, standard_msg: TelexStandardFormatModel, ag
             if standard_msg.user_id and standard_msg.type == "message":
                 pass
             else:
-                standard_msg.type = "message/thread"
+                standard_msg.type = MessageType.REGULAR
                 if agent_details:
                     standard_msg.agent_name = agent_details.bot_profile.name
                 target_url = get_target_url(target_url, TargetURLType.CHANNEL)
 
                 if standard_msg.reply and standard_msg.thread_id:
-                    standard_msg.type = "message"
+                    standard_msg.type = MessageType.THREAD
 
-        http.post(target_url, json=standard_msg.model_dump())
+        res = http.post(target_url, data=standard_msg.model_dump_json())
+        if not (res.ok):
+            raise Exception(f"status code: {res.status_code}, body {res.text}")
+
     except Exception as e:
-        logger.error(
-            f"Failed to send to telex channel. ERR_CODE {e.__class__.__name__}")
+        logger.error(f"Failed to send to telex channel: {e}")
     finally:
         return None
 
@@ -104,13 +115,20 @@ def extract_channel_id(channel_id, webhook_slug):
     if channel_id:
         return channel_id
 
-    if webhook_slug:
+    if not (webhook_slug):
+        return None
+
+    channel_id = redis_client.hget("webhook_to_channel_mapping", webhook_slug)
+
+    if not (channel_id):
         row = fetch_single_row(
-            query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,))
+            query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,)
+        )
         if row:
             channel_id = row.get("channel_id", None)
-            return channel_id
-    return None
+            redis_client.hset("webhook_to_channel_mapping", webhook_slug, channel_id)
+
+    return channel_id
 
 
 if __name__ == "__main__":
@@ -119,7 +137,8 @@ if __name__ == "__main__":
         json_url="https://profanity-checker-omega.vercel.app/api/integration",
     )
     integration_b = Integration(
-        channel_id="", json_url="https://fakeintegration.com/integration.json")
+        channel_id="", json_url="https://fakeintegration.com/integration.json"
+    )
 
     complete_integration_fetch(integration_a)
     complete_integration_fetch(integration_b)
@@ -148,9 +167,8 @@ def get_target_url(return_url, url_type: TargetURLType = TargetURLType.WEBHOOK):
     return return_url
 
 
-def get_agent_details_from_api_key(api_key: str):
-    org_id_partial, agent_id_partial = decrypt_api_key(
-        api_key, telex_encryption_key)
+def get_agent_details_from_api_key(api_key: str) -> Integration:
+    org_id_partial, agent_id_partial = decrypt_api_key(api_key, telex_encryption_key)
 
     if not (agent_id_partial):
         return None
@@ -158,7 +176,8 @@ def get_agent_details_from_api_key(api_key: str):
     agent_id = f"%{agent_id_partial}"
 
     agent_details = fetch_single_row(
-        query=fetch_agent_details, model_class=Integration, params=(agent_id,))
+        query=fetch_agent_details, model_class=Integration, params=(agent_id,)
+    )
     agent_details = complete_integration_fetch(agent_details)
 
     return agent_details

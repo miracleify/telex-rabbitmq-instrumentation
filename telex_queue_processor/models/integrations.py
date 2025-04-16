@@ -1,6 +1,7 @@
 from datetime import datetime
 from pydantic import BaseModel, HttpUrl, Field, field_validator
-from typing import Optional, Union, List, Any
+from typing import Optional, Union, List, Any, Dict
+from enum import Enum
 
 from telex_queue_processor.models.database import QueryResult
 
@@ -12,6 +13,11 @@ class AuthSettings(BaseModel):
 
 class BotProfile(BaseModel):
     name: Optional[str] = None
+
+
+class OrganisationChannel(BaseModel):
+    organisation_id: str
+    channel_id: str
 
 
 class Integration(QueryResult):
@@ -38,6 +44,11 @@ class Integration(QueryResult):
         extra = "allow"
 
 
+class MessageType(Enum):
+    REGULAR = "message/thread"
+    THREAD = "message"
+
+
 class TelexStandardFormatModel(BaseModel):
     message: str
     event_name: Optional[str] = None
@@ -46,13 +57,26 @@ class TelexStandardFormatModel(BaseModel):
     channel_id: Optional[str] = None
     org_id: Optional[str] = None
     thread_id: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[MessageType] = None
     user_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
-    media: Optional[List[Any]] = None
-    mentions: Optional[List[Any]] = None
+    media: Optional[List[Dict[str, Any]]] = None
+    mentions: Optional[List[Dict[str, Any]]] = None
     is_dm: Optional[bool] = False
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def convert_type_enum(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, MessageType):
+            return v
+        try:
+            return MessageType(v)
+        except ValueError:
+            logger.warning(f"Invalid MessageType value: {v}")
+            return None
 
 
 class IntegrationPayload(BaseModel):

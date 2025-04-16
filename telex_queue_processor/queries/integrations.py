@@ -1,4 +1,4 @@
-fetch_integration_by_channel_id = """
+fetch_integration_by_org_and_channel_id = """
     SELECT 
         oi.integration_id, 
         oi.json_url, 
@@ -67,3 +67,5 @@ fetch_agent_details = """
         ON oi.integration_id=cis.integration_id 
     WHERE oi.integration_id::text LIKE %s;
 """
+
+fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"

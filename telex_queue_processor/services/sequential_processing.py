@@ -2,10 +2,15 @@ from typing import List, Optional, Tuple
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.helpers import complete_integration_fetch
-from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration
+from telex_queue_processor.models.integrations import (
+    TelexStandardFormatModel,
+    Integration,
+)
 
 
-def group_integrations_by_type(integrations: List[Integration]) -> Tuple[List[Integration], List[Integration], List[Integration]]:
+def group_integrations_by_type(
+    integrations: List[Integration],
+) -> Tuple[List[Integration], List[Integration], List[Integration]]:
     modifier_integrations = []
     interval_integrations = []
     output_integrations = []
@@ -23,7 +28,9 @@ def group_integrations_by_type(integrations: List[Integration]) -> Tuple[List[In
     return modifier_integrations, interval_integrations, output_integrations
 
 
-def modify_message_in_chain(standard_msg, modifier_integrations) -> TelexStandardFormatModel:
+def modify_message_in_chain(
+    standard_msg, modifier_integrations
+) -> TelexStandardFormatModel:
     for integration in modifier_integrations:
         target_url = integration.target_url
 
@@ -37,7 +44,7 @@ def modify_message_in_chain(standard_msg, modifier_integrations) -> TelexStandar
             "org_id": standard_msg.org_id,
             "settings": integration.settings,
             "media": standard_msg.media,
-            "user_type": "user" if standard_msg.user_id else "bot"
+            "user_type": "user" if standard_msg.user_id else "bot",
         }
 
         try:
@@ -45,22 +52,23 @@ def modify_message_in_chain(standard_msg, modifier_integrations) -> TelexStandar
 
             if response.status_code != 200:
                 logger.error(
-                    f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}")
+                    f"Failed to send message to {target_url} (Status: {response.status_code}): {response.text}"
+                )
                 continue
 
             try:
                 response_json = response.json()
                 standard_msg.message = response_json.get(
-                    "message", standard_msg.message)
+                    "message", standard_msg.message
+                )
             except ValueError:
                 logger.error(
-                    f"Failed to parse JSON response from {target_url}: {response.text}")
+                    f"Failed to parse JSON response from {target_url}: {response.text}"
+                )
                 continue  # Move to next integration
 
         except http.RequestException as e:
             logger.error(f"Request failed for {target_url}: {e}")
             continue  # Move to next integration
 
-    logger.info(
-        f"After all modifications, we have {standard_msg.model_dump()}")
     return standard_msg

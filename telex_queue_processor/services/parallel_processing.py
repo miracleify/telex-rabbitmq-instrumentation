@@ -117,6 +117,9 @@ def send_to_integrations(
             try:
                 # integration should come first so that message_content overwrites any value that might be present
                 combined = {**integration.model_dump(), **message_content.model_dump()}
+                if not (integration.is_oauth):
+                    del combined["auth_settings"]
+
                 validated_integration = IntegrationPayload(**combined)
                 executor.submit(
                     send_data_to_integration,

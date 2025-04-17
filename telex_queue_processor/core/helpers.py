@@ -45,6 +45,7 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         integration.type = data.get("integration_type")
         integration.target_url = data.get("target_url")
         integration.tick_url = data.get("tick_url")
+        integration.is_oauth = data.get("is_oauth")
 
         bot_profile_data = data.get("bot_profile", {})
         if bot_profile_data:

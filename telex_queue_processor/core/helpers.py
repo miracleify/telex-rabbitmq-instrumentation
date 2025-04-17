@@ -93,6 +93,8 @@ def send_to_telex_channel(
 
         send_as_webhook = standard_msg.event_name and standard_msg.status
 
+        logger.info(f"Sending this to telex channel {standard_msg.model_dump()}")
+
         if not (send_as_webhook):
             if standard_msg.user_id and standard_msg.type == "message":
                 pass

@@ -29,8 +29,8 @@ class Integration(QueryResult):
     type: Optional[str] = None
     target_url: Optional[str] = None
     tick_url: Optional[str] = None
-    settings: Optional[Any] = None
-    auth_settings: Optional[Any] = None
+    settings: Optional[List[Dict[str, Any]]] = None
+    auth_settings: Optional[Dict[str, Any]] = None
 
     bot_profile: Optional[BotProfile] = None
 

@@ -99,7 +99,7 @@ def send_data_to_integration(target_url, payload):
             allow_redirects=True,
         )
         if res.ok:
-            logger.info(f"Sent payload to {target_url}: {json.dumps(payload)}")
+            logger.info(f"Sent payload to {target_url}: {payload}")
         else:
             logger.error(
                 f"Failed to send to {target_url} - Status: {res.status_code} - {res.text}"

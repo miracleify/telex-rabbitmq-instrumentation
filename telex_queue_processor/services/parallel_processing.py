@@ -109,33 +109,15 @@ def send_data_to_integration(target_url, payload):
 
 
 # TODO: Decide if we should skip processing if the message in message_content is empty
-def send_to_output_integrations(
+def send_to_integrations(
     message_content: TelexStandardFormatModel, output_integrations, max_workers=10
 ):
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in output_integrations:
             try:
-                validated_integration = IntegrationPayload(**integration, **payload)
-                executor.submit(
-                    send_data_to_integration,
-                    integration.target_url,
-                    validated_integration.model_dump_json(),
+                validated_integration = IntegrationPayload(
+                    **integration, **message_content
                 )
-            except Exception as e:
-                logger.error(
-                    f"Failed to validate integration: {json.dumps(integration)}. Error: {e}"
-                )
-                continue
-
-
-def send_to_interval_integrations(
-    message_content: TelexStandardFormatModel, interval_integrations, max_workers=10
-):
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        for integration in interval_integrations:
-            try:
-                validated_integration = IntegrationPayload(**integration, **payload)
-
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,

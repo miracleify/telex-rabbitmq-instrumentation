@@ -25,8 +25,7 @@ from telex_queue_processor.models.integrations import (
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import (
     process_filter_integrations,
-    send_to_output_integrations,
-    send_to_interval_integrations,
+    send_to_integrations,
 )
 from telex_queue_processor.services.sequential_processing import (
     modify_message_in_chain,
@@ -275,8 +274,9 @@ def new_message_task(data):
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
-    send_to_interval_integrations(standard_msg, interval_integrations)
-    send_to_output_integrations(standard_msg, output_integrations)
+    send_to_integrations(
+        standard_msg, interval_integrations.extend(output_integrations)
+    )
 
     return "Finished processing new message task"
 
@@ -296,7 +296,7 @@ def handle_direct_message(data):
     )
     agent = complete_integration_fetch(integration=agent_details)
 
-    send_to_output_integrations(standard_msg, [agent])
+    send_to_integrations(standard_msg, [agent])
 
     return "Finished direct message processing"
 
@@ -334,6 +334,6 @@ def handle_processed_intervals_message(data):
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg, agent_details)
-    send_to_output_integrations(standard_msg, output_integrations)
+    send_to_integrations(standard_msg, output_integrations)
 
     return "Sent return message to telex channel and output integrations"

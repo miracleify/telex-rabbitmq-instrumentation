@@ -115,18 +115,7 @@ def send_to_output_integrations(
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in output_integrations:
             try:
-                payload = {
-                    "message": message_content.message,
-                    "settings": integration.settings or [],
-                    "channel_id": integration.channel_id,
-                    "thread_id": message_content.thread_id,
-                    "org_id": message_content.org_id,
-                    "auth_settings": integration.auth_settings,
-                    "media": message_content.media,
-                    "is_dm": message_content.is_dm,
-                    "user_type": "user" if message_content.user_id else "bot",
-                }
-                validated_integration = IntegrationPayload(**payload)
+                validated_integration = IntegrationPayload(**integration, **payload)
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,
@@ -145,19 +134,8 @@ def send_to_interval_integrations(
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in interval_integrations:
             try:
-                payload = {
-                    "message": message_content.message,
-                    "settings": integration.settings or [],
-                    "channel_id": integration.channel_id,
-                    "thread_id": message_content.thread_id,
-                    "org_id": message_content.org_id,
-                    "auth_settings": integration.auth_settings,
-                    "media": message_content.media,
-                    "is_dm": message_content.is_dm,
-                    "user_type": "user" if message_content.user_id else "bot",
-                }
+                validated_integration = IntegrationPayload(**integration, **payload)
 
-                validated_integration = IntegrationPayload(**payload)
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,

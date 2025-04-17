@@ -102,7 +102,7 @@ def send_data_to_integration(target_url, payload):
             logger.info(f"Sent payload to {target_url}: {payload}")
         else:
             logger.error(
-                f"Failed to send to {target_url} - Status: {res.status_code} - {res.text}"
+                f"Failed to send payload {payload} to {target_url} - Status: {res.status_code} - {res.text}"
             )
     except Exception as e:
         logger.error(f"Exception sending to {target_url}: {e}")
@@ -110,14 +110,14 @@ def send_data_to_integration(target_url, payload):
 
 # TODO: Decide if we should skip processing if the message in message_content is empty
 def send_to_integrations(
-    message_content: TelexStandardFormatModel, output_integrations, max_workers=10
+    message_content: TelexStandardFormatModel, integrations, max_workers=10
 ):
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        for integration in output_integrations:
+        for integration in integrations:
             try:
-                validated_integration = IntegrationPayload(
-                    **integration, **message_content
-                )
+                # integration should come first so that message_content overwrites any value that might be present
+                combined = {**integration.model_dump(), **message_content.model_dump()}
+                validated_integration = IntegrationPayload(**combined)
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,
@@ -125,6 +125,6 @@ def send_to_integrations(
                 )
             except Exception as e:
                 logger.error(
-                    f"Failed to validate integration: {json.dumps(integration)}. Error: {e}"
+                    f"Failed to validate integration: {integration.json_url}. Error: {e}"
                 )
                 continue

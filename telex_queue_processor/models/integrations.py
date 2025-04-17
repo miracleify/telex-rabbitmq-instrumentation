@@ -88,3 +88,4 @@ class IntegrationPayload(BaseModel):
     auth_settings: Optional[Any] = None
     media: Optional[List[Any]] = None
     user_type: Optional[str] = None
+    is_dm: Optional[bool] = False

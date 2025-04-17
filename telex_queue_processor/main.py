@@ -274,9 +274,7 @@ def new_message_task(data):
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
-    send_to_integrations(
-        standard_msg, interval_integrations.extend(output_integrations)
-    )
+    send_to_integrations(standard_msg, interval_integrations + output_integrations)
 
     return "Finished processing new message task"
 

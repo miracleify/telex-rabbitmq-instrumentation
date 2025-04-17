@@ -6,6 +6,7 @@ from telex_queue_processor.models.integrations import (
     AuthSettings,
     TelexStandardFormatModel,
     MessageType,
+    BotProfile,
 )
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
@@ -37,13 +38,17 @@ def complete_integration_fetch(integration: Integration) -> Integration:
             res_json = (http.get(json_url)).json()
             cache[json_url] = res_json
 
-        integration.type = res_json.get("data", {}).get("integration_type", None)
-        integration.target_url = res_json.get("data", {}).get("target_url", None)
-        integration.tick_url = res_json.get("data", {}).get("tick_url", None)
+        data = res_json.get("data", {})
+        if not data:
+            raise Exception(f"No data found in response from {json_url}")
 
-        bot_profile = res_json.get("data", {}).get("bot_profile", {})
-        if bot_profile:
-            integration.bot_profile.name = bot_profile.get("name", None)
+        integration.type = data.get("integration_type")
+        integration.target_url = data.get("target_url")
+        integration.tick_url = data.get("tick_url")
+
+        bot_profile_data = data.get("bot_profile", {})
+        if bot_profile_data:
+            integration.bot_profile = BotProfile(**bot_profile_data)
 
         if integration.setting_entry:
             integration.settings = (json.loads(integration.setting_entry)).get(
@@ -55,9 +60,7 @@ def complete_integration_fetch(integration: Integration) -> Integration:
             )
 
     except Exception as e:
-        logger.error(
-            f"Failed to fetch the details of integration with json url {json_url}. ERR_TYPE {e.__class__.__name__}"
-        )
+        logger.error(f"An error occured in complete_integration_fetch: {e}")
     finally:
         return integration
 

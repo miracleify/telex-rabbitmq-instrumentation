@@ -69,3 +69,5 @@ fetch_agent_details = """
 """
 
 fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
+
+check_that_channel_is_regular_type = ""

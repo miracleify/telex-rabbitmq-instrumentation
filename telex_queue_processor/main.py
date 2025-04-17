@@ -297,6 +297,7 @@ def handle_direct_message(data):
     agent = complete_integration_fetch(integration=agent_details)
 
     send_to_output_integrations(standard_msg, [agent])
+    logger.info(f"Standard message for DM is {standard_msg.model_dump()}")
 
     return "Finished direct message processing"
 
@@ -318,6 +319,9 @@ def handle_processed_intervals_message(data):
     if is_dm_channel:
         send_to_dm_channel(return_url, standard_msg)
         return "Sent return message to DM conversation"
+    else:
+        # verify that it is not an actual channel
+        pass
 
     integrations = fetch_rows(
         query=fetch_integration_by_org_and_channel_id,

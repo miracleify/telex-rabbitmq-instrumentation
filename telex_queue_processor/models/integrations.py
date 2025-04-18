@@ -90,3 +90,11 @@ class IntegrationPayload(BaseModel):
     media: Optional[List[Any]] = None
     user_type: Optional[str] = None
     is_dm: Optional[bool] = False
+
+    message_type: Optional[str] = None
+
+    @root_validator(pre=True)
+    def handle_type_alias(cls, values):
+        if "type" in values:
+            values["message_type"] = values.pop("type")
+        return values

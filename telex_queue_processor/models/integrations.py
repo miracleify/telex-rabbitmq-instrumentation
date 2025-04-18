@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl, Field, field_validator
+from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
 
@@ -93,8 +93,9 @@ class IntegrationPayload(BaseModel):
 
     message_type: Optional[str] = None
 
-    @root_validator(pre=True)
-    def handle_type_alias(cls, values):
-        if "type" in values:
-            values["message_type"] = values.pop("type")
-        return values
+    @model_validator(mode="before")
+    @classmethod
+    def handle_type_alias(cls, data: dict) -> dict:
+        if isinstance(data, dict) and "type" in data:
+            data["message_type"] = data.pop("type")
+        return data

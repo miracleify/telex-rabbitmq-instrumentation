@@ -326,12 +326,12 @@ def handle_processed_intervals_message(data):
         params=(channel_id,),
     )
 
-    modifier_integrations, _, output_integrations = group_integrations_by_type(
-        integrations
+    modifier_integrations, interval_integrations, output_integrations = (
+        group_integrations_by_type(integrations)
     )
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg, agent_details)
-    send_to_integrations(standard_msg, output_integrations)
+    send_to_integrations(standard_msg, interval_integrations + output_integrations)
 
     return "Sent return message to telex channel and output integrations"

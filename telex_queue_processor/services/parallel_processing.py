@@ -108,19 +108,37 @@ def send_data_to_integration(target_url, payload):
         logger.error(f"Exception sending to {target_url}: {e}")
 
 
+def validate_integration(
+    integration: Integration, message_content: TelexStandardFormatModel
+) -> IntegrationPayload:
+    combined = {**integration.model_dump(), **message_content.model_dump()}
+    if not (integration.is_oauth):
+        del combined["auth_settings"]
+
+    validated_integration = IntegrationPayload(**combined)
+
+    return validated_integration
+
+
 # TODO: Decide if we should skip processing if the message in message_content is empty
 def send_to_integrations(
-    message_content: TelexStandardFormatModel, integrations, max_workers=10
+    message_content: TelexStandardFormatModel,
+    integrations: List[Integration],
+    max_workers=10,
 ):
+    if len(integrations) == 1:
+        integration = integrations[0]
+        validated_integration = validate_integration(integration, message_content)
+        send_data_to_integration(
+            integration.target_url, validated_integration.model_dump_json()
+        )
+        return
+
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for integration in integrations:
             try:
                 # integration should come first so that message_content overwrites any value that might be present
-                combined = {**integration.model_dump(), **message_content.model_dump()}
-                if not (integration.is_oauth):
-                    del combined["auth_settings"]
-
-                validated_integration = IntegrationPayload(**combined)
+                validated_integration = validate_integration(integration)
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,

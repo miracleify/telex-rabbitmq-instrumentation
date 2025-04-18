@@ -17,6 +17,7 @@ from telex_queue_processor.core.helpers import (
     extract_channel_id,
     send_to_dm_channel,
     get_agent_details_from_api_key,
+    get_organisation_id_from_channel_id,
 )
 from telex_queue_processor.models.integrations import (
     Integration,
@@ -31,13 +32,14 @@ from telex_queue_processor.services.sequential_processing import (
     modify_message_in_chain,
     group_integrations_by_type,
 )
-from telex_queue_processor.services.redis import get_redis_client
+from telex_queue_processor.services.redis import get_redis_client, redis_keys
 from telex_queue_processor.queries.integrations import (
     fetch_integration_by_org_and_channel_id,
     fetch_channel_id_by_webhook_slug,
     fetch_interval_integrations,
     fetch_agent_details,
     fetch_organisation_id_by_channel_id,
+    fetch_org_id_by_dm_channel_id,
 )
 
 load_dotenv()
@@ -83,7 +85,7 @@ def refetch_integrations():
 
     active_channel_ids = set()
 
-    existing_entries = redis_client.zrange("integration_schedule", 0, -1)
+    existing_entries = redis_client.zrange(redis_keys.integration_schedule, 0, -1)
 
     existing_entries_map = {}
     for entry in existing_entries:
@@ -132,7 +134,7 @@ def refetch_integrations():
 
                 if next_execution:
                     redis_client.zadd(
-                        "integration_schedule",
+                        redis_keys.integration_schedule,
                         {json.dumps(integration_data): next_execution.timestamp()},
                     )
 
@@ -150,7 +152,9 @@ def refetch_integrations():
         # Clean up deactivated integrations
         for chan_id in existing_entries_map.keys():
             if chan_id not in active_channel_ids:
-                redis_client.zrem("integration_schedule", existing_entries_map[chan_id])
+                redis_client.zrem(
+                    redis_keys.integration_schedule, existing_entries_map[chan_id]
+                )
 
     logger.info(
         f"The number of intervals that were processed is: {len(interval_integrations)}"
@@ -166,7 +170,7 @@ def execute_interval_integrations():
 
     # Get all integrations that need to be executed up to current time
     due_integrations = redis_client.zrangebyscore(
-        "integration_schedule",
+        redis_keys.integration_schedule,
         "-inf",  # Start from beginning
         current_time,  # Up to current time
     )
@@ -205,7 +209,7 @@ def execute_interval_integrations():
                 if next_execution:
                     integration_data["next_execution"] = next_execution.isoformat()
 
-                    redis_client.zrem("integration_schedule", integration_json)
+                    redis_client.zrem(redis_keys.integration_schedule, integration_json)
                     # Refetch is already doing this for us, for now
                     #
                     # redis_client.zadd(
@@ -249,7 +253,7 @@ def new_message_task(data):
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
-        org_id = redis_client.hget("channel_id_org_id_mapping", channel_id)
+        org_id = redis_client.hget(redis_keys.channel_id_org_id_mapping, channel_id)
 
         if not (org_id):
             org_channel = fetch_single_row(
@@ -258,7 +262,7 @@ def new_message_task(data):
                 params=(channel_id,),
             )
             org_id = org_channel.get("organisation_id", "")
-            redis_client.hset("channel_id_org_id_mapping", channel_id, org_id)
+            redis_client.hset(redis_keys.channel_id_org_id_mapping, channel_id, org_id)
 
         standard_msg.org_id = org_id
 
@@ -288,12 +292,14 @@ def handle_direct_message(data):
     standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.is_dm = True
 
-    redis_client.sadd("direct_message_channels", channel_id)
+    redis_client.sadd(redis_keys.direct_message_channels, channel_id)
     agent_details = fetch_single_row(
         query=fetch_agent_details, model_class=Integration, params=(agent_id,)
     )
-    agent = complete_integration_fetch(integration=agent_details)
+    if not (agent_details):
+        return f"No agent found against the given agent_id - {agent_id}"
 
+    agent = complete_integration_fetch(integration=agent_details)
     send_to_integrations(standard_msg, [agent])
 
     return "Finished direct message processing"
@@ -306,7 +312,9 @@ def handle_processed_intervals_message(data):
     channel_id = extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
     return_url = data.get("return_url")
     api_key = data.get("api_key")
-    is_dm_channel = redis_client.sismember("direct_message_channels", channel_id)
+    is_dm_channel = redis_client.sismember(
+        redis_keys.direct_message_channels, channel_id
+    )
 
     agent_details = get_agent_details_from_api_key(api_key)
 
@@ -316,14 +324,15 @@ def handle_processed_intervals_message(data):
     if is_dm_channel:
         send_to_dm_channel(return_url, standard_msg)
         return "Sent return message to DM conversation"
-    else:
-        # verify that it is not an actual channel
-        pass
+
+    organisation_id = get_organisation_id_from_channel_id(channel_id)
+    if not (organisation_id):
+        return "No organisation id found against the given channel id, exiting..."
 
     integrations = fetch_rows(
         query=fetch_integration_by_org_and_channel_id,
         model_class=Integration,
-        params=(channel_id,),
+        params=(organisation_id, channel_id),
     )
 
     modifier_integrations, interval_integrations, output_integrations = (

@@ -68,6 +68,16 @@ fetch_agent_details = """
     WHERE oi.integration_id::text LIKE %s;
 """
 
+fetch_agent_details_by_agent_and_org_id = """
+    SELECT json_url, setting_entry 
+    FROM "organisation_integrations" AS oi 
+    LEFT JOIN "custom_integrations_settings" AS cis 
+        ON oi.integration_id=cis.integration_id 
+    WHERE oi.integration_id::text LIKE %s
+    AND oi.org_id::text LIKE %s;
+"""
+
 fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
+fetch_org_id_by_dm_channel_id = "select org_id from dm_channels where channel_id=%s"
 
 check_that_channel_is_regular_type = ""

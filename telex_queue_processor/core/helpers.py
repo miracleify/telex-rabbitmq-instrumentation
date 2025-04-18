@@ -10,12 +10,15 @@ from telex_queue_processor.models.integrations import (
 )
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
-from telex_queue_processor.queries.integrations import fetch_agent_details
+from telex_queue_processor.queries.integrations import (
+    fetch_agent_details,
+    fetch_agent_details_by_agent_and_org_id,
+)
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.services.redis import get_redis_client
+from telex_queue_processor.services.redis import get_redis_client, redis_keys
 from telex_queue_processor.services.env import validate_environment
 from cachetools import TTLCache
 
@@ -24,7 +27,7 @@ env_vars = validate_environment()
 telex_encryption_key = env_vars["TELEX_ENCRYPTION_KEY"]
 
 redis_client = get_redis_client()
-cache = TTLCache(maxsize=10_000, ttl=60)
+cache = TTLCache(maxsize=10_000, ttl=60 * 5)  # 5 minutes
 
 
 def complete_integration_fetch(integration: Integration) -> Integration:
@@ -35,8 +38,15 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         if json_url in cache:
             res_json = cache[json_url]
         else:
-            res_json = (http.get(json_url)).json()
-            cache[json_url] = res_json
+            http_res = http.get(json_url)
+            if http_res.ok:
+                res_json = http_res.json()
+                cache[json_url] = res_json
+            else:
+                logger.error(
+                    f"Cannot retrieve integration json data either in cache or from url - {json_url}"
+                )
+                return Integration
 
         data = res_json.get("data", {})
         if not data:
@@ -100,6 +110,9 @@ def send_to_telex_channel(
                 standard_msg.type = MessageType.REGULAR
                 if agent_details:
                     standard_msg.agent_name = agent_details.bot_profile.name
+                else:
+                    # TODO: When resticting by webhooks, remove this
+                    standard_msg.agent_name = standard_msg.username
                 target_url = get_target_url(target_url, TargetURLType.CHANNEL)
 
                 if standard_msg.reply and standard_msg.thread_id:
@@ -122,7 +135,7 @@ def extract_channel_id(channel_id, webhook_slug):
     if not (webhook_slug):
         return None
 
-    channel_id = redis_client.hget("webhook_to_channel_mapping", webhook_slug)
+    channel_id = redis_client.hget(redis_keys.webhook_to_channel_mapping, webhook_slug)
 
     if not (channel_id):
         row = fetch_single_row(
@@ -130,7 +143,9 @@ def extract_channel_id(channel_id, webhook_slug):
         )
         if row:
             channel_id = row.get("channel_id", None)
-            redis_client.hset("webhook_to_channel_mapping", webhook_slug, channel_id)
+            redis_client.hset(
+                redis_keys.webhook_to_channel_mapping, webhook_slug, channel_id
+            )
 
     return channel_id
 
@@ -178,10 +193,38 @@ def get_agent_details_from_api_key(api_key: str) -> Integration:
         return None
 
     agent_id = f"%{agent_id_partial}"
+    org_id = f"%{org_id_partial}"
 
     agent_details = fetch_single_row(
-        query=fetch_agent_details, model_class=Integration, params=(agent_id,)
-    )
+        query=fetch_agent_details_by_agent_and_org_id,
+        model_class=Integration,
+        params=(agent_id, org_id),
+    )  # agent_id, org_id
+
     agent_details = complete_integration_fetch(agent_details)
 
     return agent_details
+
+
+def get_organisation_id_from_channel_id(channel_id):
+    # regular channel
+    org_id = redis_client.hget(redis_keys.channel_id_org_id_mapping, channel_id)
+    if org_id:
+        return org_id
+
+    result = fetch_single_row(fetch_organisation_id_by_channel_id, params=(channel_id,))
+    if result:
+        organisation_id = result["organisation_id"]
+        redis_client.hset(
+            redis_keys.channel_id_org_id_mapping, channel_id, organisation_id
+        )
+        return organisation_id
+
+    # dm channel
+    result = fetch_single_row(fetch_org_id_by_dm_channel_id, params=(channel_id,))
+    if result:
+        org_id = result["org_id"]
+        redis_client.sadd(redis_keys.direct_message_channels, channel_id)
+        return org_id
+
+    return None

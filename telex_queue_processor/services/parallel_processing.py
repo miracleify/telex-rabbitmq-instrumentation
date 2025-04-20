@@ -8,13 +8,12 @@ from telex_queue_processor.models.integrations import (
     IntegrationPayload,
     TelexStandardFormatModel,
 )
+from telex_queue_processor.core.helpers import complete_integration_fetch
 from functools import partial
 from cachetools import TTLCache
 import requests
 import json
 import os
-
-json_cache = TTLCache(maxsize=5000, ttl=60)
 
 
 def get_timeout() -> int:
@@ -53,39 +52,27 @@ def fetch_json(
         return integration, None
 
 
-def process_filter_integrations(
+def complete_integration_fetch_in_parallel(
     integrations: List[Integration], max_workers: int = None
-) -> List[Tuple[Integration, Dict]]:
+) -> List[Integration]:
     """
     Process multiple integrations in parallel while maintaining their relationships
     """
     max_workers = min(200, (mp.cpu_count() * 10))
 
-    timeout = get_timeout()
-    logger.info(f"Using timeout of {timeout} seconds based on environment")
-
     # Using a thread pool for integration count > 1
-    results = []
+    results: List[Integration] = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         # Submit all tasks
         future_to_integration = {
-            executor.submit(fetch_json, integration, timeout): integration
+            executor.submit(complete_integration_fetch, integration): integration
             for integration in integrations
         }
 
         # Process completed tasks as they finish
         for future in as_completed(future_to_integration):
-            integration = future_to_integration[future]
-            try:
-                integration, data = future.result()
-                results.append((integration, data))
-                if data is not None:
-                    logger.info(f"Successfully fetched {integration.json_url}")
-            except Exception as e:
-                logger.error(
-                    f"Exception occurred while processing {integration.json_url}: {str(e)}"
-                )
-                results.append((integration, None))
+            integration = future.result()
+            results.append(integration)
 
     return results
 

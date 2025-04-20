@@ -37,8 +37,16 @@ fetch_interval_integrations = """
     WHERE oi.json_url IS NOT NULL
         AND oci.is_active = TRUE
         AND oi.is_active = TRUE
-        AND cis.setting_entry::TEXT ILIKE '%"interval"%'
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
+        AND cis.setting_entry::TEXT ILIKE '%%"interval"%%'
+    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC
+"""
+
+fetch_interval_integrations_with_limit = f"""
+    {fetch_interval_integrations} LIMIT %s
+"""
+
+fetch_count_of_interval_integrations = f"""
+    SELECT COUNT(*) FROM ({fetch_interval_integrations}) AS interval_integrations
 """
 
 # not in use

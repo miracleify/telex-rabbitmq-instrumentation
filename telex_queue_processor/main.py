@@ -1,4 +1,5 @@
 import json
+from typing import Optional
 from pydantic import ValidationError
 from cronsim import CronSim
 import requests
@@ -25,7 +26,7 @@ from telex_queue_processor.models.integrations import (
 )
 from telex_queue_processor.services.env import validate_environment
 from telex_queue_processor.services.parallel_processing import (
-    process_filter_integrations,
+    complete_integration_fetch_in_parallel,
     send_to_integrations,
 )
 from telex_queue_processor.services.sequential_processing import (
@@ -37,6 +38,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_integration_by_org_and_channel_id,
     fetch_channel_id_by_webhook_slug,
     fetch_interval_integrations,
+    fetch_interval_integrations_with_limit,
     fetch_agent_details,
     fetch_organisation_id_by_channel_id,
     fetch_org_id_by_dm_channel_id,
@@ -72,13 +74,18 @@ app.conf.beat_schedule = {
 
 @app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
-def refetch_integrations():
-    query = fetch_interval_integrations
+def refetch_integrations(limit: Optional[int] = None):
+    rows = []
+    if limit:
+        rows = fetch_rows(
+            query=fetch_interval_integrations_with_limit,
+            params=(limit,),
+            model_class=Integration,
+        )
+    else:
+        rows = fetch_rows(query=fetch_interval_integrations, model_class=Integration)
 
-    rows = fetch_rows(query=query, model_class=Integration)
-    logger.info(f"The number of rows fetched is {len(rows)}")
-    integration_results = process_filter_integrations(rows)
-    logger.info(f"The number of rows initially processed is {len(integration_results)}")
+    integration_results = complete_integration_fetch_in_parallel(rows)
 
     interval_integrations = []
     current_time = datetime.now()
@@ -92,53 +99,48 @@ def refetch_integrations():
         entry_data = json.loads(entry)
         existing_entries_map[entry_data.get("channel_id")] = entry
 
-    def process_integration(index, integration_result):
-        integration, json_content = integration_result
+    def process_integration(index: int, integration: Integration):
+        channel_id = integration.channel_id
+        settings = integration.settings
 
-        if (
-            json_content
-            and json_content.get("data", {}).get("integration_type") == "interval"
-        ):
-            channel_id = integration.channel_id
-            active_channel_ids.add(channel_id)
-            settings = json.loads(integration.setting_entry).get("settings", [])
+        active_channel_ids.add(channel_id)
 
-            interval = next(
-                (
-                    item.get("default")
-                    for item in settings
-                    if item.get("label") == "interval"
+        interval = next(
+            (
+                item.get("default")
+                for item in settings
+                if item.get("label") == "interval"
+            ),
+            None,
+        )
+
+        if interval:
+            try:
+                next_execution = next(CronSim(interval, current_time))
+            except Exception as e:
+                logger.error(f"The cron schedule {interval} is invalid: {e}")
+                return index, False
+
+            integration_data = {
+                "channel_id": integration.channel_id,
+                "target_url": integration.target_url,
+                "tick_url": integration.tick_url,
+                "interval": interval,
+                "next_execution": (
+                    next_execution.isoformat() if next_execution else None
                 ),
-                None,
-            )
+                "settings": settings,
+            }
 
-            if interval:
-                try:
-                    next_execution = next(CronSim(interval, current_time))
-                except Exception as e:
-                    logger.error(f"The cron schedule {interval} is invalid: {e}")
-                    return index, False
+            interval_integrations.append(integration_data)
 
-                integration_data = {
-                    "channel_id": integration.channel_id,
-                    "target_url": json_content.get("data", {}).get("target_url"),
-                    "tick_url": json_content.get("data", {}).get("tick_url"),
-                    "interval": interval,
-                    "next_execution": (
-                        next_execution.isoformat() if next_execution else None
-                    ),
-                    "settings": settings,
-                }
+            if next_execution:
+                redis_client.zadd(
+                    redis_keys.integration_schedule,
+                    {json.dumps(integration_data): next_execution.timestamp()},
+                )
 
-                interval_integrations.append(integration_data)
-
-                if next_execution:
-                    redis_client.zadd(
-                        redis_keys.integration_schedule,
-                        {json.dumps(integration_data): next_execution.timestamp()},
-                    )
-
-                return index, str(next_execution.timestamp())
+            return index, str(next_execution.timestamp())
         return index, True
 
     with ThreadPoolExecutor(max_workers=100) as executor:
@@ -160,7 +162,7 @@ def refetch_integrations():
         f"The number of intervals that were processed is: {len(interval_integrations)}"
     )
 
-    return "Completed the execution of the execute integration function"
+    return "Completed the execution of the refetch integration function"
 
 
 @app.task(name="telex_queue_processor.execute_interval_integrations")

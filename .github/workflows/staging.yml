@@ -8,9 +8,9 @@ on:
 jobs:
   deploy:
     env:
-      SSH_USERNAME: ${{ secrets.STAGING_SSH_USERNAME }}
-      SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
-      SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+      SSH_USERNAME: ${{ secrets.MAIN_SSH_USERNAME }}
+      SSH_HOST: ${{ secrets.MAIN_SSH_HOST }}
+      SSH_KEY: ${{ secrets.MAIN_SSH_KEY }}
     runs-on: ubuntu-latest
     steps:
       - name: Create ssh key

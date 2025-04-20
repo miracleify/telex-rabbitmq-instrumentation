@@ -138,7 +138,7 @@ def send_to_integrations(
         for integration in integrations:
             try:
                 # integration should come first so that message_content overwrites any value that might be present
-                validated_integration = validate_integration(integration)
+                validated_integration = validate_integration(integration, message_content)
                 executor.submit(
                     send_data_to_integration,
                     integration.target_url,

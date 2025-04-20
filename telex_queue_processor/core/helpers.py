@@ -13,6 +13,7 @@ from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
     fetch_agent_details,
     fetch_agent_details_by_agent_and_org_id,
+    fetch_organisation_id_by_channel_id,
 )
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug

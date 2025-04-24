@@ -1,6 +1,6 @@
 fetch_integration_by_org_and_channel_id = """
     SELECT 
-        oi.integration_id, 
+        oi.integration_id AS id, 
         oi.json_url, 
         oci.channel_id, 
         cis.setting_entry
@@ -69,7 +69,7 @@ fetch_count_of_integrations = """
 """
 
 fetch_agent_details = """
-    SELECT json_url, setting_entry 
+    SELECT oi.integration_id AS id, json_url, setting_entry 
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 
@@ -77,7 +77,7 @@ fetch_agent_details = """
 """
 
 fetch_agent_details_by_agent_and_org_id = """
-    SELECT json_url, setting_entry 
+    SELECT oi.integration_id AS id, json_url, setting_entry 
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 

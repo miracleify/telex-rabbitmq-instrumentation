@@ -21,6 +21,7 @@ class OrganisationChannel(BaseModel):
 
 
 class Integration(QueryResult):
+    id: str
     json_url: str
 
     setting_entry: str = "{}"

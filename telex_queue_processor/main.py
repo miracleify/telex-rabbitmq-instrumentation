@@ -341,8 +341,15 @@ def handle_processed_intervals_message(data):
         group_integrations_by_type(integrations)
     )
 
+    integrations_without_agent = list(
+        filter(
+            lambda x: x.id != agent_details.id,
+            (interval_integrations + output_integrations),
+        )
+    )
+
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg, agent_details)
-    send_to_integrations(standard_msg, interval_integrations + output_integrations)
+    send_to_integrations(standard_msg, integrations_without_agent)
 
-    return "Sent return message to telex channel and output integrations"
+    return "Sent return message to telex channel and integrations"

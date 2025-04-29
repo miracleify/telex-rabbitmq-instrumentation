@@ -40,6 +40,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_interval_integrations,
     fetch_interval_integrations_with_limit,
     fetch_agent_details,
+    fetch_agent_details_by_agent_and_org_id,
     fetch_organisation_id_by_channel_id,
     fetch_org_id_by_dm_channel_id,
 )
@@ -291,12 +292,19 @@ def handle_direct_message(data):
     channel_id = data.get("channel_id")
     return_url = data.get("return_url")
     agent_id = data.get("agent_id")
+    org_id = data.get("ord_id")
+
     standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.is_dm = True
 
     redis_client.sadd(redis_keys.direct_message_channels, channel_id)
+    query = fetch_agent_details_by_agent_and_org_id if org_id else fetch_agent_details
+    params = (agent_id, org_id) if org_id else (agent_id,)
+
     agent_details = fetch_single_row(
-        query=fetch_agent_details, model_class=Integration, params=(agent_id,)
+        query=query,
+        model_class=Integration,
+        params=params,
     )
     if not (agent_details):
         return f"No agent found against the given agent_id - {agent_id}"

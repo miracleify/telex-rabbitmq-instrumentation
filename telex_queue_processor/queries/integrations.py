@@ -73,7 +73,8 @@ fetch_agent_details = """
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 
-    WHERE oi.integration_id::text LIKE %s;
+    WHERE oi.is_active=TRUE
+    AND oi.integration_id::text LIKE %s;
 """
 
 fetch_agent_details_by_agent_and_org_id = """
@@ -81,7 +82,8 @@ fetch_agent_details_by_agent_and_org_id = """
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 
-    WHERE oi.integration_id::text LIKE %s
+    WHERE oi.is_active=TRUE
+    AND oi.integration_id::text LIKE %s
     AND oi.org_id::text LIKE %s;
 """
 

@@ -1,42 +1,24 @@
-fetch_integration_by_channel_id = """
-    SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-        oci.channel_id,
-        cis.setting_entry,
-        oi.json_url
-    FROM "organisation_channels_integrations" AS oci
-    LEFT JOIN "custom_integrations_settings" AS cis 
-        ON cis.integration_id = oci.integration_id
-    LEFT JOIN "organisation_integrations" AS oi 
-        ON oci.integration_id = oi.integration_id
-    WHERE oci.channel_id = %s
-        AND oi.json_url IS NOT NULL
+fetch_integration_by_org_and_channel_id = """
+    SELECT 
+        oi.integration_id AS id, 
+        oi.json_url, 
+        oci.channel_id, 
+        cis.setting_entry
+    FROM organisation_integrations AS oi 
+    INNER JOIN organisation_channels_integrations AS oci
+        ON oi.integration_id = oci.integration_id 
+    INNER JOIN custom_integrations_settings AS cis
+        ON oi.integration_id = cis.integration_id
+    WHERE oi.org_id::text LIKE %s 
+        AND oci.channel_id = %s
+        AND oi.is_active = TRUE 
         AND oci.is_active = TRUE
-        AND oi.is_active = TRUE
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
-
-fetch_channel_id_by_webhook_slug ="""
-    SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
+        AND oi.json_url IS NOT NULL;
 """
 
-fetch_integration_by_webhook_slug = """
-    SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
-        oci.channel_id,
-        cis.setting_entry,
-        oi.json_url
-    FROM "organisation_channels_integrations" AS oci
-    LEFT JOIN "custom_integrations_settings" AS cis 
-        ON cis.integration_id = oci.integration_id
-    LEFT JOIN "organisation_integrations" AS oi 
-        ON oci.integration_id = oi.integration_id
-    WHERE oci.channel_id = (
-        SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
-    )
-    AND oi.json_url IS NOT NULL
-    AND oci.is_active = TRUE
-    AND oi.is_active = TRUE
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
-    """
+fetch_channel_id_by_webhook_slug = """
+    SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
+"""
 
 fetch_interval_integrations = """
     SELECT DISTINCT ON (oci.integration_id, oci.channel_id) 
@@ -55,10 +37,19 @@ fetch_interval_integrations = """
     WHERE oi.json_url IS NOT NULL
         AND oci.is_active = TRUE
         AND oi.is_active = TRUE
-        AND cis.setting_entry::TEXT ILIKE '%"interval"%'
-    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC;
+        AND cis.setting_entry::TEXT ILIKE '%%"interval"%%'
+    ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC
 """
 
+fetch_interval_integrations_with_limit = f"""
+    {fetch_interval_integrations} LIMIT %s
+"""
+
+fetch_count_of_interval_integrations = f"""
+    SELECT COUNT(*) FROM ({fetch_interval_integrations}) AS interval_integrations
+"""
+
+# not in use
 fetch_count_of_integrations = """
     SELECT COUNT(*) FROM (
         SELECT DISTINCT ON (oci.integration_id, oci.channel_id)
@@ -76,3 +67,27 @@ fetch_count_of_integrations = """
         ORDER BY oci.integration_id, oci.channel_id, oci.updated_at DESC
     ) AS subquery;
 """
+
+fetch_agent_details = """
+    SELECT oi.integration_id AS id, json_url, setting_entry 
+    FROM "organisation_integrations" AS oi 
+    LEFT JOIN "custom_integrations_settings" AS cis 
+        ON oi.integration_id=cis.integration_id 
+    WHERE oi.is_active=TRUE
+    AND oi.integration_id::text LIKE %s;
+"""
+
+fetch_agent_details_by_agent_and_org_id = """
+    SELECT oi.integration_id AS id, json_url, setting_entry 
+    FROM "organisation_integrations" AS oi 
+    LEFT JOIN "custom_integrations_settings" AS cis 
+        ON oi.integration_id=cis.integration_id 
+    WHERE oi.is_active=TRUE
+    AND oi.integration_id::text LIKE %s
+    AND oi.org_id::text LIKE %s;
+"""
+
+fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
+fetch_org_id_by_dm_channel_id = "select org_id from dm_channels where channel_id=%s"
+
+check_that_channel_is_regular_type = ""

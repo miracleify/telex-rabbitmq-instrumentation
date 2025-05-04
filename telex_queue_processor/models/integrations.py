@@ -1,24 +1,41 @@
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl, Field, field_validator
-from typing import Optional, Union, List, Any
+from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
+from typing import Optional, Union, List, Any, Dict
+from enum import Enum
 
 from telex_queue_processor.models.database import QueryResult
+
 
 class AuthSettings(BaseModel):
     integration_auth_credentials: str
     telex_api_key: str
 
-class Integration(QueryResult):
-    setting_entry: str = "{}"
-    json_url: str
+
+class BotProfile(BaseModel):
+    name: Optional[str] = None
+
+
+class OrganisationChannel(BaseModel):
+    organisation_id: str
     channel_id: str
+
+
+class Integration(QueryResult):
+    id: str
+    json_url: str
+
+    setting_entry: str = "{}"
+    channel_id: Optional[str] = None
 
     type: Optional[str] = None
     target_url: Optional[str] = None
     tick_url: Optional[str] = None
-    settings: Optional[Any] = None
-    auth_settings: Optional[Any] = None
-    
+    settings: Optional[List[Dict[str, Any]]] = None
+    auth_settings: Optional[Dict[str, Any]] = None
+    is_oauth: Optional[bool] = False
+
+    bot_profile: Optional[BotProfile] = None
+
     @field_validator("setting_entry", mode="before")
     @classmethod
     def convert_none_to_empty_list(cls, value):
@@ -26,7 +43,13 @@ class Integration(QueryResult):
         return "{}" if value is None else value
 
     class Config:
-        extra = "allow" 
+        extra = "allow"
+
+
+class MessageType(Enum):
+    REGULAR = "message/thread"
+    THREAD = "message"
+
 
 class TelexStandardFormatModel(BaseModel):
     message: str
@@ -36,16 +59,44 @@ class TelexStandardFormatModel(BaseModel):
     channel_id: Optional[str] = None
     org_id: Optional[str] = None
     thread_id: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[MessageType] = None
     user_id: Optional[str] = None
     reply: Optional[bool] = False
-    agent_name: Optional[bool] = None
+    agent_name: Optional[str] = None
+    media: Optional[List[Dict[str, Any]]] = None
+    mentions: Optional[List[Dict[str, Any]]] = None
+    is_dm: Optional[bool] = False
+
+    @field_validator("type", mode="before")
+    @classmethod
+    def convert_type_enum(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, MessageType):
+            return v
+        try:
+            return MessageType(v)
+        except ValueError:
+            logger.warning(f"Invalid MessageType value: {v}")
+            return None
+
 
 class IntegrationPayload(BaseModel):
     message: str
     settings: List[Any]
-    channel_id: Optional[str] = None 
+    channel_id: Optional[str] = None
     thread_id: Optional[str] = None
     org_id: Optional[str] = None
     auth_settings: Optional[Any] = None
+    media: Optional[List[Any]] = None
+    user_type: Optional[str] = None
+    is_dm: Optional[bool] = False
 
+    message_type: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def handle_type_alias(cls, data: dict) -> dict:
+        if isinstance(data, dict) and "type" in data:
+            data["message_type"] = data.pop("type")
+        return data

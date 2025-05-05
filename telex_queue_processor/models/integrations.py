@@ -3,6 +3,7 @@ from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
 
+from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.database import QueryResult
 
 

@@ -292,7 +292,7 @@ def handle_direct_message(data):
     channel_id = data.get("channel_id")
     return_url = data.get("return_url")
     agent_id = data.get("agent_id")
-    org_id = data.get("ord_id")
+    org_id = data.get("org_id")
 
     standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.is_dm = True

@@ -9,6 +9,7 @@ dependencies = [
     "annotated-types==0.7.0",
     "astroid==3.3.9",
     "async-timeout==5.0.1",
+    "beautifulsoup4>=4.13.4",
     "billiard==4.2.1",
     "black==25.1.0",
     "cachetools==5.5.1",

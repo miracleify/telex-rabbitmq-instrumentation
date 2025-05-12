@@ -2,6 +2,9 @@ import json
 from typing import Optional
 from pydantic import ValidationError
 from cronsim import CronSim
+from uuid import uuid4
+from bs4 import BeautifulSoup
+import re
 import requests
 from telex_queue_processor.services.custom_requests import http
 from celery import Celery
@@ -20,6 +23,7 @@ from telex_queue_processor.core.helpers import (
     get_agent_details_from_api_key,
     get_organisation_id_from_channel_id,
 )
+import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import (
     Integration,
     TelexStandardFormatModel,
@@ -253,6 +257,44 @@ def new_message_task(data):
     standard_msg.channel_id = channel_id
     return_url = data.get("return_url")
 
+    chess_agent = "https://system-integration.telex.im/chessagent"
+
+    soup = BeautifulSoup(standard_msg.message, "html.parser")
+    text = soup.get_text()
+
+    match = re.search(r'ca:\s*([a-zA-Z0-9=+#-]+)', text)
+
+    if match:
+        move = match.group(1).strip()
+
+        rpc_request = a2a.SendTaskRequest(
+            params=a2a.TaskSendParams(
+                id=channel_id,
+                sessionId=channel_id,
+                message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
+            )
+        )
+
+        res = http.post(chess_agent, json=rpc_request.model_dump())
+        jsonrpcresult = json.loads(res.text).get("result")
+        res_obj = a2a.SendTaskResponse(result=jsonrpcresult)
+
+        message_parts = res_obj.result.status.message.parts
+        for part in message_parts:
+            if part.type == "text":
+                standard_msg.message += part.text
+            elif part.type == "file":
+                standard_msg.media = [{
+                    "id": part.file.name,
+                    "file_name": part.file.name,
+                    "file_type": part.file.mimeType,
+                    "mime_type": part.file.mimeType,
+                    "file_link": part.file.uri,
+                }]
+
+        send_to_telex_channel(return_url, standard_msg)
+
+
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
@@ -349,12 +391,16 @@ def handle_processed_intervals_message(data):
         group_integrations_by_type(integrations)
     )
 
-    agents_without_originator = list(
-        filter(
-            lambda x: x.id != agent_details.id,
-            (interval_integrations + output_integrations),
+    agents_without_originator = (
+        list(
+            filter(
+                lambda x: x.id != agent_details.id,
+                (interval_integrations + output_integrations),
+            )
         )
-    ) if agent_details else []
+        if agent_details
+        else []
+    )
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg, agent_details)

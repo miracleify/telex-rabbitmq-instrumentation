@@ -1,24 +1,26 @@
 #!/bin/bash
 
-set -e  # Exit immediately if a command exits with a non-zero status
+set -e  # Exit immediately on errors
 
 PROJECT_ROOT=$(git rev-parse --show-toplevel)
 cd "$PROJECT_ROOT"
 
-source .venv/bin/activate
-
-# Detect if running on Windows
+# Activate virtual environment
 if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == CYGWIN* || "$(uname -s)" == MSYS* ]]; then
-    source .venv/Scripts/activate  # Windows activation
+    source .venv/Scripts/activate  # Windows
 else
-    source .venv/bin/activate  # Linux/Mac activation
+    source .venv/bin/activate  # Linux/Mac
 fi
 
+# Load .env file if it exists
 if [ -f .env ]; then
     export $(grep -v '^#' .env | xargs)
 fi
 
 export PYTHONPATH="$PROJECT_ROOT"
+: "${APP_ENV:=dev}"  # Default to 'dev' if not set
+PID_DIR="/tmp/telex_queue_processor/${APP_ENV}"
+mkdir -p "$PID_DIR"
 
 WORKERS=(
     "main_queue:$MAIN_QUEUE_CONCURRENCY:$MAIN_QUEUE"
@@ -34,7 +36,7 @@ start_celery() {
         echo "Starting $name Celery worker..."
         setsid celery -A main worker -P eventlet -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
         PID=$!
-        echo $PID > "/tmp/telex_queue_processor_celery_${name}_worker.pid"
+        echo $PID > "$PID_DIR/celery_${name}_worker.pid"
         echo "Celery $name worker PID: $PID"
     done
 
@@ -42,7 +44,7 @@ start_celery() {
         echo "Starting Celery beat..."
         setsid celery -A main beat --loglevel=INFO &
         BEAT_PID=$!
-        echo $BEAT_PID > /tmp/telex_queue_processor_celery_beat.pid
+        echo $BEAT_PID > "$PID_DIR/celery_beat.pid"
         echo "Celery beat PID: $BEAT_PID"
     else
         echo "NO_BEAT is set. Skipping Celery beat startup."
@@ -51,14 +53,14 @@ start_celery() {
     echo "Starting Flower on port 8470..."
     setsid celery -A main flower --port=8470 &
     FLOWER_PID=$!
-    echo $FLOWER_PID > /tmp/telex_queue_processor_celery_flower.pid
+    echo $FLOWER_PID > "$PID_DIR/celery_flower.pid"
     echo "Flower PID: $FLOWER_PID"
 }
 
 stop_celery() {
     for worker in "${WORKERS[@]}"; do
         IFS=":" read -r name _ <<< "$worker"
-        PID_FILE="/tmp/telex_queue_processor_celery_${name}_worker.pid"
+        PID_FILE="$PID_DIR/celery_${name}_worker.pid"
         if [ -f "$PID_FILE" ]; then
             WORKER_PID=$(cat "$PID_FILE")
             echo "Stopping Celery $name worker (PID: $WORKER_PID)..."
@@ -68,19 +70,19 @@ stop_celery() {
         fi
     done
 
-    if [ -f /tmp/telex_queue_processor_celery_beat.pid ]; then
-        BEAT_PID=$(cat /tmp/telex_queue_processor_celery_beat.pid)
+    if [ -f "$PID_DIR/celery_beat.pid" ]; then
+        BEAT_PID=$(cat "$PID_DIR/celery_beat.pid")
         echo "Stopping Celery beat (PID: $BEAT_PID)..."
         kill $BEAT_PID
-        rm /tmp/telex_queue_processor_celery_beat.pid
+        rm "$PID_DIR/celery_beat.pid"
         while ps -p $BEAT_PID > /dev/null; do sleep 1; done
     fi
 
-    if [ -f /tmp/telex_queue_processor_celery_flower.pid ]; then
-        FLOWER_PID=$(cat /tmp/telex_queue_processor_celery_flower.pid)
+    if [ -f "$PID_DIR/celery_flower.pid" ]; then
+        FLOWER_PID=$(cat "$PID_DIR/celery_flower.pid")
         echo "Stopping Flower (PID: $FLOWER_PID)..."
         kill $FLOWER_PID
-        rm /tmp/telex_queue_processor_celery_flower.pid
+        rm "$PID_DIR/celery_flower.pid"
         while ps -p $FLOWER_PID > /dev/null; do sleep 1; done
     fi
 
@@ -90,7 +92,7 @@ stop_celery() {
 status_celery() {
     for worker in "${WORKERS[@]}"; do
         IFS=":" read -r name _ <<< "$worker"
-        PID_FILE="/tmp/telex_queue_processor_celery_${name}_worker.pid"
+        PID_FILE="$PID_DIR/celery_${name}_worker.pid"
         if [ -f "$PID_FILE" ]; then
             WORKER_PID=$(cat "$PID_FILE")
             if ps -p $WORKER_PID > /dev/null; then
@@ -103,8 +105,8 @@ status_celery() {
         fi
     done
 
-    if [ -f /tmp/telex_queue_processor_celery_beat.pid ]; then
-        BEAT_PID=$(cat /tmp/telex_queue_processor_celery_beat.pid)
+    if [ -f "$PID_DIR/celery_beat.pid" ]; then
+        BEAT_PID=$(cat "$PID_DIR/celery_beat.pid")
         if ps -p $BEAT_PID > /dev/null; then
             echo "Celery beat is running (PID: $BEAT_PID)"
         else
@@ -114,8 +116,8 @@ status_celery() {
         echo "Celery beat is not running"
     fi
 
-    if [ -f /tmp/telex_queue_processor_celery_flower.pid ]; then
-        FLOWER_PID=$(cat /tmp/telex_queue_processor_celery_flower.pid)
+    if [ -f "$PID_DIR/celery_flower.pid" ]; then
+        FLOWER_PID=$(cat "$PID_DIR/celery_flower.pid")
         if ps -p $FLOWER_PID > /dev/null; then
             echo "Flower is running on port 8470 (PID: $FLOWER_PID)"
         else

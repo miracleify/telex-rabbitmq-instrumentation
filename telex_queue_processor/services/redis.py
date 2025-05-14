@@ -24,6 +24,7 @@ class _RedisKeys:
     channel_id_org_id_mapping = "channel_id_org_id_mapping"
     integration_schedule = "integration_schedule"
     webhook_to_channel_mapping = "webhook_to_channel_mapping"
+    agents_in_channel = "agents_in_channel"
 
 
 redis_keys = _RedisKeys()

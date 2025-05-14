@@ -236,6 +236,70 @@ def execute_interval_integrations():
         return "Completed the execution of the execute integration function"
 
 
+@safe_execution
+def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
+    chess_move = re.search(r'ca:\s*([a-zA-Z0-9=+#-]+)', text)
+
+    move = chess_move.group(1).strip()
+
+    rpc_request = a2a.SendTaskRequest(
+        params=a2a.TaskSendParams(
+            id=channel_id,
+            sessionId=channel_id,
+            message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
+        )
+    )
+
+    res = http.post(agents["ca"], json=rpc_request.model_dump())
+    jsonrpcresult = json.loads(res.text).get("result")
+    res_obj = a2a.SendTaskResponse(result=jsonrpcresult)
+
+    message_parts = res_obj.result.status.message.parts
+    for part in message_parts:
+        if part.type == "text":
+            standard_msg.message += part.text
+        elif part.type == "file":
+            standard_msg.media = [{
+                "id": part.file.name,
+                "file_name": part.file.name,
+                "file_type": part.file.mimeType,
+                "mime_type": part.file.mimeType,
+                "file_link": part.file.uri,
+            }]
+
+    send_to_telex_channel(return_url, standard_msg)
+
+@safe_execution
+def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
+    agent_url = agents["debug_agent"]
+
+    rpc_request = a2a.SendTaskRequest(
+        params=a2a.TaskSendParams(
+            id=channel_id,
+            sessionId=channel_id,
+            message=a2a.Message(role="user", parts=[a2a.TextPart(text=text)]),
+        )
+    )
+
+    rq_obj = rpc_request.model_dump()
+    model_json_string = json.dumps(rq_obj, indent=8)
+
+    standard_msg.message = f"""
+    Sending the following request to the debug agent
+    {model_json_string}
+    """
+    send_to_telex_channel(return_url, standard_msg)
+
+
+    res = http.post(agent_url, json=rpc_request.model_dump())
+
+    standard_msg.message = f"""
+    The debug agent responded with the following
+    {json.dumps(json.loads(res.text), indent=8)}
+    """
+    send_to_telex_channel(return_url, standard_msg)
+
+
 @app.task(name="telex_queue_processor.handle_new_message")
 @safe_execution
 def new_message_task(data):
@@ -257,44 +321,25 @@ def new_message_task(data):
     standard_msg.channel_id = channel_id
     return_url = data.get("return_url")
 
-    chess_agent = "https://system-integration.telex.im/chessagent"
+    agents = {
+        "ca": "https://system-integration.telex.im/chessagent",
+        "debug_agent": "https://system-integration.telex.im/agents/debug_agent",
+        "langgraph": "https://system-integration.telex.im/agents/langgraph",
+        "mindsdb": "https://system-integration.telex.im/agents/mindsdb",
+        "marvin": "https://system-integration.telex.im/agents/marvin",
+    }
 
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     text = soup.get_text()
 
-    match = re.search(r'ca:\s*([a-zA-Z0-9=+#-]+)', text)
-
-    if match:
-        move = match.group(1).strip()
-
-        rpc_request = a2a.SendTaskRequest(
-            params=a2a.TaskSendParams(
-                id=channel_id,
-                sessionId=channel_id,
-                message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
-            )
-        )
-
-        res = http.post(chess_agent, json=rpc_request.model_dump())
-        jsonrpcresult = json.loads(res.text).get("result")
-        res_obj = a2a.SendTaskResponse(result=jsonrpcresult)
-
-        message_parts = res_obj.result.status.message.parts
-        for part in message_parts:
-            if part.type == "text":
-                standard_msg.message += part.text
-            elif part.type == "file":
-                standard_msg.media = [{
-                    "id": part.file.name,
-                    "file_name": part.file.name,
-                    "file_type": part.file.mimeType,
-                    "mime_type": part.file.mimeType,
-                    "file_link": part.file.uri,
-                }]
-
-        send_to_telex_channel(return_url, standard_msg)
+    handle_chess_move(text, agents, channel_id, standard_msg, return_url)
+    handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
+    # handle_langgraph(text, agents)
+    # handle_mindsdb(text, agents)
+    # handle_marvin(text, agents)
 
 
+    '''
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
@@ -324,7 +369,7 @@ def new_message_task(data):
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
     send_to_integrations(standard_msg, interval_integrations + output_integrations)
-
+    '''
     return "Finished processing new message task"
 
 

@@ -333,13 +333,13 @@ def new_message_task(data):
     text = soup.get_text()
 
     handle_chess_move(text, agents, channel_id, standard_msg, return_url)
-    handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
+    # handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
     # handle_langgraph(text, agents)
     # handle_mindsdb(text, agents)
     # handle_marvin(text, agents)
 
 
-    '''
+    
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
@@ -369,7 +369,7 @@ def new_message_task(data):
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
     send_to_integrations(standard_msg, interval_integrations + output_integrations)
-    '''
+    
     return "Finished processing new message task"
 
 

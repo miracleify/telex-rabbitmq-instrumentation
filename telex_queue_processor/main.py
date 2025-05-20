@@ -405,7 +405,7 @@ def handle_direct_message(data):
     rpc_request = a2a.SendTaskRequest(
         params=a2a.TaskSendParams(
             id=uuid4().__str__(),
-            sessionId=agent_details.id,
+            sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=message_text)]),
         )
     )

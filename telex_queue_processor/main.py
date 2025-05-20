@@ -414,9 +414,18 @@ def handle_direct_message(data):
 
     standard_msg.message = ""
 
-    for part in a2a_response.result.status.message.parts:
-        if part.type == "text":
-            standard_msg.message += part.text
+    if a2a_response.result:
+        for part in a2a_response.result.status.message.parts:
+            if part.type == "text":
+                standard_msg.message += part.text
+            elif part.type == "file":
+                standard_msg.media = [{
+                    "id": part.file.name,
+                    "file_name": part.file.name,
+                    "file_type": part.file.mimeType,
+                    "mime_type": part.file.mimeType,
+                    "file_link": part.file.uri,
+                }]
 
     send_to_dm_channel(return_url, standard_msg)
 

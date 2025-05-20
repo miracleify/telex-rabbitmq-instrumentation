@@ -50,13 +50,12 @@ def complete_integration_fetch(integration: Integration) -> Integration:
                 return Integration
 
         data = res_json.get("data", {})
-        if not data:
-            raise Exception(f"No data found in response from {json_url}")
 
-        integration.type = data.get("integration_type")
-        integration.target_url = data.get("target_url")
-        integration.tick_url = data.get("tick_url")
-        integration.is_oauth = data.get("is_oauth")
+        integration.base_url = res_json.get("url")
+        integration.type = data.get("integration_type", None)
+        integration.target_url = data.get("target_url", None)
+        integration.tick_url = data.get("tick_url", None)
+        integration.is_oauth = data.get("is_oauth", None)
 
         bot_profile_data = data.get("bot_profile", {})
         if bot_profile_data:

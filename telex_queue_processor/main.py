@@ -48,6 +48,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_organisation_id_by_channel_id,
     fetch_org_id_by_dm_channel_id,
 )
+from uuid import uuid4
 
 load_dotenv()
 env_vars = validate_environment()
@@ -238,7 +239,7 @@ def execute_interval_integrations():
 
 @safe_execution
 def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
-    chess_move = re.search(r'ca:\s*([a-zA-Z0-9=+#-]+)', text)
+    chess_move = re.search(r"ca:\s*([a-zA-Z0-9=+#-]+)", text)
 
     move = chess_move.group(1).strip()
 
@@ -259,15 +260,18 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
         if part.type == "text":
             standard_msg.message += part.text
         elif part.type == "file":
-            standard_msg.media = [{
-                "id": part.file.name,
-                "file_name": part.file.name,
-                "file_type": part.file.mimeType,
-                "mime_type": part.file.mimeType,
-                "file_link": part.file.uri,
-            }]
+            standard_msg.media = [
+                {
+                    "id": part.file.name,
+                    "file_name": part.file.name,
+                    "file_type": part.file.mimeType,
+                    "mime_type": part.file.mimeType,
+                    "file_link": part.file.uri,
+                }
+            ]
 
     send_to_telex_channel(return_url, standard_msg)
+
 
 @safe_execution
 def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
@@ -289,7 +293,6 @@ def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
     {model_json_string}
     """
     send_to_telex_channel(return_url, standard_msg)
-
 
     res = http.post(agent_url, json=rpc_request.model_dump())
 
@@ -338,8 +341,6 @@ def new_message_task(data):
     # handle_mindsdb(text, agents)
     # handle_marvin(text, agents)
 
-
-    
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
@@ -369,7 +370,7 @@ def new_message_task(data):
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
     send_to_telex_channel(return_url, standard_msg)
     send_to_integrations(standard_msg, interval_integrations + output_integrations)
-    
+
     return "Finished processing new message task"
 
 
@@ -397,7 +398,45 @@ def handle_direct_message(data):
         return f"No agent found against the given agent_id - {agent_id}"
 
     agent = complete_integration_fetch(integration=agent_details)
-    send_to_integrations(standard_msg, [agent])
+
+    soup = BeautifulSoup(standard_msg.message, "html.parser")
+    message_text = soup.get_text()
+
+    rpc_request = a2a.SendTaskRequest(
+        params=a2a.TaskSendParams(
+            id=uuid4().__str__(),
+            sessionId=agent_details.id,
+            message=a2a.Message(role="user", parts=[a2a.TextPart(text=message_text)]),
+        )
+    )
+
+    rq_obj = rpc_request.model_dump()
+    res = http.post(agent.base_url, json=rq_obj)
+
+    standard_msg.message = ""
+    a2a_response = a2a.SendTaskResponse(**res.json())
+
+    if a2a_response.error:
+        standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
+        if isinstance(a2a_response.error.data, str):
+            standard_msg.message += f"<p style='color:red'>{a2a_response.error.data}</p>"
+
+    if a2a_response.result:
+        for part in a2a_response.result.status.message.parts:
+            if part.type == "text":
+                standard_msg.message += part.text
+            elif part.type == "file":
+                standard_msg.media = [
+                    {
+                        "id": part.file.name,
+                        "file_name": part.file.name,
+                        "file_type": part.file.mimeType,
+                        "mime_type": part.file.mimeType,
+                        "file_link": part.file.uri,
+                    }
+                ]
+
+    send_to_dm_channel(return_url, standard_msg)
 
     return "Finished direct message processing"
 

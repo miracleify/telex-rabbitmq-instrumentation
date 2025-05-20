@@ -399,11 +399,14 @@ def handle_direct_message(data):
 
     agent = complete_integration_fetch(integration=agent_details)
 
+    soup = BeautifulSoup(standard_msg.message, "html.parser")
+    message_text = soup.get_text()
+
     rpc_request = a2a.SendTaskRequest(
         params=a2a.TaskSendParams(
             id=uuid4().__str__(),
             sessionId=agent_details.id,
-            message=a2a.Message(role="user", parts=[a2a.TextPart(text=standard_msg.message)]),
+            message=a2a.Message(role="user", parts=[a2a.TextPart(text=message_text)]),
         )
     )
 

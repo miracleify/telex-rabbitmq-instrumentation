@@ -48,6 +48,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_organisation_id_by_channel_id,
     fetch_org_id_by_dm_channel_id,
 )
+from uuid import uuid4
 
 load_dotenv()
 env_vars = validate_environment()
@@ -397,7 +398,27 @@ def handle_direct_message(data):
         return f"No agent found against the given agent_id - {agent_id}"
 
     agent = complete_integration_fetch(integration=agent_details)
-    send_to_integrations(standard_msg, [agent])
+
+    rpc_request = a2a.SendTaskRequest(
+        params=a2a.TaskSendParams(
+            id=uuid4().__str__(),
+            sessionId=agent_details.id,
+            message=a2a.Message(role="user", parts=[a2a.TextPart(text=standard_msg.message)]),
+        )
+    )
+
+    rq_obj = rpc_request.model_dump()
+    res = http.post(agent.base_url, json=rq_obj)
+
+    a2a_response = a2a.SendTaskResponse(**res.json())
+
+    standard_msg.message = ""
+
+    for part in a2a_response.result.status.message.parts:
+        if part.type == "text":
+            standard_msg.message += part.text
+
+    send_to_dm_channel(return_url, standard_msg)
 
     return "Finished direct message processing"
 

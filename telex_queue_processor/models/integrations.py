@@ -24,6 +24,7 @@ class OrganisationChannel(BaseModel):
 class Integration(QueryResult):
     id: str
     json_url: str
+    base_url: Optional[str] = None
 
     setting_entry: str = "{}"
     channel_id: Optional[str] = None

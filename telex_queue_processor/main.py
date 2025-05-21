@@ -37,7 +37,12 @@ from telex_queue_processor.services.sequential_processing import (
     modify_message_in_chain,
     group_integrations_by_type,
 )
-from telex_queue_processor.services.redis import get_redis_client, redis_keys
+from telex_queue_processor.services.redis import (
+    get_redis_client, 
+    redis_keys,
+    DMTask,
+    DMMeta
+)
 from telex_queue_processor.queries.integrations import (
     fetch_integration_by_org_and_channel_id,
     fetch_channel_id_by_webhook_slug,
@@ -373,7 +378,6 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
-
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
 def handle_direct_message(data):
@@ -389,11 +393,27 @@ def handle_direct_message(data):
     query = fetch_agent_details_by_agent_and_org_id if org_id else fetch_agent_details
     params = (agent_id, org_id) if org_id else (agent_id,)
 
+    tasks_key = redis_keys.channel_tasks_prefix + channel_id
+    dm_meta_key = redis_keys.channel_meta_prefix + channel_id
+    task_id = uuid4().hex
+    debug_mode = 0
+
+    if redis_client.exists(tasks_key):
+        latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
+        if latest_task.status != a2a.TaskState.COMPLETED:
+            task_id = latest_task.task_id
+        else:
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
+
+    if redis_client.exists(dm_meta_key):
+        debug_mode = int(redis_client.hget(dm_meta_key, redis_keys.debug_mode))
+
     agent_details = fetch_single_row(
         query=query,
         model_class=Integration,
         params=params,
     )
+
     if not (agent_details):
         return f"No agent found against the given agent_id - {agent_id}"
 
@@ -402,9 +422,20 @@ def handle_direct_message(data):
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     message_text = soup.get_text()
 
+    if "!debug" in message_text:
+        new_debug_mode = int(not(debug_mode))
+        debug_status_text = "on" if new_debug_mode else "off"
+
+        redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
+
+        standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
+        send_to_dm_channel(return_url, standard_msg)
+
+        return f"Turned {debug_status_text} debug mode"
+
     rpc_request = a2a.SendTaskRequest(
         params=a2a.TaskSendParams(
-            id=uuid4().__str__(),
+            id=task_id,
             sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=message_text)]),
         )
@@ -421,7 +452,14 @@ def handle_direct_message(data):
         if isinstance(a2a_response.error.data, str):
             standard_msg.message += f"<p style='color:red'>{a2a_response.error.data}</p>"
 
+        task_state = latest_task.status
+
     if a2a_response.result:
+        task_state = a2a_response.result.status.state
+        
+        if debug_mode:
+            standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
+
         for part in a2a_response.result.status.message.parts:
             if part.type == "text":
                 standard_msg.message += part.text
@@ -436,6 +474,8 @@ def handle_direct_message(data):
                     }
                 ]
 
+    task = DMTask(task_id=task_id, status=task_state)
+    redis_client.lpush(tasks_key, task.model_dump_json())
     send_to_dm_channel(return_url, standard_msg)
 
     return "Finished direct message processing"

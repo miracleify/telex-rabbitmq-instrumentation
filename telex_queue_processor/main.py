@@ -434,11 +434,11 @@ def handle_direct_message(data):
 
         redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
 
+        standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
         if not has_extra_text:
             if latest_task is not None:
                 redis_client.lpush(tasks_key, latest_task.model_dump_json())
 
-            standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
             send_to_dm_channel(return_url, standard_msg)
 
             return f"Turned {debug_status_text} debug mode"
@@ -457,7 +457,6 @@ def handle_direct_message(data):
     rq_obj = rpc_request.model_dump()
     res = http.post(agent.base_url, json=rq_obj)
 
-    standard_msg.message = ""
     a2a_response = a2a.SendTaskResponse(**res.json())
     task_state = a2a.TaskState.UNKNOWN
 

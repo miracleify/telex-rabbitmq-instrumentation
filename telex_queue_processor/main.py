@@ -398,12 +398,15 @@ def handle_direct_message(data):
     task_id = uuid4().hex
     debug_mode = 0
 
+    latest_task = None
+
     if redis_client.exists(tasks_key):
         latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
         if latest_task.status != a2a.TaskState.COMPLETED:
             task_id = latest_task.task_id
         else:
             redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            latest_task = None
 
     if redis_client.exists(dm_meta_key):
         debug_mode = int(redis_client.hget(dm_meta_key, redis_keys.debug_mode))
@@ -422,16 +425,26 @@ def handle_direct_message(data):
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     message_text = soup.get_text()
 
-    if "!debug" in message_text:
-        new_debug_mode = int(not(debug_mode))
+    if message_text.strip().lower().startswith("!debug"):
+        debug_command_parts = message_text.strip().split(maxsplit=1)
+        has_extra_text = len(debug_command_parts) > 1
+
+        new_debug_mode = int(not debug_mode)
         debug_status_text = "on" if new_debug_mode else "off"
 
         redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
 
-        standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
-        send_to_dm_channel(return_url, standard_msg)
+        if not has_extra_text:
+            if latest_task is not None:
+                redis_client.lpush(tasks_key, latest_task.model_dump_json())
 
-        return f"Turned {debug_status_text} debug mode"
+            standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
+            send_to_dm_channel(return_url, standard_msg)
+
+            return f"Turned {debug_status_text} debug mode"
+        else:
+            message_text = debug_command_parts[1]
+
 
     rpc_request = a2a.SendTaskRequest(
         params=a2a.TaskSendParams(
@@ -446,13 +459,15 @@ def handle_direct_message(data):
 
     standard_msg.message = ""
     a2a_response = a2a.SendTaskResponse(**res.json())
+    task_state = a2a.TaskState.UNKNOWN
 
     if a2a_response.error:
         standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
         if isinstance(a2a_response.error.data, str):
             standard_msg.message += f"<p style='color:red'>{a2a_response.error.data}</p>"
 
-        task_state = latest_task.status
+        if latest_task is not None:
+            task_state = latest_task.status
 
     if a2a_response.result:
         task_state = a2a_response.result.status.state
@@ -460,19 +475,18 @@ def handle_direct_message(data):
         if debug_mode:
             standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
 
+        standard_msg.media = []
         for part in a2a_response.result.status.message.parts:
             if part.type == "text":
                 standard_msg.message += part.text
             elif part.type == "file":
-                standard_msg.media = [
-                    {
-                        "id": part.file.name,
-                        "file_name": part.file.name,
-                        "file_type": part.file.mimeType,
-                        "mime_type": part.file.mimeType,
-                        "file_link": part.file.uri,
-                    }
-                ]
+                standard_msg.media.append({
+                    "id": part.file.name,
+                    "file_name": part.file.name,
+                    "file_type": part.file.mimeType,
+                    "mime_type": part.file.mimeType,
+                    "file_link": part.file.uri,
+                })
 
     task = DMTask(task_id=task_id, status=task_state)
     redis_client.lpush(tasks_key, task.model_dump_json())

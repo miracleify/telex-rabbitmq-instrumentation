@@ -424,6 +424,7 @@ def handle_direct_message(data):
 
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     message_text = soup.get_text()
+    standard_msg.message = ""
 
     if message_text.strip().lower().startswith("!debug"):
         debug_command_parts = message_text.strip().split(maxsplit=1)

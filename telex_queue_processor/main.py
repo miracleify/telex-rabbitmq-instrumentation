@@ -345,7 +345,7 @@ def new_message_task(data):
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     text = soup.get_text()
 
-    handle_chess_move(text, agents, channel_id, standard_msg, return_url)
+    # handle_chess_move(text, agents, channel_id, standard_msg, return_url)
     # handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
     # handle_langgraph(text, agents)
     # handle_mindsdb(text, agents)

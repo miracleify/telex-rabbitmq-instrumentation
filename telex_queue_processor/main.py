@@ -405,11 +405,12 @@ def poll_pending_tasks():
         org_id = redis_client.hget(meta_key, "org_id")
 
         # Poll the agent for task status
-        rpc_request = GetTaskRequest(params=TaskQueryParams(id=task.task_id, historyLength=1))
+        rpc_request = a2a.GetTaskRequest(params=a2a.TaskQueryParams(id=task.task_id, historyLength=1))
+
 
         try:
-            response = http.post(agent.base_url, json=rpc_request.model_dump())
-            a2a_response = GetTaskResponse(**response.json())
+            response = http.post(task.agent.base_url, json=rpc_request.model_dump())
+            a2a_response = a2a.GetTaskResponse(**response.json())
         except Exception as e:
             logger.error(f"Failed polling task {task.task_id}: {e}")
             continue
@@ -562,11 +563,12 @@ def handle_direct_message(data):
         if debug_mode:
             standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
 
-
         if a2a_response.result.status.state == a2a.TaskState.WORKING:
+            print(agent)
             task_entry = DMTask(
                 task_id=a2a_response.result.id,
-                status=a2a.TaskState.WORKING
+                status=a2a.TaskState.WORKING,
+                agent=agent
             ).model_dump_json()
 
             score = datetime.utcnow().timestamp()
@@ -586,7 +588,7 @@ def handle_direct_message(data):
                     "file_link": part.file.uri,
                 })
 
-    task = DMTask(task_id=task_id, status=task_state)
+    task = DMTask(task_id=task_id, status=task_state, agent=agent)
     redis_client.lpush(tasks_key, task.model_dump_json())
     send_to_dm_channel(return_url, standard_msg)
 

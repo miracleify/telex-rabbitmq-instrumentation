@@ -1,7 +1,9 @@
 import os
 import redis
+from typing import Optional
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.a2a import TaskState
+from telex_queue_processor.models.integrations import Integration
 from pydantic import BaseModel
 
 def get_redis_client():
@@ -40,7 +42,8 @@ class DMMeta(BaseModel):
 class DMTask(BaseModel):
     task_id: str
     status: TaskState
-
+    agent: Optional[Integration] = None
+    
 class WorkingTask(DMTask):
     status: TaskState.WORKING
 

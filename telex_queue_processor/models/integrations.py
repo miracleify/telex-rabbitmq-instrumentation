@@ -32,7 +32,7 @@ class Integration(QueryResult):
     type: Optional[str] = None
     target_url: Optional[str] = None
     tick_url: Optional[str] = None
-    settings: Optional[List[Dict[str, Any]]] = None
+    settings: Optional[Union[List[Dict[str, Any]], str]] = None
     auth_settings: Optional[Dict[str, Any]] = None
     is_oauth: Optional[bool] = False
 

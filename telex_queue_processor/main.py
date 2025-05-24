@@ -563,7 +563,7 @@ def handle_direct_message(data):
             standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
 
         if a2a_response.result.status.state == a2a.TaskState.WORKING:
-            print(agent)
+            print("Task is in working state")
             task_entry = DMTask(
                 task_id=a2a_response.result.id,
                 status=a2a.TaskState.WORKING,

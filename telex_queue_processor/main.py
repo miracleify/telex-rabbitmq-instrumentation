@@ -407,7 +407,6 @@ def poll_pending_tasks():
         # Poll the agent for task status
         rpc_request = a2a.GetTaskRequest(params=a2a.TaskQueryParams(id=task.task_id, historyLength=1))
 
-
         try:
             response = http.post(task.agent.base_url, json=rpc_request.model_dump())
             a2a_response = a2a.GetTaskResponse(**response.json())
@@ -449,7 +448,7 @@ def poll_pending_tasks():
                     })
 
         # === Remove or Re-score Task ===
-        if task_state == TaskState.COMPLETED:
+        if task_state == a2a.TaskState.COMPLETED:
             redis_client.zrem(redis_keys.task_list, entry_json)
         else:
             # Re-score to retry later (optional: backoff logic could go here)

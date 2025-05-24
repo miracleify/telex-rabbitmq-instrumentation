@@ -29,6 +29,7 @@ class _RedisKeys:
     channel_tasks_prefix = "channel_tasks_"
     channel_meta_prefix = "channel_meta_"
     debug_mode = "debug_mode"
+    task_list = "task_list"
 
 
 redis_keys = _RedisKeys()
@@ -39,5 +40,8 @@ class DMMeta(BaseModel):
 class DMTask(BaseModel):
     task_id: str
     status: TaskState
+
+class WorkingTask(DMTask):
+    status: TaskState.WORKING
 
 __all__ = ["redis_keys", "get_redis_client"]

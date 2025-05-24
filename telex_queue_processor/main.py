@@ -41,6 +41,7 @@ from telex_queue_processor.services.redis import (
     get_redis_client, 
     redis_keys,
     DMTask,
+    WorkingTask,
     DMMeta
 )
 from telex_queue_processor.queries.integrations import (
@@ -72,14 +73,18 @@ app.conf.task_ignore_result = True
 app.conf.task_default_queue = main_queue
 
 app.conf.beat_schedule = {
-    "refetch-interval-integrations": {
-        "task": "telex_queue_processor.refetch_integrations",
-        "schedule": timedelta(minutes=1),
-    },
-    "execute-interval-integrations": {
-        "task": "telex_queue_processor.execute_interval_integrations",
-        "schedule": timedelta(minutes=1),
-    },
+    # "refetch-interval-integrations": {
+    #     "task": "telex_queue_processor.refetch_integrations",
+    #     "schedule": timedelta(minutes=1),
+    # },
+    # "execute-interval-integrations": {
+    #     "task": "telex_queue_processor.execute_interval_integrations",
+    #     "schedule": timedelta(minutes=1),
+    # },
+    "poll-pending-tasks": {
+        "task": "telex_queue_processor.poll_pending_tasks",
+        "schedule": timedelta(seconds=5),
+    }
 }
 
 
@@ -378,6 +383,88 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
+@app.task(name="telex_queue_processor.poll_pending_tasks")
+@safe_execution
+def poll_pending_tasks():
+    # Fetch all tasks in the queue
+    task_entries = redis_client.zrange(redis_keys.task_list, 0, -1)
+
+    for entry_json in task_entries:
+        try:
+            task = DMTask.model_validate_json(entry_json)
+        except Exception as e:
+            logger.error(f"Invalid task JSON in task_list: {e}")
+            redis_client.zrem(redis_keys.task_list, entry_json)
+            continue
+
+        # Lookup metadata for session
+        meta_key = redis_keys.channel_meta_prefix + task.task_id
+        session_id = task.task_id  # fallback
+        return_url = redis_client.hget(meta_key, "return_url")
+        channel_id = redis_client.hget(meta_key, "channel_id")
+        org_id = redis_client.hget(meta_key, "org_id")
+
+        # Poll the agent for task status
+        rpc_request = GetTaskRequest(params=TaskQueryParams(id=task.task_id, historyLength=1))
+
+        try:
+            response = http.post(agent.base_url, json=rpc_request.model_dump())
+            a2a_response = GetTaskResponse(**response.json())
+        except Exception as e:
+            logger.error(f"Failed polling task {task.task_id}: {e}")
+            continue
+
+        if a2a_response.error:
+            logger.error(f"A2A error on task {task.task_id}: {a2a_response.error.message}")
+            continue
+
+        updated_task = a2a_response.result
+        if not updated_task:
+            logger.warning(f"Task {task.task_id} returned no result")
+            continue
+
+        task_state = updated_task.status.state
+
+        # === Message Formatting ===
+        standard_msg = TelexStandardFormatModel(
+            message="",
+            channel_id=channel_id,
+            org_id=org_id,
+            is_dm=True,
+            media=[]
+        )
+
+        if updated_task.status.message:
+            for part in updated_task.status.message.parts:
+                if part.type == "text":
+                    standard_msg.message += part.text
+                elif part.type == "file":
+                    standard_msg.media.append({
+                        "id": part.file.name,
+                        "file_name": part.file.name,
+                        "file_type": part.file.mimeType,
+                        "mime_type": part.file.mimeType,
+                        "file_link": part.file.uri,
+                    })
+
+        # === Remove or Re-score Task ===
+        if task_state == TaskState.COMPLETED:
+            redis_client.zrem(redis_keys.task_list, entry_json)
+        else:
+            # Re-score to retry later (optional: backoff logic could go here)
+            now_score = datetime.utcnow().timestamp()
+            redis_client.zadd(redis_keys.task_list, {entry_json: now_score})
+
+        # === Redis Update + Response Send ===
+        tasks_key = redis_keys.channel_tasks_prefix + updated_task.sessionId
+        updated_dm_task = DMTask(task_id=updated_task.id, status=task_state)
+        redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
+
+        if return_url:
+            send_to_dm_channel(return_url, standard_msg)
+
+    return "Finished polling pending tasks"
+
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
 def handle_direct_message(data):
@@ -474,6 +561,17 @@ def handle_direct_message(data):
         
         if debug_mode:
             standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
+
+
+        if a2a_response.result.status.state == a2a.TaskState.WORKING:
+            task_entry = DMTask(
+                task_id=a2a_response.result.id,
+                status=a2a.TaskState.WORKING
+            ).model_dump_json()
+
+            score = datetime.utcnow().timestamp()
+            redis_client.zadd(redis_keys.task_list, {task_entry: score})
+
 
         standard_msg.media = []
         for part in a2a_response.result.status.message.parts:

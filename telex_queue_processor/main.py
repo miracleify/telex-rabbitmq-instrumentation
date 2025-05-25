@@ -462,8 +462,9 @@ def poll_pending_tasks():
             redis_client.zrem(redis_keys.task_list, entry_json)
             redis_client.lpop(tasks_key)
         elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
-
-            pass
+            redis_client.lpop(tasks_key)
+            redis_client.zrem(redis_keys.task_list, entry_json)
+            standard_msg.state = task_state
         else:
             # Re-score to retry later (optional: backoff logic could go here)
             now_score = datetime.utcnow().timestamp()

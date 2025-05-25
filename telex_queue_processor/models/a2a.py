@@ -144,13 +144,16 @@ class PushNotificationConfig(BaseModel):
 
 
 class TaskIdParams(BaseModel):
-    id: str
+    taskId: str
     metadata: dict[str, Any] | None = None
 
 
 class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
+    method: Literal["tasks/get"] = "tasks/get"
 
+class MessageQueryParams(TaskIdParams):
+    historyLength: int | None = None
 
 class MessageSendParams(BaseModel):
     # id: str
@@ -212,6 +215,10 @@ class SendTaskStreamingResponse(JSONRPCResponse):
 class GetTaskRequest(JSONRPCRequest):
     method: Literal['tasks/get'] = 'tasks/get'
     params: TaskQueryParams
+
+class GetMessageRequest(JSONRPCRequest):
+    method: Literal['message/get'] = 'message/get'
+    params: MessageQueryParams
 
 
 class GetTaskResponse(JSONRPCResponse):
@@ -389,3 +396,16 @@ class A2AClientJSONError(A2AClientError):
 
 class MissingAPIKeyError(Exception):
     """Exception for missing API key."""
+
+
+
+
+
+
+
+
+
+
+
+
+

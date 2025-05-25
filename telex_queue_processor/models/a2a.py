@@ -16,6 +16,9 @@ class Role(Enum):
     user = "user"
     agent = "agent"
 
+    class Config:
+        use_enum_values = True
+
 
 class TaskState(str, Enum):
     SUBMITTED = 'submitted'

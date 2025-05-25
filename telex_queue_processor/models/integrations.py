@@ -2,6 +2,7 @@ from datetime import datetime
 from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
+from telex_queue_processor.models.a2a import TaskState
 
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.database import QueryResult
@@ -53,6 +54,7 @@ class MessageType(Enum):
     THREAD = "message"
 
 
+
 class TelexStandardFormatModel(BaseModel):
     message: str
     event_name: Optional[str] = None
@@ -68,6 +70,8 @@ class TelexStandardFormatModel(BaseModel):
     media: Optional[List[Dict[str, Any]]] = None
     mentions: Optional[List[Dict[str, Any]]] = None
     is_dm: Optional[bool] = False
+
+    state: Optional[TaskState] = None
 
     @field_validator("type", mode="before")
     @classmethod

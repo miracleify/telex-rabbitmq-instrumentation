@@ -21,14 +21,6 @@ class Role(Enum):
 
 
 class TaskState(str, Enum):
-    SUBMITTED = 'submitted'
-    WORKING = 'working'
-    INPUT_REQUIRED = 'input-required'
-    COMPLETED = 'completed'
-    CANCELED = 'canceled'
-    FAILED = 'failed'
-    UNKNOWN = 'unknown'
-
     submitted = 'submitted'
     working = 'working'
     input_required = 'input-required'

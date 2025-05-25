@@ -453,10 +453,12 @@ def poll_pending_tasks():
                         }
                     )
 
+        standard_msg.state = task_state
+
         # === Remove or Re-score Task ===
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
 
-        if task_state == a2a.TaskState.COMPLETED:
+        if task_state == a2a.TaskState.completed:
             redis_client.zrem(redis_keys.task_list, entry_json)
             redis_client.lpop(tasks_key)
         else:

@@ -43,6 +43,9 @@ class DMTask(BaseModel):
     task_id: str
     status: TaskState
     agent: Optional[Integration] = None
+    return_url: str
+    channel_id: str
+    org_id: str
     
 class WorkingTask(DMTask):
     status: TaskState.WORKING

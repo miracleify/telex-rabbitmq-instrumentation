@@ -461,6 +461,9 @@ def poll_pending_tasks():
         if task_state == a2a.TaskState.completed:
             redis_client.zrem(redis_keys.task_list, entry_json)
             redis_client.lpop(tasks_key)
+        elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
+
+            pass
         else:
             # Re-score to retry later (optional: backoff logic could go here)
             now_score = datetime.utcnow().timestamp()
@@ -529,6 +532,7 @@ def handle_direct_message(data):
             task_id = latest_task.task_id
         elif latest_task.status in blocking_task_state:
             redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            standard_msg.state = latest_task.status
             standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.status.value}. Please wait for it to complete before sending a new message.</p>"
             send_to_dm_channel(return_url, standard_msg)
             return f"Task is in blocking state: {latest_task.status.value}"

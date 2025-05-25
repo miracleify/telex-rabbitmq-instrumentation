@@ -46,8 +46,6 @@ class DMTask(BaseModel):
     return_url: str
     channel_id: str
     org_id: str
-    
-class WorkingTask(DMTask):
-    status: TaskState.WORKING
+
 
 __all__ = ["redis_keys", "get_redis_client"]

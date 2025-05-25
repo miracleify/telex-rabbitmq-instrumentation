@@ -12,6 +12,10 @@ from pydantic import (
     model_validator,
 )
 
+class Role(Enum):
+    user = "user"
+    agent = "agent"
+
 
 class TaskState(str, Enum):
     SUBMITTED = 'submitted'
@@ -22,6 +26,15 @@ class TaskState(str, Enum):
     FAILED = 'failed'
     UNKNOWN = 'unknown'
 
+    submitted = 'submitted'
+    working = 'working'
+    input_required = 'input-required'
+    completed = 'completed'
+    canceled = 'canceled'
+    failed = 'failed'
+    unknown = 'unknown'
+    rejected = 'rejected'
+    auth_required = 'auth_required'
 
 class TextPart(BaseModel):
     type: Literal['text'] = 'text'
@@ -133,7 +146,7 @@ class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
 
 
-class TaskSendParams(BaseModel):
+class MessageSendParams(BaseModel):
     id: str
     sessionId: str = Field(default_factory=lambda: uuid4().hex)
     message: Message
@@ -172,18 +185,18 @@ class JSONRPCResponse(JSONRPCMessage):
     error: JSONRPCError | None = None
 
 
-class SendTaskRequest(JSONRPCRequest):
+class SendMessageRequest(JSONRPCRequest):
     method: Literal['tasks/send'] = 'tasks/send'
-    params: TaskSendParams
+    params: MessageSendParams
 
 
-class SendTaskResponse(JSONRPCResponse):
+class SendMessageResponse(JSONRPCResponse):
     result: Task | None = None
 
 
 class SendTaskStreamingRequest(JSONRPCRequest):
     method: Literal['tasks/sendSubscribe'] = 'tasks/sendSubscribe'
-    params: TaskSendParams
+    params: MessageSendParams
 
 
 class SendTaskStreamingResponse(JSONRPCResponse):
@@ -237,7 +250,7 @@ class TaskResubscriptionRequest(JSONRPCRequest):
 
 A2ARequest = TypeAdapter(
     Annotated[
-        SendTaskRequest
+        SendMessageRequest
         | GetTaskRequest
         | CancelTaskRequest
         | SetTaskPushNotificationRequest

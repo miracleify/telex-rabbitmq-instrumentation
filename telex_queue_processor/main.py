@@ -26,7 +26,7 @@ from telex_queue_processor.core.helpers import (
 from pydantic import BaseModel, Field
 from typing import Any, Literal, List, Optional, Union, Literal
 
-import a2a.types as a2a
+import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import (
     Integration,
     TelexStandardFormatModel,
@@ -44,7 +44,6 @@ from telex_queue_processor.services.redis import (
     get_redis_client, 
     redis_keys,
     DMTask,
-    WorkingTask,
     DMMeta
 )
 from telex_queue_processor.queries.integrations import (
@@ -256,8 +255,8 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 
     move = chess_move.group(1).strip()
 
-    rpc_request = a2a.SendTaskRequest(
-        params=a2a.TaskSendParams(
+    rpc_request = a2a.SendMessageRequest(
+        params=a2a.MessageSendParams(
             id=channel_id,
             sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
@@ -266,7 +265,7 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 
     res = http.post(agents["ca"], json=rpc_request.model_dump())
     jsonrpcresult = json.loads(res.text).get("result")
-    res_obj = a2a.SendTaskResponse(result=jsonrpcresult)
+    res_obj = a2a.SendMessageResponse(result=jsonrpcresult)
 
     message_parts = res_obj.result.status.message.parts
     for part in message_parts:
@@ -290,8 +289,8 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
     agent_url = agents["debug_agent"]
 
-    rpc_request = a2a.SendTaskRequest(
-        params=a2a.TaskSendParams(
+    rpc_request = a2a.SendMessageRequest(
+        params=a2a.MessageSendParams(
             id=channel_id,
             sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=text)]),
@@ -409,62 +408,13 @@ def poll_pending_tasks():
 
 
 
-        class MessageQueryParams(BaseModel):
-            historyLength: int | None = None
-            taskId: str
-            metadata: dict[str, Any] | None = None
 
-        class GetTaskRequest(BaseModel):
-            id: str | int | None = None
-            jsonrpc: Literal['2.0'] = '2.0'
-            method: Literal['message/get'] = 'message/get'
-            params: MessageQueryParams
-
-        class GetTaskResponse(BaseModel):
-            id: str | int | None = None
-            jsonrpc: Literal['2.0'] = '2.0'
-            error: a2a.JSONRPCErrorResponse | None = None
-
-            class Part(BaseModel):
-                type: str
-                text: str
-                metadata: Optional[dict] = None
-
-            class Message(BaseModel):
-                role: str
-                parts: List["GetTaskResponse.Part"]
-                messageId: str
-                taskId: str
-                contextId: str
-
-            class Status(BaseModel):
-                state: str
-                message: "GetTaskResponse.Message"
-                timestamp: datetime
-
-            class HistoryItem(BaseModel):
-                role: str
-                parts: List["GetTaskResponse.Part"]
-                messageId: str
-                taskId: str
-                contextId: str
-
-            class Result(BaseModel):
-                id: str
-                contextId: str
-                status: "GetTaskResponse.Status"
-                history: List["GetTaskResponse.HistoryItem"]
-                kind: str
-                metadata: dict = Field(default_factory=dict)
-
-            result: "GetTaskResponse.Result"
-
-
-        rpc_request = GetTaskRequest(id=uuid4().hex, params=MessageQueryParams(taskId=task.task_id, historyLength=0))
+     
+        rpc_request = a2a.GetTaskRequest(id=uuid4().hex, params=a2a.MessageQueryParams(taskId=task.task_id, historyLength=0))
 
         try:
             response = http.post(task.agent.base_url, json=rpc_request.model_dump())
-            a2a_response = GetTaskResponse(**response.json())
+            a2a_response = a2a.GetTaskResponse(**response.json())
 
         except Exception as e:
             logger.error(f"Failed polling task {task.task_id}: {e}")
@@ -551,6 +501,7 @@ def handle_direct_message(data):
 
     latest_task = None
 
+
     terminal_task_state = [a2a.TaskState.completed, a2a.TaskState.rejected, a2a.TaskState.unknown, a2a.TaskState.failed]
     paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
     blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
@@ -627,16 +578,10 @@ def handle_direct_message(data):
         )
     )
 
-    class SendMessageResponse(BaseModel):
-        json_rpc: str = "2.0"
-        id: str
-        result: a2a.Task | a2a.Message | None = None
-        error: a2a.JSONRPCErrorResponse | None = None
-
     rq_obj = rpc_request.model_dump()
     res = requests.post(agent.base_url, json=rq_obj)
 
-    a2a_response = SendMessageResponse(**res.json())
+    a2a_response = a2a.SendMessageResponse(**res.json())
     task_state = a2a.TaskState.unknown
 
     if a2a_response.error:
@@ -677,30 +622,33 @@ def handle_direct_message(data):
             if result.status.message:
                 standard_msg.media = []
                 for part in result.status.message.parts:
-                    if part.root.kind == "text":
-                        standard_msg.message += part.root.text
-                    elif part.root.kind == "file":
+                    if part.type == "text":
+                        standard_msg.message += part.text
+                    elif part.type == "file":
                         standard_msg.media.append({
-                            "id": part.root.file.name,
-                            "file_name": part.root.file.name,
-                            "file_type": part.root.file.mimeType,
-                            "mime_type": part.root.file.mimeType,
-                            "file_link": part.root.file.uri,
+                            "id": part.file.name,
+                            "file_name": part.file.name,
+                            "file_type": part.file.mimeType,
+                            "mime_type": part.file.mimeType,
+                            "file_link": part.file.uri,
                         })
                         
-        elif isinstance(result, a2a.Message):
-            standard_msg.media = []
-            for part in result.parts:
-                if part.root.kind == "text":
-                    standard_msg.message += part.root.text
-                elif part.root.kind == "file":
-                    standard_msg.media.append({
-                        "id": part.root.file.name,
-                        "file_name": part.root.file.name,
-                        "file_type": part.root.file.mimeType,
-                        "mime_type": part.root.file.mimeType,
-                        "file_link": part.root.file.uri,
-                    })
+        # elif isinstance(result, a2a.Message):
+        #     standard_msg.media = []
+        #     message_parts = result.parts
+        #     for part in message_parts:
+        #         if part.type == "text":
+        #             standard_msg.message += part.text
+        #         elif part.type == "file":
+        #             standard_msg.media = [
+        #                 {
+        #                     "id": part.file.name,
+        #                     "file_name": part.file.name,
+        #                     "file_type": part.file.mimeType,
+        #                     "mime_type": part.file.mimeType,
+        #                     "file_link": part.file.uri,
+        #                 }
+        #             ]
 
     task = DMTask(task_id=task_id, status=task_state, agent=agent, return_url=return_url, channel_id=channel_id, org_id=org_id)
     redis_client.lpush(tasks_key, task.model_dump_json())

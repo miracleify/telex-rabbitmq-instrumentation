@@ -563,7 +563,7 @@ def handle_direct_message(data):
             message_text = debug_command_parts[1]
 
     message = a2a.Message(
-        role=a2a.Role.user,
+        role="user",
         parts=[a2a.TextPart(text=message_text)],
         messageId=uuid4().hex,
         contextId=channel_id,

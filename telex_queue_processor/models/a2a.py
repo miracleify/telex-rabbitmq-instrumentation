@@ -83,6 +83,9 @@ class Message(BaseModel):
     role: Literal['user', 'agent']
     parts: list[Part]
     metadata: dict[str, Any] | None = None
+    messageId: str
+    contextId: str | None = None
+    taskId: str | None = None
 
 
 class TaskStatus(BaseModel):
@@ -150,13 +153,13 @@ class TaskQueryParams(TaskIdParams):
 
 
 class MessageSendParams(BaseModel):
-    id: str
-    sessionId: str = Field(default_factory=lambda: uuid4().hex)
+    # id: str
+    # sessionId: str = Field(default_factory=lambda: uuid4().hex)
     message: Message
-    acceptedOutputModes: list[str] | None = None
-    pushNotification: PushNotificationConfig | None = None
-    historyLength: int | None = None
-    metadata: dict[str, Any] | None = None
+    # acceptedOutputModes: list[str] | None = None
+    # pushNotification: PushNotificationConfig | None = None
+    # historyLength: int | None = None
+    # metadata: dict[str, Any] | None = None
 
 
 class TaskPushNotificationConfig(BaseModel):
@@ -189,7 +192,7 @@ class JSONRPCResponse(JSONRPCMessage):
 
 
 class SendMessageRequest(JSONRPCRequest):
-    method: Literal['tasks/send'] = 'tasks/send'
+    method: Literal['message/send'] = 'message/send'
     params: MessageSendParams
 
 

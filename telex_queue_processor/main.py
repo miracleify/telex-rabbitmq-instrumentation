@@ -454,15 +454,17 @@ def poll_pending_tasks():
                     )
 
         # === Remove or Re-score Task ===
+        tasks_key = redis_keys.channel_tasks_prefix + channel_id
+
         if task_state == a2a.TaskState.COMPLETED:
             redis_client.zrem(redis_keys.task_list, entry_json)
+            redis_client.lpop(tasks_key)
         else:
             # Re-score to retry later (optional: backoff logic could go here)
             now_score = datetime.utcnow().timestamp()
             redis_client.zadd(redis_keys.task_list, {entry_json: now_score})
 
         # === Redis Update + Response Send ===
-        tasks_key = redis_keys.channel_tasks_prefix + updated_task.id
         redis_client.lpop(tasks_key)
         updated_dm_task = DMTask(
             task_id=updated_task.id,

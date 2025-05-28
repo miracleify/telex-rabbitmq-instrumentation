@@ -622,6 +622,8 @@ def handle_direct_message(data):
             task_state = result.status.state
             task_id = result.id
 
+            standard_msg.state = task_state
+
             if debug_mode:
                 standard_msg.message += (
                     f"<div><i>Current task state: {task_state}</i></div>"

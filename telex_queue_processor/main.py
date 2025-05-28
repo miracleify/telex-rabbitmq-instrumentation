@@ -23,6 +23,9 @@ from telex_queue_processor.core.helpers import (
     get_agent_details_from_api_key,
     get_organisation_id_from_channel_id,
 )
+from pydantic import BaseModel, Field
+from typing import Any, Literal, List, Optional, Union, Literal
+
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import (
     Integration,
@@ -38,10 +41,10 @@ from telex_queue_processor.services.sequential_processing import (
     group_integrations_by_type,
 )
 from telex_queue_processor.services.redis import (
-    get_redis_client, 
+    get_redis_client,
     redis_keys,
     DMTask,
-    DMMeta
+    DMMeta,
 )
 from telex_queue_processor.queries.integrations import (
     fetch_integration_by_org_and_channel_id,
@@ -72,14 +75,18 @@ app.conf.task_ignore_result = True
 app.conf.task_default_queue = main_queue
 
 app.conf.beat_schedule = {
-    "refetch-interval-integrations": {
-        "task": "telex_queue_processor.refetch_integrations",
-        "schedule": timedelta(minutes=1),
-    },
-    "execute-interval-integrations": {
-        "task": "telex_queue_processor.execute_interval_integrations",
-        "schedule": timedelta(minutes=1),
-    },
+    # "refetch-interval-integrations": {
+    #     "task": "telex_queue_processor.refetch_integrations",
+    #     "schedule": timedelta(minutes=1),
+    # },
+    # "execute-interval-integrations": {
+    #     "task": "telex_queue_processor.execute_interval_integrations",
+    #     "schedule": timedelta(minutes=1),
+    # },
+    "poll-pending-tasks": {
+        "task": "telex_queue_processor.poll_pending_tasks",
+        "schedule": timedelta(seconds=5),
+    }
 }
 
 
@@ -248,8 +255,8 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 
     move = chess_move.group(1).strip()
 
-    rpc_request = a2a.SendTaskRequest(
-        params=a2a.TaskSendParams(
+    rpc_request = a2a.SendMessageRequest(
+        params=a2a.MessageSendParams(
             id=channel_id,
             sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
@@ -258,7 +265,7 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 
     res = http.post(agents["ca"], json=rpc_request.model_dump())
     jsonrpcresult = json.loads(res.text).get("result")
-    res_obj = a2a.SendTaskResponse(result=jsonrpcresult)
+    res_obj = a2a.SendMessageResponse(result=jsonrpcresult)
 
     message_parts = res_obj.result.status.message.parts
     for part in message_parts:
@@ -282,8 +289,8 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
     agent_url = agents["debug_agent"]
 
-    rpc_request = a2a.SendTaskRequest(
-        params=a2a.TaskSendParams(
+    rpc_request = a2a.SendMessageRequest(
+        params=a2a.MessageSendParams(
             id=channel_id,
             sessionId=channel_id,
             message=a2a.Message(role="user", parts=[a2a.TextPart(text=text)]),
@@ -340,7 +347,7 @@ def new_message_task(data):
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     text = soup.get_text()
 
-    handle_chess_move(text, agents, channel_id, standard_msg, return_url)
+    # handle_chess_move(text, agents, channel_id, standard_msg, return_url)
     # handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
     # handle_langgraph(text, agents)
     # handle_mindsdb(text, agents)
@@ -378,6 +385,116 @@ def new_message_task(data):
 
     return "Finished processing new message task"
 
+
+@app.task(name="telex_queue_processor.poll_pending_tasks")
+@safe_execution
+def poll_pending_tasks():
+    # Fetch all tasks in the queue
+    task_entries = redis_client.zrange(redis_keys.task_list, 0, -1)
+
+    for entry_json in task_entries:
+        try:
+            task = DMTask.model_validate_json(entry_json)
+        except Exception as e:
+            logger.error(f"Invalid task JSON in task_list: {e}")
+            redis_client.zrem(redis_keys.task_list, entry_json)
+            continue
+
+        # Lookup metadata for session
+        meta_key = redis_keys.channel_meta_prefix + task.channel_id
+        task_id = task.task_id  # fallback
+        return_url = task.return_url
+        channel_id = task.channel_id
+        org_id = task.org_id
+
+        rpc_request = a2a.GetMessageRequest(
+            id=uuid4().hex,
+            params=a2a.MessageQueryParams(taskId=task.task_id, historyLength=0),
+        )
+
+        try:
+            response = http.post(task.agent.base_url, json=rpc_request.model_dump())
+            a2a_response = a2a.GetTaskResponse(**response.json())
+
+        except Exception as e:
+            logger.error(f"Failed polling task {task.task_id}: {e}")
+            continue
+
+        if a2a_response.error:
+            logger.error(
+                f"A2A error on task {task.task_id}: {a2a_response.error.message}"
+            )
+            continue
+
+        updated_task = a2a_response.result
+        if not updated_task:
+            logger.warning(f"Task {task.task_id} returned no result")
+            continue
+
+        task_state = updated_task.status.state
+
+        # === Message Formatting ===
+        standard_msg = TelexStandardFormatModel(
+            message="", channel_id=channel_id, org_id=org_id, is_dm=True, media=[]
+        )
+
+        if updated_task.status.message:
+            for part in updated_task.status.message.parts:
+                if part.type == "text":
+                    standard_msg.message += part.text
+                elif part.type == "file":
+                    standard_msg.media.append(
+                        {
+                            "id": part.file.name,
+                            "file_name": part.file.name,
+                            "file_type": part.file.mimeType,
+                            "mime_type": part.file.mimeType,
+                            "file_link": part.file.uri,
+                        }
+                    )
+
+        standard_msg.state = task_state
+
+        # === Remove or Re-score Task ===
+        tasks_key = redis_keys.channel_tasks_prefix + channel_id
+
+        if task_state == a2a.TaskState.completed:
+            redis_client.zrem(redis_keys.task_list, entry_json)
+            redis_client.lpop(tasks_key)
+        elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
+            redis_client.lpop(tasks_key)
+            redis_client.zrem(redis_keys.task_list, entry_json)
+            standard_msg.state = task_state
+        else:
+            # Re-score to retry later (optional: backoff logic could go here)
+            now_score = datetime.utcnow().timestamp()
+            redis_client.zadd(redis_keys.task_list, {entry_json: now_score})
+
+        # === Redis Update + Response Send ===
+        redis_client.lpop(tasks_key)
+        updated_dm_task = DMTask(
+            task_id=updated_task.id,
+            status=task_state,
+            return_url=return_url,
+            channel_id=channel_id,
+            org_id=org_id,
+        )
+        redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
+
+        if return_url:
+            send_to_dm_channel(return_url, standard_msg)
+
+    return "Finished polling pending tasks"
+
+
+"""
+submitted
+working
+input-required
+completed
+"""
+
+
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
 def handle_direct_message(data):
@@ -395,17 +512,37 @@ def handle_direct_message(data):
 
     tasks_key = redis_keys.channel_tasks_prefix + channel_id
     dm_meta_key = redis_keys.channel_meta_prefix + channel_id
-    task_id = uuid4().hex
+    task_id = None
     debug_mode = 0
 
     latest_task = None
 
+    terminal_task_state = [
+        a2a.TaskState.completed,
+        a2a.TaskState.rejected,
+        a2a.TaskState.unknown,
+        a2a.TaskState.failed,
+    ]
+    paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
+    blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
+
     if redis_client.exists(tasks_key):
         latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
-        if latest_task.status != a2a.TaskState.COMPLETED:
+
+        if latest_task.status in paused_task_state:
             task_id = latest_task.task_id
+        elif latest_task.status in blocking_task_state:
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            standard_msg.state = latest_task.status
+            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.status.value}. Please wait for it to complete before sending a new message.</p>"
+            send_to_dm_channel(return_url, standard_msg)
+            return f"Task is in blocking state: {latest_task.status.value}"
+        elif latest_task.status in terminal_task_state:
+            task_id = None
+            latest_task = None
         else:
             redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            task_id = None
             latest_task = None
 
     if redis_client.exists(dm_meta_key):
@@ -435,7 +572,9 @@ def handle_direct_message(data):
 
         redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
 
-        standard_msg.message = f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
+        standard_msg.message = (
+            f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
+        )
         if not has_extra_text:
             if latest_task is not None:
                 redis_client.lpush(tasks_key, latest_task.model_dump_json())
@@ -446,49 +585,107 @@ def handle_direct_message(data):
         else:
             message_text = debug_command_parts[1]
 
+    message = a2a.Message(
+        role="user",
+        parts=[a2a.TextPart(text=message_text)],
+        messageId=uuid4().hex,
+        contextId=channel_id,
+        taskId=task_id,
+    )
 
-    rpc_request = a2a.SendTaskRequest(
-        params=a2a.TaskSendParams(
-            id=task_id,
-            sessionId=channel_id,
-            message=a2a.Message(role="user", parts=[a2a.TextPart(text=message_text)]),
-        )
+    rpc_request = a2a.SendMessageRequest(
+        method="message/send",
+        id=uuid4().hex,
+        params=a2a.MessageSendParams(message=message),
     )
 
     rq_obj = rpc_request.model_dump()
-    res = http.post(agent.base_url, json=rq_obj)
+    res = requests.post(agent.base_url, json=rq_obj)
 
-    a2a_response = a2a.SendTaskResponse(**res.json())
-    task_state = a2a.TaskState.UNKNOWN
+    a2a_response = a2a.SendMessageResponse(**res.json())
+    task_state = a2a.TaskState.unknown
 
     if a2a_response.error:
         standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
         if isinstance(a2a_response.error.data, str):
-            standard_msg.message += f"<p style='color:red'>{a2a_response.error.data}</p>"
+            standard_msg.message += (
+                f"<p style='color:red'>{a2a_response.error.data}</p>"
+            )
 
         if latest_task is not None:
             task_state = latest_task.status
 
-    if a2a_response.result:
-        task_state = a2a_response.result.status.state
-        
-        if debug_mode:
-            standard_msg.message += f"<div><i>Current task state: {task_state}</i></div>"
+    if hasattr(a2a_response, "result") and a2a_response.result:
+        result = a2a_response.result
 
-        standard_msg.media = []
-        for part in a2a_response.result.status.message.parts:
-            if part.type == "text":
-                standard_msg.message += part.text
-            elif part.type == "file":
-                standard_msg.media.append({
-                    "id": part.file.name,
-                    "file_name": part.file.name,
-                    "file_type": part.file.mimeType,
-                    "mime_type": part.file.mimeType,
-                    "file_link": part.file.uri,
-                })
+        if isinstance(result, a2a.Task):
+            task_state = result.status.state
+            task_id = result.id
 
-    task = DMTask(task_id=task_id, status=task_state)
+            standard_msg.state = task_state
+
+            if debug_mode:
+                standard_msg.message += (
+                    f"<div><i>Current task state: {task_state}</i></div>"
+                )
+
+            pending_states = [a2a.TaskState.working, a2a.TaskState.submitted]
+
+            if task_state in pending_states:
+                print(f"Task is in {task_state} state")
+                task_entry = DMTask(
+                    task_id=result.id,
+                    status=task_state,
+                    agent=agent,
+                    return_url=return_url,
+                    channel_id=channel_id,
+                    org_id=org_id,
+                ).model_dump_json()
+
+                score = datetime.utcnow().timestamp()
+                redis_client.zadd(redis_keys.task_list, {task_entry: score})
+
+            if result.status.message:
+                standard_msg.media = []
+                for part in result.status.message.parts:
+                    if part.type == "text":
+                        standard_msg.message += part.text
+                    elif part.type == "file":
+                        standard_msg.media.append(
+                            {
+                                "id": part.file.name,
+                                "file_name": part.file.name,
+                                "file_type": part.file.mimeType,
+                                "mime_type": part.file.mimeType,
+                                "file_link": part.file.uri,
+                            }
+                        )
+
+        # elif isinstance(result, a2a.Message):
+        #     standard_msg.media = []
+        #     message_parts = result.parts
+        #     for part in message_parts:
+        #         if part.type == "text":
+        #             standard_msg.message += part.text
+        #         elif part.type == "file":
+        #             standard_msg.media = [
+        #                 {
+        #                     "id": part.file.name,
+        #                     "file_name": part.file.name,
+        #                     "file_type": part.file.mimeType,
+        #                     "mime_type": part.file.mimeType,
+        #                     "file_link": part.file.uri,
+        #                 }
+        #             ]
+
+    task = DMTask(
+        task_id=task_id,
+        status=task_state,
+        agent=agent,
+        return_url=return_url,
+        channel_id=channel_id,
+        org_id=org_id,
+    )
     redis_client.lpush(tasks_key, task.model_dump_json())
     send_to_dm_channel(return_url, standard_msg)
 

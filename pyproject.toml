@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "a2a-sdk>=0.2.4",
     "amqp==5.3.1",
     "annotated-types==0.7.0",
     "astroid==3.3.9",
@@ -26,6 +27,7 @@ dependencies = [
     "eventlet==0.39.0",
     "flower==2.0.1",
     "greenlet==3.1.1",
+    "httpx>=0.28.1",
     "humanize==4.12.1",
     "idna==3.10",
     "isort==6.0.1",
@@ -40,8 +42,6 @@ dependencies = [
     "prompt-toolkit==3.0.50",
     "psycopg2-binary==2.9.10",
     "pycryptodome==3.22.0",
-    "pydantic==2.10.6",
-    "pydantic-core==2.27.2",
     "pylint==3.3.6",
     "pyright==1.1.398",
     "python-dateutil==2.9.0.post0",
@@ -53,7 +53,6 @@ dependencies = [
     "tomlkit==0.13.2",
     "tornado==6.4.2",
     "typing==3.7.4.3",
-    "typing-extensions==4.12.2",
     "tzdata==2025.1",
     "urllib3==2.3.0",
     "vine==5.1.0",

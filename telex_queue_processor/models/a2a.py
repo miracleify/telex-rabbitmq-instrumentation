@@ -12,16 +12,24 @@ from pydantic import (
     model_validator,
 )
 
+class Role(Enum):
+    user = "user"
+    agent = "agent"
+
+    class Config:
+        use_enum_values = True
+
 
 class TaskState(str, Enum):
-    SUBMITTED = 'submitted'
-    WORKING = 'working'
-    INPUT_REQUIRED = 'input-required'
-    COMPLETED = 'completed'
-    CANCELED = 'canceled'
-    FAILED = 'failed'
-    UNKNOWN = 'unknown'
-
+    submitted = 'submitted'
+    working = 'working'
+    input_required = 'input-required'
+    completed = 'completed'
+    canceled = 'canceled'
+    failed = 'failed'
+    unknown = 'unknown'
+    rejected = 'rejected'
+    auth_required = 'auth_required'
 
 class TextPart(BaseModel):
     type: Literal['text'] = 'text'
@@ -67,6 +75,9 @@ class Message(BaseModel):
     role: Literal['user', 'agent']
     parts: list[Part]
     metadata: dict[str, Any] | None = None
+    messageId: str
+    contextId: str | None = None
+    taskId: str | None = None
 
 
 class TaskStatus(BaseModel):
@@ -125,22 +136,25 @@ class PushNotificationConfig(BaseModel):
 
 
 class TaskIdParams(BaseModel):
-    id: str
+    taskId: str
     metadata: dict[str, Any] | None = None
 
 
 class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
+    method: Literal["tasks/get"] = "tasks/get"
 
-
-class TaskSendParams(BaseModel):
-    id: str
-    sessionId: str = Field(default_factory=lambda: uuid4().hex)
-    message: Message
-    acceptedOutputModes: list[str] | None = None
-    pushNotification: PushNotificationConfig | None = None
+class MessageQueryParams(TaskIdParams):
     historyLength: int | None = None
-    metadata: dict[str, Any] | None = None
+
+class MessageSendParams(BaseModel):
+    # id: str
+    # sessionId: str = Field(default_factory=lambda: uuid4().hex)
+    message: Message
+    # acceptedOutputModes: list[str] | None = None
+    # pushNotification: PushNotificationConfig | None = None
+    # historyLength: int | None = None
+    # metadata: dict[str, Any] | None = None
 
 
 class TaskPushNotificationConfig(BaseModel):
@@ -172,18 +186,18 @@ class JSONRPCResponse(JSONRPCMessage):
     error: JSONRPCError | None = None
 
 
-class SendTaskRequest(JSONRPCRequest):
-    method: Literal['tasks/send'] = 'tasks/send'
-    params: TaskSendParams
+class SendMessageRequest(JSONRPCRequest):
+    method: Literal['message/send'] = 'message/send'
+    params: MessageSendParams
 
 
-class SendTaskResponse(JSONRPCResponse):
+class SendMessageResponse(JSONRPCResponse):
     result: Task | None = None
 
 
 class SendTaskStreamingRequest(JSONRPCRequest):
     method: Literal['tasks/sendSubscribe'] = 'tasks/sendSubscribe'
-    params: TaskSendParams
+    params: MessageSendParams
 
 
 class SendTaskStreamingResponse(JSONRPCResponse):
@@ -193,6 +207,10 @@ class SendTaskStreamingResponse(JSONRPCResponse):
 class GetTaskRequest(JSONRPCRequest):
     method: Literal['tasks/get'] = 'tasks/get'
     params: TaskQueryParams
+
+class GetMessageRequest(JSONRPCRequest):
+    method: Literal['message/get'] = 'message/get'
+    params: MessageQueryParams
 
 
 class GetTaskResponse(JSONRPCResponse):
@@ -237,7 +255,7 @@ class TaskResubscriptionRequest(JSONRPCRequest):
 
 A2ARequest = TypeAdapter(
     Annotated[
-        SendTaskRequest
+        SendMessageRequest
         | GetTaskRequest
         | CancelTaskRequest
         | SetTaskPushNotificationRequest
@@ -370,3 +388,16 @@ class A2AClientJSONError(A2AClientError):
 
 class MissingAPIKeyError(Exception):
     """Exception for missing API key."""
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -40,14 +40,14 @@ start_celery() {
         echo "Celery $name worker PID: $PID"
     done
 
-    if [ -z "$NO_BEAT" ]; then
+    if [ "$RUN_BEAT" == "1" ]; then
         echo "Starting Celery beat..."
         setsid celery -A main beat --loglevel=INFO &
         BEAT_PID=$!
         echo $BEAT_PID > "$PID_DIR/celery_beat.pid"
         echo "Celery beat PID: $BEAT_PID"
     else
-        echo "NO_BEAT is set. Skipping Celery beat startup."
+        echo "RUN_BEAT is set as zero. Skipping Celery beat startup."
     fi
 
     echo "Starting Flower on port 8470..."

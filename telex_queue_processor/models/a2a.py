@@ -72,6 +72,7 @@ Part = Annotated[TextPart | FilePart | DataPart, Field(discriminator='type')]
 
 
 class Message(BaseModel):
+    kind: Literal['message']
     role: Literal['user', 'agent']
     parts: list[Part]
     metadata: dict[str, Any] | None = None

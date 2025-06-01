@@ -424,6 +424,9 @@ def poll_pending_tasks():
             logger.error(
                 f"A2A error on task {task.task_id}: {a2a_response.error.message}"
             )
+
+            if a2a_response.error.code == a2a.TaskNotFoundError().code:
+                redis_client.zrem(redis_keys.task_list, entry_json)
             continue
 
         updated_task = a2a_response.result
@@ -461,6 +464,8 @@ def poll_pending_tasks():
         if task_state == a2a.TaskState.completed:
             redis_client.zrem(redis_keys.task_list, entry_json)
             redis_client.lpop(tasks_key)
+
+        '''
         elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
             redis_client.lpop(tasks_key)
             redis_client.zrem(redis_keys.task_list, entry_json)
@@ -480,19 +485,12 @@ def poll_pending_tasks():
             org_id=org_id,
         )
         redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
+        '''
 
         if return_url:
             send_to_dm_channel(return_url, standard_msg)
 
     return "Finished polling pending tasks"
-
-
-"""
-submitted
-working
-input-required
-completed
-"""
 
 
 @app.task(name="telex_queue_processor.handle_direct_message")
@@ -599,6 +597,21 @@ def handle_direct_message(data):
         params=a2a.MessageSendParams(message=message),
     )
 
+    if agent.capabilities and agent.capabilities.pushNotifications:
+        environment = "ping.staging" if app_env == "staging" else "ping"
+        url = f"https://{environment}.telex/v1/return/{channel_id}"
+
+        configuration = a2a.MessageSendConfiguration(
+            acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+            historyLength=1,
+            pushNotificationConfig=a2a.PushNotificationConfig(url=url),
+            blocking=False
+        )
+
+        rpc_request.params.configuration = configuration
+
+
+
     rq_obj = rpc_request.model_dump()
     res = requests.post(agent.base_url, json=rq_obj)
 
@@ -661,22 +674,22 @@ def handle_direct_message(data):
                             }
                         )
 
-        # elif isinstance(result, a2a.Message):
-        #     standard_msg.media = []
-        #     message_parts = result.parts
-        #     for part in message_parts:
-        #         if part.type == "text":
-        #             standard_msg.message += part.text
-        #         elif part.type == "file":
-        #             standard_msg.media = [
-        #                 {
-        #                     "id": part.file.name,
-        #                     "file_name": part.file.name,
-        #                     "file_type": part.file.mimeType,
-        #                     "mime_type": part.file.mimeType,
-        #                     "file_link": part.file.uri,
-        #                 }
-        #             ]
+        elif isinstance(result, a2a.Message):
+            standard_msg.media = []
+            message_parts = result.parts
+            for part in message_parts:
+                if part.type == "text":
+                    standard_msg.message += part.text
+                elif part.type == "file":
+                    standard_msg.media = [
+                        {
+                            "id": part.file.name,
+                            "file_name": part.file.name,
+                            "file_type": part.file.mimeType,
+                            "mime_type": part.file.mimeType,
+                            "file_link": part.file.uri,
+                        }
+                    ]
 
     task = DMTask(
         task_id=task_id,

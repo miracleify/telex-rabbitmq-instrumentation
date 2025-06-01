@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Optional, Literal, Self
 from uuid import uuid4
 
 from pydantic import (
@@ -70,6 +70,20 @@ class DataPart(BaseModel):
 
 Part = Annotated[TextPart | FilePart | DataPart, Field(discriminator='type')]
 
+class PushNotificationAuthenticationInfo(BaseModel):
+    schemes: list[str]
+    credentials: Optional[str] = None
+
+class PushNotificationConfig(BaseModel):
+    url: str
+    token: Optional[str] = None
+    authentication: Optional[PushNotificationAuthenticationInfo] = None 
+
+class MessageSendConfiguration(BaseModel):
+    acceptedOutputModes: list[str]
+    historyLength: Optional[int] = 0
+    pushNotificationConfig: Optional[PushNotificationConfig] = None
+    blocking: Optional[bool] = None
 
 class Message(BaseModel):
     kind: Literal['message'] = "message"
@@ -79,7 +93,6 @@ class Message(BaseModel):
     messageId: str
     contextId: str | None = None
     taskId: str | None = None
-
 
 class TaskStatus(BaseModel):
     state: TaskState
@@ -149,13 +162,9 @@ class MessageQueryParams(TaskIdParams):
     historyLength: int | None = None
 
 class MessageSendParams(BaseModel):
-    # id: str
-    # sessionId: str = Field(default_factory=lambda: uuid4().hex)
     message: Message
-    # acceptedOutputModes: list[str] | None = None
-    # pushNotification: PushNotificationConfig | None = None
-    # historyLength: int | None = None
-    # metadata: dict[str, Any] | None = None
+    configuration: Optional[MessageSendConfiguration] = None
+    metadata: dict[str, Any] | None = None
 
 
 class TaskPushNotificationConfig(BaseModel):

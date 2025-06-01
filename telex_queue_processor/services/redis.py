@@ -41,7 +41,7 @@ class DMMeta(BaseModel):
 
 class DMTask(BaseModel):
     task_id: str
-    status: TaskState
+    state: TaskState
     agent: Optional[Integration] = None
     return_url: str
     channel_id: str

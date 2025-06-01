@@ -386,6 +386,13 @@ def new_message_task(data):
     return "Finished processing new message task"
 
 
+terminal_task_state = [
+    a2a.TaskState.completed,
+    a2a.TaskState.rejected,
+    a2a.TaskState.unknown,
+    a2a.TaskState.failed,
+]
+
 @app.task(name="telex_queue_processor.poll_pending_tasks")
 @safe_execution
 def poll_pending_tasks():
@@ -409,7 +416,7 @@ def poll_pending_tasks():
 
         rpc_request = a2a.GetMessageRequest(
             id=uuid4().hex,
-            params=a2a.MessageQueryParams(taskId=task.task_id, historyLength=0),
+            params=a2a.TaskQueryParams(id=task_id, taskId=task_id, historyLength=0),
         )
 
         try:
@@ -461,9 +468,8 @@ def poll_pending_tasks():
         # === Remove or Re-score Task ===
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
 
-        if task_state == a2a.TaskState.completed:
+        if task_state in terminal_task_state:
             redis_client.zrem(redis_keys.task_list, entry_json)
-            redis_client.lpop(tasks_key)
 
         '''
         elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
@@ -515,27 +521,23 @@ def handle_direct_message(data):
 
     latest_task = None
 
-    terminal_task_state = [
-        a2a.TaskState.completed,
-        a2a.TaskState.rejected,
-        a2a.TaskState.unknown,
-        a2a.TaskState.failed,
-    ]
+
     paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
     blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
 
     if redis_client.exists(tasks_key):
         latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
 
-        if latest_task.status in paused_task_state:
+        if latest_task.state in paused_task_state:
             task_id = latest_task.task_id
-        elif latest_task.status in blocking_task_state:
+        elif latest_task.state in blocking_task_state:
             redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            standard_msg.state = latest_task.status
-            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.status.value}. Please wait for it to complete before sending a new message.</p>"
+            standard_msg.state = latest_task.state
+            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
             send_to_dm_channel(return_url, standard_msg)
-            return f"Task is in blocking state: {latest_task.status.value}"
-        elif latest_task.status in terminal_task_state:
+            return f"Task is in blocking state: {latest_task.state.value}"
+        elif latest_task.state in terminal_task_state:
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
             task_id = None
             latest_task = None
         else:
@@ -610,15 +612,13 @@ def handle_direct_message(data):
 
         rpc_request.params.configuration = configuration
 
-
-
     rq_obj = rpc_request.model_dump()
     res = requests.post(agent.base_url, json=rq_obj)
 
-    a2a_response = a2a.SendMessageResponse(**res.json())
+    a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
     task_state = a2a.TaskState.unknown
 
-    if a2a_response.error:
+    if hasattr(a2a_response, "error") and a2a_response.error:
         standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
         if isinstance(a2a_response.error.data, str):
             standard_msg.message += (
@@ -626,11 +626,11 @@ def handle_direct_message(data):
             )
 
         if latest_task is not None:
-            task_state = latest_task.status
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
+        
 
     if hasattr(a2a_response, "result") and a2a_response.result:
         result = a2a_response.result
-
         if isinstance(result, a2a.Task):
             task_state = result.status.state
             task_id = result.id
@@ -642,13 +642,14 @@ def handle_direct_message(data):
                     f"<div><i>Current task state: {task_state}</i></div>"
                 )
 
-            pending_states = [a2a.TaskState.working, a2a.TaskState.submitted]
+            pending_state_list = [a2a.TaskState.working, a2a.TaskState.submitted]
+            terminated_state_list = [a2a.TaskState.canceled, a2a.TaskState.completed, a2a.TaskState.rejected, a2a.TaskState.unknown, a2a.TaskState.failed]
 
-            if task_state in pending_states:
+            if task_state not in terminated_state_list:
                 print(f"Task is in {task_state} state")
                 task_entry = DMTask(
-                    task_id=result.id,
-                    status=task_state,
+                    task_id=task_id,
+                    state=task_state,
                     agent=agent,
                     return_url=return_url,
                     channel_id=channel_id,
@@ -673,6 +674,15 @@ def handle_direct_message(data):
                                 "file_link": part.file.uri,
                             }
                         )
+            task = DMTask(
+                task_id=task_id,
+                state=task_state,
+                agent=agent,
+                return_url=return_url,
+                channel_id=channel_id,
+                org_id=org_id,
+            )
+            redis_client.lpush(tasks_key, task.model_dump_json())
 
         elif isinstance(result, a2a.Message):
             standard_msg.media = []
@@ -691,15 +701,9 @@ def handle_direct_message(data):
                         }
                     ]
 
-    task = DMTask(
-        task_id=task_id,
-        status=task_state,
-        agent=agent,
-        return_url=return_url,
-        channel_id=channel_id,
-        org_id=org_id,
-    )
-    redis_client.lpush(tasks_key, task.model_dump_json())
+            if latest_task is not None:
+                redis_client.lpush(tasks_key, latest_task.model_dump_json())
+
     send_to_dm_channel(return_url, standard_msg)
 
     return "Finished direct message processing"

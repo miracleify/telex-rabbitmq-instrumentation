@@ -151,6 +151,7 @@ class PushNotificationConfig(BaseModel):
 
 class TaskIdParams(BaseModel):
     taskId: str
+    id: str
     metadata: dict[str, Any] | None = None
 
 
@@ -158,7 +159,7 @@ class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
     method: Literal["tasks/get"] = "tasks/get"
 
-class MessageQueryParams(TaskIdParams):
+class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
 
 class MessageSendParams(BaseModel):
@@ -202,7 +203,7 @@ class SendMessageRequest(JSONRPCRequest):
 
 
 class SendMessageResponse(JSONRPCResponse):
-    result: Task | Message = None
+    result: Task | Message | None = None
 
 class SendTaskStreamingRequest(JSONRPCRequest):
     method: Literal['tasks/sendSubscribe'] = 'tasks/sendSubscribe'
@@ -218,8 +219,8 @@ class GetTaskRequest(JSONRPCRequest):
     params: TaskQueryParams
 
 class GetMessageRequest(JSONRPCRequest):
-    method: Literal['message/get'] = 'message/get'
-    params: MessageQueryParams
+    method: Literal['tasks/get'] = 'tasks/get'
+    params: TaskQueryParams
 
 
 class GetTaskResponse(JSONRPCResponse):

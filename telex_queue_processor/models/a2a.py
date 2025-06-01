@@ -202,8 +202,7 @@ class SendMessageRequest(JSONRPCRequest):
 
 
 class SendMessageResponse(JSONRPCResponse):
-    result: Task | None = None
-
+    result: Task | Message = None
 
 class SendTaskStreamingRequest(JSONRPCRequest):
     method: Literal['tasks/sendSubscribe'] = 'tasks/sendSubscribe'

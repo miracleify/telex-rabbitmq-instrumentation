@@ -1,10 +1,11 @@
+import os
+import re
 import json
 from typing import Optional
 from pydantic import ValidationError
 from cronsim import CronSim
 from uuid import uuid4
 from bs4 import BeautifulSoup
-import re
 import requests
 from telex_queue_processor.services.custom_requests import http
 from celery import Celery
@@ -22,6 +23,7 @@ from telex_queue_processor.core.helpers import (
     send_to_dm_channel,
     get_agent_details_from_api_key,
     get_organisation_id_from_channel_id,
+    agent_log_entry,
 )
 from pydantic import BaseModel, Field
 from typing import Any, Literal, List, Optional, Union, Literal
@@ -611,11 +613,22 @@ def handle_direct_message(data):
         rq_obj = rpc_request.model_dump()
         res = requests.post(agent.base_url, json=rq_obj)     
 
+        # TODO: Change this
         return "Finished sending message, expecting push notification response"   
 
 
     rq_obj = rpc_request.model_dump()
+
+    agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
+
     res = requests.post(agent.base_url, json=rq_obj)
+
+    try:
+        response_data = res.json()
+    except ValueError:
+        response_data = res.text
+
+    agent_log_entry(channel_id, "RESPONSE", response_data)
 
     a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
     task_state = a2a.TaskState.unknown

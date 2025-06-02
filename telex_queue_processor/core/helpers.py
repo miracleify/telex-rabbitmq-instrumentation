@@ -1,5 +1,7 @@
+import os
 import json
 from enum import Enum
+import datetime
 from typing import Optional, Tuple
 from telex_queue_processor.models.integrations import (
     Integration,
@@ -11,7 +13,7 @@ from telex_queue_processor.models.integrations import (
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
-    fetch_agent_details,
+    fetch_org_id_by_dm_channel_id,
     fetch_agent_details_by_agent_and_org_id,
     fetch_organisation_id_by_channel_id,
 )
@@ -233,3 +235,18 @@ def get_organisation_id_from_channel_id(channel_id):
         return org_id
 
     return None
+
+
+def agent_log_entry(channel_id: str, label:str, data:str):
+    base_log_path = "logs/agent-logs"
+    os.makedirs(base_log_path, exist_ok=True)
+    log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
+
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with open(log_file_path, "a+", encoding="utf-8") as file:
+        file.write(f"========== {label} ({timestamp}) ==========\n")
+        if isinstance(data, str):
+            file.write(data)
+        else:
+            file.write(json.dumps(data, indent=2, ensure_ascii=False))
+        file.write("\n\n")

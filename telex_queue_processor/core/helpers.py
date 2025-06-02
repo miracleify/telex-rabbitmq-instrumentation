@@ -15,6 +15,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_agent_details_by_agent_and_org_id,
     fetch_organisation_id_by_channel_id,
 )
+from telex_queue_processor.models.a2a import AgentCapabilities
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
@@ -52,12 +53,14 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         data = res_json.get("data", {})
 
         integration.base_url = res_json.get("url")
+        capabilities = json.dumps(res_json.get("capabilities", '{}'))
+        integration.capabilities = AgentCapabilities.model_validate_json(capabilities)
+
+        # old stuff
         integration.type = data.get("integration_type", None)
         integration.target_url = data.get("target_url", None)
         integration.tick_url = data.get("tick_url", None)
         integration.is_oauth = data.get("is_oauth", None)
-
-        integration.capabilities = data.get("capabilities", None)
 
         bot_profile_data = data.get("bot_profile", {})
         if bot_profile_data:

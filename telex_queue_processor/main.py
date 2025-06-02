@@ -347,12 +347,6 @@ def new_message_task(data):
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     text = soup.get_text()
 
-    # handle_chess_move(text, agents, channel_id, standard_msg, return_url)
-    # handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
-    # handle_langgraph(text, agents)
-    # handle_mindsdb(text, agents)
-    # handle_marvin(text, agents)
-
     if not (standard_msg.user_id):
         # webhook message, do an extra query for the org_id
         # channel_id <-> org_id mapping
@@ -399,6 +393,7 @@ def poll_pending_tasks():
     # Fetch all tasks in the queue
     task_entries = redis_client.zrange(redis_keys.task_list, 0, -1)
 
+
     for entry_json in task_entries:
         try:
             task = DMTask.model_validate_json(entry_json)
@@ -413,6 +408,7 @@ def poll_pending_tasks():
         return_url = task.return_url
         channel_id = task.channel_id
         org_id = task.org_id
+        agent = task.agent
 
         rpc_request = a2a.GetMessageRequest(
             id=uuid4().hex,
@@ -420,7 +416,7 @@ def poll_pending_tasks():
         )
 
         try:
-            response = http.post(task.agent.base_url, json=rpc_request.model_dump())
+            response = http.post(agent.base_url, json=rpc_request.model_dump())
             a2a_response = a2a.GetTaskResponse(**response.json())
 
         except Exception as e:
@@ -482,16 +478,17 @@ def poll_pending_tasks():
             redis_client.zadd(redis_keys.task_list, {entry_json: now_score})
 
         # === Redis Update + Response Send ===
-        redis_client.lpop(tasks_key)
+        '''
         updated_dm_task = DMTask(
             task_id=updated_task.id,
-            status=task_state,
+            state=task_state,
+            agent=agent,
             return_url=return_url,
             channel_id=channel_id,
             org_id=org_id,
         )
+        redis_client.lpop(tasks_key)
         redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
-        '''
 
         if return_url:
             send_to_dm_channel(return_url, standard_msg)
@@ -520,7 +517,6 @@ def handle_direct_message(data):
     debug_mode = 0
 
     latest_task = None
-
 
     paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
     blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
@@ -601,16 +597,22 @@ def handle_direct_message(data):
 
     if agent.capabilities and agent.capabilities.pushNotifications:
         environment = "ping.staging" if app_env == "staging" else "ping"
-        url = f"https://{environment}.telex/v1/return/{channel_id}"
+        url = f"https://{environment}.telex.im/v1/return/{channel_id}"
 
         configuration = a2a.MessageSendConfiguration(
             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
             historyLength=1,
-            pushNotificationConfig=a2a.PushNotificationConfig(url=url),
+            pushNotificationConfig={"url":url},
             blocking=False
         )
 
         rpc_request.params.configuration = configuration
+
+        rq_obj = rpc_request.model_dump()
+        res = requests.post(agent.base_url, json=rq_obj)     
+
+        return "Finished sending message, expecting push notification response"   
+
 
     rq_obj = rpc_request.model_dump()
     res = requests.post(agent.base_url, json=rq_obj)

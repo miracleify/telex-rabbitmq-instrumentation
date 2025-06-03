@@ -271,9 +271,9 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
 
     message_parts = res_obj.result.status.message.parts
     for part in message_parts:
-        if part.type == "text":
+        if part.kind == "text":
             standard_msg.message += part.text
-        elif part.type == "file":
+        elif part.kind == "file":
             standard_msg.media = [
                 {
                     "id": part.file.name,
@@ -448,9 +448,9 @@ def poll_pending_tasks():
 
         if updated_task.status.message:
             for part in updated_task.status.message.parts:
-                if part.type == "text":
+                if part.kind == "text":
                     standard_msg.message += part.text
-                elif part.type == "file":
+                elif part.kind == "file":
                     standard_msg.media.append(
                         {
                             "id": part.file.name,
@@ -677,9 +677,9 @@ def handle_direct_message(data):
             if result.status.message:
                 standard_msg.media = []
                 for part in result.status.message.parts:
-                    if part.type == "text":
+                    if part.kind == "text":
                         standard_msg.message += part.text
-                    elif part.type == "file":
+                    elif part.kind == "file":
                         standard_msg.media.append(
                             {
                                 "id": part.file.name,
@@ -703,9 +703,9 @@ def handle_direct_message(data):
             standard_msg.media = []
             message_parts = result.parts
             for part in message_parts:
-                if part.type == "text":
+                if part.kind == "text":
                     standard_msg.message += part.text
-                elif part.type == "file":
+                elif part.kind == "file":
                     standard_msg.media = [
                         {
                             "id": part.file.name,

@@ -498,7 +498,7 @@ def handle_send_message_success_response(
                 f"<div><i>Current task state: {task_state}</i></div>"
             )
 
-        if task_state not in a2a.terminated_state_list:
+        if task_state not in a2a.terminal_task_state:
             print(f"Task is in {task_state} state")
             task_entry = DMTask(
                 task_id=task_id,
@@ -664,20 +664,20 @@ def handle_direct_message(data):
         environment = "ping.staging" if app_env == "staging" else "ping"
         url = f"https://{environment}.telex.im/v1/a2a/return/{channel_id}"
 
-        api_key = fetch_single_row(
+        api_key_obj = fetch_single_row(
             query=queries.fetch_api_key, model_class=None, params=(channel_id,)
         )
+        api_key = api_key_obj.get("telex_api_key")
 
         configuration = a2a.MessageSendConfiguration(
             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
             historyLength=1,
-            pushNotificationConfig={
-                "url": url,
-                "authentication": {
-                    "schemes": ["ApiKey"],
-                    "credentials": api_key,
-                },
-            },
+            pushNotificationConfig=a2a.PushNotificationConfig(
+                url=url,
+                authentication=a2a.PushNotificationAuthenticationInfo(
+                    credentials=api_key, schemes=["TelexApiKey"]
+                ),
+            ),
             blocking=False,
         )
 

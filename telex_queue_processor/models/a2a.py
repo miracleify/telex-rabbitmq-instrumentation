@@ -142,13 +142,6 @@ class AuthenticationInfo(BaseModel):
     schemes: list[str]
     credentials: str | None = None
 
-
-class PushNotificationConfig(BaseModel):
-    url: str
-    token: str | None = None
-    authentication: AuthenticationInfo | None = None
-
-
 class TaskIdParams(BaseModel):
     taskId: str
     id: str

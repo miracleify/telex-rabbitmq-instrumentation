@@ -29,6 +29,7 @@ class Integration(QueryResult):
 
     setting_entry: str = "{}"
     channel_id: Optional[str] = None
+    org_id: Optional[str] = None
 
     type: Optional[str] = None
     target_url: Optional[str] = None

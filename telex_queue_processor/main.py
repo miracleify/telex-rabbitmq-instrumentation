@@ -1,8 +1,6 @@
-import os
 import re
 import json
 from typing import Optional
-from pydantic import ValidationError
 from cronsim import CronSim
 from uuid import uuid4
 from bs4 import BeautifulSoup
@@ -11,22 +9,13 @@ from telex_queue_processor.services.custom_requests import http
 from celery import Celery
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import ThreadPoolExecutor, wait
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import (
-    complete_integration_fetch,
-    send_to_telex_channel,
-    extract_channel_id,
-    send_to_dm_channel,
-    get_agent_details_from_api_key,
-    get_organisation_id_from_channel_id,
-    agent_log_entry,
-)
-from pydantic import BaseModel, Field
-from typing import Any, Literal, List, Optional, Union, Literal
+import telex_queue_processor.core.helpers as helpers
+from typing import  Optional
 
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import (
@@ -34,10 +23,7 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
 from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import (
-    complete_integration_fetch_in_parallel,
-    send_to_integrations,
-)
+import telex_queue_processor.services.parallel_processing as parallel_processing
 from telex_queue_processor.services.sequential_processing import (
     modify_message_in_chain,
     group_integrations_by_type,
@@ -48,16 +34,7 @@ from telex_queue_processor.services.redis import (
     DMTask,
     DMMeta,
 )
-from telex_queue_processor.queries.integrations import (
-    fetch_integration_by_org_and_channel_id,
-    fetch_channel_id_by_webhook_slug,
-    fetch_interval_integrations,
-    fetch_interval_integrations_with_limit,
-    fetch_agent_details,
-    fetch_agent_details_by_agent_and_org_id,
-    fetch_organisation_id_by_channel_id,
-    fetch_org_id_by_dm_channel_id,
-)
+import telex_queue_processor.queries.integrations as queries 
 from uuid import uuid4
 
 load_dotenv()
@@ -98,14 +75,14 @@ def refetch_integrations(limit: Optional[int] = None):
     rows = []
     if limit:
         rows = fetch_rows(
-            query=fetch_interval_integrations_with_limit,
+            query=queries.fetch_interval_integrations_with_limit,
             params=(limit,),
             model_class=Integration,
         )
     else:
-        rows = fetch_rows(query=fetch_interval_integrations, model_class=Integration)
+        rows = fetch_rows(query=queries.fetch_interval_integrations, model_class=Integration)
 
-    integration_results = complete_integration_fetch_in_parallel(rows)
+    integration_results = parallel_processing.complete_integration_fetch_in_parallel(rows)
 
     interval_integrations = []
     current_time = datetime.now()
@@ -284,7 +261,7 @@ def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
                 }
             ]
 
-    send_to_telex_channel(return_url, standard_msg)
+    helpers.send_to_telex_channel(return_url, standard_msg)
 
 
 @safe_execution
@@ -306,7 +283,7 @@ def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
     Sending the following request to the debug agent
     {model_json_string}
     """
-    send_to_telex_channel(return_url, standard_msg)
+    helpers.send_to_telex_channel(return_url, standard_msg)
 
     res = http.post(agent_url, json=rpc_request.model_dump())
 
@@ -314,7 +291,7 @@ def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
     The debug agent responded with the following
     {json.dumps(json.loads(res.text), indent=8)}
     """
-    send_to_telex_channel(return_url, standard_msg)
+    helpers.send_to_telex_channel(return_url, standard_msg)
 
 
 @app.task(name="telex_queue_processor.handle_new_message")
@@ -329,7 +306,7 @@ def new_message_task(data):
         logger.error(f"Invalid data type received: {type(data)}")
         return "Invalid data format, exiting early"
 
-    channel_id = extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
+    channel_id = helpers.extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
     if not channel_id:
         return "No channel id or webhook slug supplied, exiting early"
 
@@ -356,7 +333,7 @@ def new_message_task(data):
 
         if not (org_id):
             org_channel = fetch_single_row(
-                query=fetch_organisation_id_by_channel_id,
+                query=queries.fetch_organisation_id_by_channel_id,
                 model_class=None,
                 params=(channel_id,),
             )
@@ -366,7 +343,7 @@ def new_message_task(data):
         standard_msg.org_id = org_id
 
     integrations = fetch_rows(
-        query=fetch_integration_by_org_and_channel_id,
+        query=queries.fetch_integration_by_org_and_channel_id,
         model_class=Integration,
         params=(standard_msg.org_id, channel_id),
     )
@@ -376,18 +353,10 @@ def new_message_task(data):
     )
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
-    send_to_telex_channel(return_url, standard_msg)
-    send_to_integrations(standard_msg, interval_integrations + output_integrations)
+    helpers.send_to_telex_channel(return_url, standard_msg)
+    parallel_processing.send_to_integrations(standard_msg, interval_integrations + output_integrations)
 
     return "Finished processing new message task"
-
-
-terminal_task_state = [
-    a2a.TaskState.completed,
-    a2a.TaskState.rejected,
-    a2a.TaskState.unknown,
-    a2a.TaskState.failed,
-]
 
 @app.task(name="telex_queue_processor.poll_pending_tasks")
 @safe_execution
@@ -466,7 +435,7 @@ def poll_pending_tasks():
         # === Remove or Re-score Task ===
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
 
-        if task_state in terminal_task_state:
+        if task_state in a2a.terminal_task_state:
             redis_client.zrem(redis_keys.task_list, entry_json)
 
         '''
@@ -493,10 +462,95 @@ def poll_pending_tasks():
         redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
 
         if return_url:
-            send_to_dm_channel(return_url, standard_msg)
+            helpers.send_to_dm_channel(return_url, standard_msg)
 
     return "Finished polling pending tasks"
 
+
+def handle_send_message_success_response(a2a_response: a2a.SendMessageResponse, standard_msg: TelexStandardFormatModel, latest_task: DMTask, tasks_key:str, debug_mode:bool, agent:Integration, return_url:str, channel_id:str, org_id:str):
+    result = a2a_response.result
+    if isinstance(result, a2a.Task):
+        task_state = result.status.state
+        task_id = result.id
+
+        standard_msg.state = task_state
+
+        if debug_mode:
+            standard_msg.message += (
+                f"<div><i>Current task state: {task_state}</i></div>"
+            )
+
+        if task_state not in a2a.terminated_state_list:
+            print(f"Task is in {task_state} state")
+            task_entry = DMTask(
+                task_id=task_id,
+                state=task_state,
+                agent=agent,
+                return_url=return_url,
+                channel_id=channel_id,
+                org_id=org_id,
+            ).model_dump_json()
+
+            score = datetime.utcnow().timestamp()
+            redis_client.zadd(redis_keys.task_list, {task_entry: score})
+
+        if result.status.message:
+            standard_msg.media = []
+            for part in result.status.message.parts:
+                if part.kind == "text":
+                    standard_msg.message += part.text
+                elif part.kind == "file":
+                    standard_msg.media.append(
+                        {
+                            "id": part.file.name,
+                            "file_name": part.file.name,
+                            "file_type": part.file.mimeType,
+                            "mime_type": part.file.mimeType,
+                            "file_link": part.file.uri,
+                        }
+                    )
+
+        task = DMTask(
+            task_id=task_id,
+            state=task_state,
+            agent=agent,
+            return_url=return_url,
+            channel_id=channel_id,
+            org_id=org_id,
+        )
+        redis_client.lpush(tasks_key, task.model_dump_json())
+
+    elif isinstance(result, a2a.Message):
+        standard_msg.media = []
+        message_parts = result.parts
+        for part in message_parts:
+            if part.kind == "text":
+                standard_msg.message += part.text
+            elif part.kind == "file":
+                standard_msg.media = [
+                    {
+                        "id": part.file.name,
+                        "file_name": part.file.name,
+                        "file_type": part.file.mimeType,
+                        "mime_type": part.file.mimeType,
+                        "file_link": part.file.uri,
+                    }
+                ]
+
+        if latest_task is not None:
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
+
+    
+def handle_send_message_error_response(a2a_response: a2a.SendMessageResponse, standard_msg: TelexStandardFormatModel,  latest_task: DMTask, tasks_key:str):
+    standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
+    if isinstance(a2a_response.error.data, str):
+        standard_msg.message += (
+            f"<p style='color:red'>{a2a_response.error.data}</p>"
+        )
+
+    if latest_task is not None:
+        redis_client.lpush(tasks_key, latest_task.model_dump_json())
+    
 
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
@@ -510,7 +564,7 @@ def handle_direct_message(data):
     standard_msg.is_dm = True
 
     redis_client.sadd(redis_keys.direct_message_channels, channel_id)
-    query = fetch_agent_details_by_agent_and_org_id if org_id else fetch_agent_details
+    query = queries.fetch_agent_details_by_agent_and_org_id if org_id else queries.fetch_agent_details
     params = (agent_id, org_id) if org_id else (agent_id,)
 
     tasks_key = redis_keys.channel_tasks_prefix + channel_id
@@ -520,28 +574,13 @@ def handle_direct_message(data):
 
     latest_task = None
 
-    paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
-    blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
 
     if redis_client.exists(tasks_key):
-        latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
-
-        if latest_task.state in paused_task_state:
-            task_id = latest_task.task_id
-        elif latest_task.state in blocking_task_state:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            standard_msg.state = latest_task.state
-            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
-            send_to_dm_channel(return_url, standard_msg)
-            return f"Task is in blocking state: {latest_task.state.value}"
-        elif latest_task.state in terminal_task_state:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            task_id = None
-            latest_task = None
-        else:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            task_id = None
-            latest_task = None
+        task_id, latest_task, should_return_early, early_return_message = helpers.process_existing_tasks(
+                tasks_key, return_url, standard_msg
+            )
+        if should_return_early: return early_return_message
+        
 
     if redis_client.exists(dm_meta_key):
         debug_mode = int(redis_client.hget(dm_meta_key, redis_keys.debug_mode))
@@ -555,7 +594,7 @@ def handle_direct_message(data):
     if not (agent_details):
         return f"No agent found against the given agent_id - {agent_id}"
 
-    agent = complete_integration_fetch(integration=agent_details)
+    agent = helpers.complete_integration_fetch(integration=agent_details)
 
     soup = BeautifulSoup(standard_msg.message, "html.parser")
     message_text = soup.get_text()
@@ -577,7 +616,7 @@ def handle_direct_message(data):
             if latest_task is not None:
                 redis_client.lpush(tasks_key, latest_task.model_dump_json())
 
-            send_to_dm_channel(return_url, standard_msg)
+            helpers.send_to_dm_channel(return_url, standard_msg)
 
             return f"Turned {debug_status_text} debug mode"
         else:
@@ -599,7 +638,7 @@ def handle_direct_message(data):
 
     if agent.capabilities and agent.capabilities.pushNotifications:
         environment = "ping.staging" if app_env == "staging" else "ping"
-        url = f"https://{environment}.telex.im/v1/return/{channel_id}"
+        url = f"https://{environment}.telex.im/v1/a2a/return/{channel_id}"
 
         configuration = a2a.MessageSendConfiguration(
             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
@@ -611,15 +650,23 @@ def handle_direct_message(data):
         rpc_request.params.configuration = configuration
 
         rq_obj = rpc_request.model_dump()
-        res = requests.post(agent.base_url, json=rq_obj)     
+        res = requests.post(agent.base_url, json=rq_obj)
 
-        # TODO: Change this
+        a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
+
+        print(a2a_response)
+
+        if hasattr(a2a_response, "result") and a2a_response.result:
+            handle_send_message_success_response(a2a_response, standard_msg, latest_task, tasks_key, debug_mode, agent, return_url, channel_id, org_id)
+
+        if hasattr(a2a_response, "error") and a2a_response.error:
+            handle_send_message_error_response(a2a_response, standard_msg, latest_task, tasks_key)
+
         return "Finished sending message, expecting push notification response"   
-
 
     rq_obj = rpc_request.model_dump()
 
-    agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
+    helpers.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
 
     res = requests.post(agent.base_url, json=rq_obj)
 
@@ -628,98 +675,18 @@ def handle_direct_message(data):
     except ValueError:
         response_data = res.text
 
-    agent_log_entry(channel_id, "RESPONSE", response_data)
+    helpers.agent_log_entry(channel_id, "RESPONSE", response_data)
 
     a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
     task_state = a2a.TaskState.unknown
 
-    if hasattr(a2a_response, "error") and a2a_response.error:
-        standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
-        if isinstance(a2a_response.error.data, str):
-            standard_msg.message += (
-                f"<p style='color:red'>{a2a_response.error.data}</p>"
-            )
-
-        if latest_task is not None:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-        
-
     if hasattr(a2a_response, "result") and a2a_response.result:
-        result = a2a_response.result
-        if isinstance(result, a2a.Task):
-            task_state = result.status.state
-            task_id = result.id
+        handle_send_message_success_response(a2a_response, standard_msg, latest_task, tasks_key, debug_mode, agent, return_url, channel_id, org_id)
 
-            standard_msg.state = task_state
+    if hasattr(a2a_response, "error") and a2a_response.error:
+        handle_send_message_error_response(a2a_response, standard_msg, latest_task, tasks_key)
 
-            if debug_mode:
-                standard_msg.message += (
-                    f"<div><i>Current task state: {task_state}</i></div>"
-                )
-
-            pending_state_list = [a2a.TaskState.working, a2a.TaskState.submitted]
-            terminated_state_list = [a2a.TaskState.canceled, a2a.TaskState.completed, a2a.TaskState.rejected, a2a.TaskState.unknown, a2a.TaskState.failed]
-
-            if task_state not in terminated_state_list:
-                print(f"Task is in {task_state} state")
-                task_entry = DMTask(
-                    task_id=task_id,
-                    state=task_state,
-                    agent=agent,
-                    return_url=return_url,
-                    channel_id=channel_id,
-                    org_id=org_id,
-                ).model_dump_json()
-
-                score = datetime.utcnow().timestamp()
-                redis_client.zadd(redis_keys.task_list, {task_entry: score})
-
-            if result.status.message:
-                standard_msg.media = []
-                for part in result.status.message.parts:
-                    if part.kind == "text":
-                        standard_msg.message += part.text
-                    elif part.kind == "file":
-                        standard_msg.media.append(
-                            {
-                                "id": part.file.name,
-                                "file_name": part.file.name,
-                                "file_type": part.file.mimeType,
-                                "mime_type": part.file.mimeType,
-                                "file_link": part.file.uri,
-                            }
-                        )
-            task = DMTask(
-                task_id=task_id,
-                state=task_state,
-                agent=agent,
-                return_url=return_url,
-                channel_id=channel_id,
-                org_id=org_id,
-            )
-            redis_client.lpush(tasks_key, task.model_dump_json())
-
-        elif isinstance(result, a2a.Message):
-            standard_msg.media = []
-            message_parts = result.parts
-            for part in message_parts:
-                if part.kind == "text":
-                    standard_msg.message += part.text
-                elif part.kind == "file":
-                    standard_msg.media = [
-                        {
-                            "id": part.file.name,
-                            "file_name": part.file.name,
-                            "file_type": part.file.mimeType,
-                            "mime_type": part.file.mimeType,
-                            "file_link": part.file.uri,
-                        }
-                    ]
-
-            if latest_task is not None:
-                redis_client.lpush(tasks_key, latest_task.model_dump_json())
-
-    send_to_dm_channel(return_url, standard_msg)
+    helpers.send_to_dm_channel(return_url, standard_msg)
 
     return "Finished direct message processing"
 
@@ -728,28 +695,62 @@ def handle_direct_message(data):
 @app.task(name="telex_queue_processor.handle_processed_intervals_message")
 @safe_execution
 def handle_processed_intervals_message(data):
-    channel_id = extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
+    channel_id = helpers.extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
     return_url = data.get("return_url")
     api_key = data.get("api_key")
     is_dm_channel = redis_client.sismember(
         redis_keys.direct_message_channels, channel_id
     )
 
-    agent_details = get_agent_details_from_api_key(api_key)
+    agent_details = helpers.get_agent_details_from_api_key(api_key)
+    org_id = agent_details.org_id
 
+
+    if is_dm_channel:
+        standard_msg = TelexStandardFormatModel(
+            message="", channel_id=channel_id, org_id=org_id, is_dm=True, media=[]
+        )
+
+        a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
+
+        tasks_key = redis_keys.channel_tasks_prefix + channel_id
+        dm_meta_key = redis_keys.channel_meta_prefix + channel_id
+        task_id = None
+        debug_mode = 0
+
+        latest_task = None
+
+        agent = helpers.complete_integration_fetch(integration=agent_details)
+
+        if redis_client.exists(dm_meta_key):
+            debug_mode = int(redis_client.hget(dm_meta_key, redis_keys.debug_mode))
+            
+        if hasattr(a2a_response, "result") and a2a_response.result:
+            handle_send_message_success_response(a2a_response, standard_msg, latest_task, tasks_key, debug_mode, agent, return_url, channel_id, org_id)
+
+        if hasattr(a2a_response, "error") and a2a_response.error:
+            handle_send_message_error_response(a2a_response, standard_msg, latest_task, tasks_key)
+
+        if redis_client.exists(tasks_key):
+            task_id, latest_task, should_return_early, early_return_message = helpers.process_existing_tasks(
+                tasks_key, return_url, standard_msg
+            )
+            if should_return_early: return early_return_message
+
+
+        helpers.send_to_dm_channel(return_url, standard_msg)
+        return "Sent return message to DM conversation"
+    
     standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.channel_id = channel_id
 
-    if is_dm_channel:
-        send_to_dm_channel(return_url, standard_msg)
-        return "Sent return message to DM conversation"
 
-    organisation_id = get_organisation_id_from_channel_id(channel_id)
+    organisation_id = helpers.get_organisation_id_from_channel_id(channel_id)
     if not (organisation_id):
         return "No organisation id found against the given channel id, exiting..."
 
     integrations = fetch_rows(
-        query=fetch_integration_by_org_and_channel_id,
+        query=queries.fetch_integration_by_org_and_channel_id,
         model_class=Integration,
         params=(organisation_id, channel_id),
     )
@@ -770,7 +771,7 @@ def handle_processed_intervals_message(data):
     )
 
     standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
-    send_to_telex_channel(return_url, standard_msg, agent_details)
-    send_to_integrations(standard_msg, agents_without_originator)
+    helpers.send_to_telex_channel(return_url, standard_msg, agent_details)
+    parallel_processing.send_to_integrations(standard_msg, agents_without_originator)
 
     return "Sent return message to telex channel and integrations"

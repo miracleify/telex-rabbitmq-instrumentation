@@ -10,6 +10,7 @@ from telex_queue_processor.models.integrations import (
     MessageType,
     BotProfile,
 )
+from telex_queue_processor.services.redis import DMTask
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
@@ -17,7 +18,7 @@ from telex_queue_processor.queries.integrations import (
     fetch_agent_details_by_agent_and_org_id,
     fetch_organisation_id_by_channel_id,
 )
-from telex_queue_processor.models.a2a import AgentCapabilities
+import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.queries.integrations import fetch_channel_id_by_webhook_slug
 from telex_queue_processor.services.custom_requests import http
@@ -55,8 +56,10 @@ def complete_integration_fetch(integration: Integration) -> Integration:
         data = res_json.get("data", {})
 
         integration.base_url = res_json.get("url")
-        capabilities = json.dumps(res_json.get("capabilities", '{}'))
-        integration.capabilities = AgentCapabilities.model_validate_json(capabilities)
+        capabilities = json.dumps(res_json.get("capabilities", "{}"))
+        integration.capabilities = a2a.AgentCapabilities.model_validate_json(
+            capabilities
+        )
 
         # old stuff
         integration.type = data.get("integration_type", None)
@@ -237,7 +240,7 @@ def get_organisation_id_from_channel_id(channel_id):
     return None
 
 
-def agent_log_entry(channel_id: str, label:str, data:str):
+def agent_log_entry(channel_id: str, label: str, data: str):
     base_log_path = "logs/agent-logs"
     os.makedirs(base_log_path, exist_ok=True)
     log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
@@ -250,3 +253,41 @@ def agent_log_entry(channel_id: str, label:str, data:str):
         else:
             file.write(json.dumps(data, indent=2, ensure_ascii=False))
         file.write("\n\n")
+
+
+def process_existing_tasks(tasks_key, return_url, standard_msg):
+    """
+    Process existing tasks from Redis queue and handle task state transitions.
+
+    Args:
+        tasks_key (str): Redis key for the task queue
+        return_url (str): URL to send response back to
+        standard_msg (TelexStandardFormatModel): Standard message format object
+
+    Returns:
+        tuple: (task_id, latest_task, should_return_early, early_return_message)
+               - task_id: ID of task to continue with (if applicable)
+               - latest_task: The latest task object (if any)
+               - should_return_early: Boolean indicating if function should return early
+               - early_return_message: Message to return if returning early
+    """
+    paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
+    blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
+
+    latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
+
+    if latest_task.state in paused_task_state:
+        task_id = latest_task.task_id
+        return task_id, latest_task, False, None
+    elif latest_task.state in blocking_task_state:
+        redis_client.lpush(tasks_key, latest_task.model_dump_json())
+        standard_msg.state = latest_task.state
+        standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
+        send_to_dm_channel(return_url, standard_msg)
+        return None, None, True, f"Task is in blocking state: {latest_task.state.value}"
+    elif latest_task.state in a2a.terminal_task_state:
+        redis_client.lpush(tasks_key, latest_task.model_dump_json())
+        return None, None, False, None
+    else:
+        redis_client.lpush(tasks_key, latest_task.model_dump_json())
+        return None, None, False, None

@@ -1,10 +1,6 @@
 import os
 import redis
-from typing import Optional
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.models.a2a import TaskState
-from telex_queue_processor.models.integrations import Integration
-from pydantic import BaseModel
 
 def get_redis_client():
     try:
@@ -35,17 +31,6 @@ class _RedisKeys:
 
 
 redis_keys = _RedisKeys()
-
-class DMMeta(BaseModel):
-    debug_mode: bool = False
-
-class DMTask(BaseModel):
-    task_id: str
-    state: TaskState
-    agent: Optional[Integration] = None
-    return_url: str
-    channel_id: str
-    org_id: str
 
 
 __all__ = ["redis_keys", "get_redis_client"]

@@ -52,6 +52,18 @@ class Integration(QueryResult):
         extra = "allow"
 
 
+class DMMeta(BaseModel):
+    debug_mode: bool = False
+
+class DMTask(BaseModel):
+    task_id: str
+    state: TaskState
+    agent: Optional[Integration] = None
+    return_url: str
+    channel_id: str
+    org_id: str
+    supports_push_notification: Optional[bool] = False
+
 class MessageType(Enum):
     REGULAR = "message/thread"
     THREAD = "message"
@@ -109,3 +121,13 @@ class IntegrationPayload(BaseModel):
         if isinstance(data, dict) and "type" in data:
             data["message_type"] = data.pop("type")
         return data
+
+def blocking_task_state(dm_task: DMTask):
+    if dm_task.supports_push_notification:
+        return []
+    return [TaskState.submitted, TaskState.working]
+
+def paused_task_state(dm_task: DMTask):
+    if dm_task.supports_push_notification:
+        return [TaskState.submitted, TaskState.working, TaskState.auth_required, TaskState.input_required]
+    return [TaskState.auth_required, TaskState.input_required]

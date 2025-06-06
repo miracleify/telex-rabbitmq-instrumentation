@@ -393,20 +393,9 @@ class MissingAPIKeyError(Exception):
     """Exception for missing API key."""
 
 
-
 terminal_task_state = [
     TaskState.completed,
     TaskState.rejected,
     TaskState.unknown,
     TaskState.failed,
 ]
-
-
-paused_task_state = [TaskState.auth_required, TaskState.input_required]
-blocking_task_state = [TaskState.submitted, TaskState.working]
-
-
-
-
-
-

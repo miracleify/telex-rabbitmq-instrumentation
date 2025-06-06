@@ -9,8 +9,10 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     MessageType,
     BotProfile,
+    DMTask,
+    blocking_task_state,
+    paused_task_state,
 )
-from telex_queue_processor.services.redis import DMTask
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
@@ -26,6 +28,7 @@ from telex_queue_processor.config.logger import logger
 from telex_queue_processor.services.redis import get_redis_client, redis_keys
 from telex_queue_processor.services.env import validate_environment
 from cachetools import TTLCache
+from redis import Redis
 
 load_dotenv()
 env_vars = validate_environment()
@@ -255,7 +258,65 @@ def agent_log_entry(channel_id: str, label: str, data: str):
         file.write("\n\n")
 
 
-def process_existing_tasks(tasks_key, return_url, standard_msg):
+def handle_debug_command(
+    message_text: str,
+    debug_mode: int,
+    dm_meta_key: str,
+    redis_client: Redis,
+    standard_msg: TelexStandardFormatModel,
+    latest_task: DMTask,
+    tasks_key: str,
+    return_url: str,
+) -> tuple[str, int, bool]:
+    """
+    Handle debug command processing.
+
+    Args:
+        message_text: The incoming message text
+        debug_mode: Current debug mode (0 or 1)
+        dm_meta_key: Redis key for DM metadata
+        redis_client: Redis client instance
+        standard_msg: Standard message format model
+        latest_task: Latest task object
+        tasks_key: Redis key for tasks
+        return_url: URL to send response to
+
+    Returns:
+        tuple: (modified_message_text, new_debug_mode, should_return_early)
+    """
+    if not message_text.strip().lower().startswith("!debug"):
+        return message_text, debug_mode, False
+
+    debug_command_parts = message_text.strip().split(maxsplit=1)
+    has_extra_text = len(debug_command_parts) > 1
+
+    new_debug_mode = int(not debug_mode)
+    debug_status_text = "on" if new_debug_mode else "off"
+
+    redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
+
+    standard_msg.message = (
+        f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
+    )
+
+    if not has_extra_text:
+        if latest_task is not None:
+            redis_client.lpush(tasks_key, latest_task.model_dump_json())
+
+        send_to_dm_channel(return_url, standard_msg)
+
+        return "", new_debug_mode, True
+    else:
+        return (
+            debug_command_parts[1],
+            new_debug_mode,
+            False,
+        )
+
+
+def process_existing_tasks(
+    tasks_key, return_url, standard_msg: TelexStandardFormatModel
+):
     """
     Process existing tasks from Redis queue and handle task state transitions.
 
@@ -271,15 +332,13 @@ def process_existing_tasks(tasks_key, return_url, standard_msg):
                - should_return_early: Boolean indicating if function should return early
                - early_return_message: Message to return if returning early
     """
-    paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
-    blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
 
     latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
 
-    if latest_task.state in paused_task_state:
+    if latest_task.state in paused_task_state(latest_task):
         task_id = latest_task.task_id
         return task_id, latest_task, False, None
-    elif latest_task.state in blocking_task_state:
+    elif latest_task.state in blocking_task_state(latest_task):
         redis_client.lpush(tasks_key, latest_task.model_dump_json())
         standard_msg.state = latest_task.state
         standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"

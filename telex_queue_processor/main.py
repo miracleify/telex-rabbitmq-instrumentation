@@ -15,13 +15,10 @@ from telex_queue_processor.config.utils import get_return_url
 from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
 import telex_queue_processor.core.helpers as helpers
-from typing import Optional
+from typing import Optional, Any
 
 import telex_queue_processor.models.a2a as a2a
-from telex_queue_processor.models.integrations import (
-    Integration,
-    TelexStandardFormatModel,
-)
+import telex_queue_processor.models.integrations as models
 from telex_queue_processor.services.env import validate_environment
 import telex_queue_processor.services.parallel_processing as parallel_processing
 from telex_queue_processor.services.sequential_processing import (
@@ -31,8 +28,6 @@ from telex_queue_processor.services.sequential_processing import (
 from telex_queue_processor.services.redis import (
     get_redis_client,
     redis_keys,
-    DMTask,
-    DMMeta,
 )
 import telex_queue_processor.queries.integrations as queries
 from uuid import uuid4
@@ -77,11 +72,11 @@ def refetch_integrations(limit: Optional[int] = None):
         rows = fetch_rows(
             query=queries.fetch_interval_integrations_with_limit,
             params=(limit,),
-            model_class=Integration,
+            model_class=models.Integration,
         )
     else:
         rows = fetch_rows(
-            query=queries.fetch_interval_integrations, model_class=Integration
+            query=queries.fetch_interval_integrations, model_class=models.Integration
         )
 
     integration_results = parallel_processing.complete_integration_fetch_in_parallel(
@@ -100,7 +95,7 @@ def refetch_integrations(limit: Optional[int] = None):
         entry_data = json.loads(entry)
         existing_entries_map[entry_data.get("channel_id")] = entry
 
-    def process_integration(index: int, integration: Integration):
+    def process_integration(index: int, integration: models.Integration):
         channel_id = integration.channel_id
         settings = integration.settings
 
@@ -317,7 +312,7 @@ def new_message_task(data):
         return "No channel id or webhook slug supplied, exiting early"
 
     message_content = data.get("message_content", {})
-    standard_msg = TelexStandardFormatModel(**message_content)
+    standard_msg = models.TelexStandardFormatModel(**message_content)
     standard_msg.channel_id = channel_id
     return_url = data.get("return_url")
 
@@ -350,7 +345,7 @@ def new_message_task(data):
 
     integrations = fetch_rows(
         query=queries.fetch_integration_by_org_and_channel_id,
-        model_class=Integration,
+        model_class=models.Integration,
         params=(standard_msg.org_id, channel_id),
     )
 
@@ -375,7 +370,7 @@ def poll_pending_tasks():
 
     for entry_json in task_entries:
         try:
-            task = DMTask.model_validate_json(entry_json)
+            task = models.DMTask.model_validate_json(entry_json)
         except Exception as e:
             logger.error(f"Invalid task JSON in task_list: {e}")
             redis_client.zrem(redis_keys.task_list, entry_json)
@@ -419,7 +414,7 @@ def poll_pending_tasks():
         task_state = updated_task.status.state
 
         # === Message Formatting ===
-        standard_msg = TelexStandardFormatModel(
+        standard_msg = models.TelexStandardFormatModel(
             message="", channel_id=channel_id, org_id=org_id, is_dm=True, media=[]
         )
 
@@ -458,7 +453,7 @@ def poll_pending_tasks():
 
         # === Redis Update + Response Send ===
         """
-        updated_dm_task = DMTask(
+        updated_dm_task = models.DMTask(
             task_id=updated_task.id,
             state=task_state,
             agent=agent,
@@ -477,14 +472,15 @@ def poll_pending_tasks():
 
 def handle_send_message_success_response(
     a2a_response: a2a.SendMessageResponse,
-    standard_msg: TelexStandardFormatModel,
-    latest_task: DMTask,
+    standard_msg: models.TelexStandardFormatModel,
+    latest_task: models.DMTask,
     tasks_key: str,
     debug_mode: bool,
-    agent: Integration,
+    agent: models.Integration,
     return_url: str,
     channel_id: str,
     org_id: str,
+    supports_push_notifications: Optional[bool] = None
 ):
     result = a2a_response.result
     if isinstance(result, a2a.Task):
@@ -500,13 +496,14 @@ def handle_send_message_success_response(
 
         if task_state not in a2a.terminal_task_state:
             print(f"Task is in {task_state} state")
-            task_entry = DMTask(
+            task_entry = models.DMTask(
                 task_id=task_id,
                 state=task_state,
                 agent=agent,
                 return_url=return_url,
                 channel_id=channel_id,
                 org_id=org_id,
+                supports_push_notification=supports_push_notifications if supports_push_notifications else False 
             ).model_dump_json()
 
             score = datetime.utcnow().timestamp()
@@ -528,13 +525,14 @@ def handle_send_message_success_response(
                         }
                     )
 
-        task = DMTask(
+        task = models.DMTask(
             task_id=task_id,
             state=task_state,
             agent=agent,
             return_url=return_url,
             channel_id=channel_id,
             org_id=org_id,
+            supports_push_notification=supports_push_notifications if supports_push_notifications else False 
         )
         redis_client.lpush(tasks_key, task.model_dump_json())
 
@@ -561,8 +559,8 @@ def handle_send_message_success_response(
 
 def handle_send_message_error_response(
     a2a_response: a2a.SendMessageResponse,
-    standard_msg: TelexStandardFormatModel,
-    latest_task: DMTask,
+    standard_msg: models.TelexStandardFormatModel,
+    latest_task: models.DMTask,
     tasks_key: str,
 ):
     standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
@@ -575,13 +573,13 @@ def handle_send_message_error_response(
 
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
-def handle_direct_message(data):
+def handle_direct_message(data: dict[str, Any]):
     channel_id = data.get("channel_id")
     return_url = data.get("return_url")
     agent_id = data.get("agent_id")
     org_id = data.get("org_id")
 
-    standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
+    standard_msg = models.TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.is_dm = True
 
     redis_client.sadd(redis_keys.direct_message_channels, channel_id)
@@ -611,7 +609,7 @@ def handle_direct_message(data):
 
     agent_details = fetch_single_row(
         query=query,
-        model_class=Integration,
+        model_class=models.Integration,
         params=params,
     )
 
@@ -624,27 +622,13 @@ def handle_direct_message(data):
     message_text = soup.get_text()
     standard_msg.message = ""
 
-    if message_text.strip().lower().startswith("!debug"):
-        debug_command_parts = message_text.strip().split(maxsplit=1)
-        has_extra_text = len(debug_command_parts) > 1
-
-        new_debug_mode = int(not debug_mode)
-        debug_status_text = "on" if new_debug_mode else "off"
-
-        redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
-
-        standard_msg.message = (
-            f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
-        )
-        if not has_extra_text:
-            if latest_task is not None:
-                redis_client.lpush(tasks_key, latest_task.model_dump_json())
-
-            helpers.send_to_dm_channel(return_url, standard_msg)
-
-            return f"Turned {debug_status_text} debug mode"
-        else:
-            message_text = debug_command_parts[1]
+    message_text, debug_mode, should_return_early = helpers.handle_debug_command(
+        message_text, debug_mode, dm_meta_key, redis_client, standard_msg,
+        latest_task, tasks_key, return_url
+    )
+    
+    if should_return_early:
+        return f"Turned {'on' if debug_mode else 'off'} debug mode"
 
     message = a2a.Message(
         role="user",
@@ -688,8 +672,6 @@ def handle_direct_message(data):
 
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
-        print(a2a_response)
-
         if hasattr(a2a_response, "result") and a2a_response.result:
             handle_send_message_success_response(
                 a2a_response,
@@ -701,6 +683,7 @@ def handle_direct_message(data):
                 return_url,
                 channel_id,
                 org_id,
+                True
             )
 
         if hasattr(a2a_response, "error") and a2a_response.error:
@@ -766,7 +749,7 @@ def handle_processed_intervals_message(data):
     org_id = agent_details.org_id
 
     if is_dm_channel:
-        standard_msg = TelexStandardFormatModel(
+        standard_msg = models.TelexStandardFormatModel(
             message="", channel_id=channel_id, org_id=org_id, is_dm=True, media=[]
         )
 
@@ -778,6 +761,10 @@ def handle_processed_intervals_message(data):
         debug_mode = 0
 
         latest_task = None
+        if redis_client.exists(tasks_key):
+            task_id, latest_task, _, _ = (
+                helpers.process_existing_tasks(tasks_key, return_url, standard_msg)
+            )
 
         agent = helpers.complete_integration_fetch(integration=agent_details)
 
@@ -795,6 +782,7 @@ def handle_processed_intervals_message(data):
                 return_url,
                 channel_id,
                 org_id,
+                True
             )
 
         if hasattr(a2a_response, "error") and a2a_response.error:
@@ -802,17 +790,10 @@ def handle_processed_intervals_message(data):
                 a2a_response, standard_msg, latest_task, tasks_key
             )
 
-        if redis_client.exists(tasks_key):
-            task_id, latest_task, should_return_early, early_return_message = (
-                helpers.process_existing_tasks(tasks_key, return_url, standard_msg)
-            )
-            if should_return_early:
-                return early_return_message
-
         helpers.send_to_dm_channel(return_url, standard_msg)
         return "Sent return message to DM conversation"
 
-    standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
+    standard_msg = models.TelexStandardFormatModel(**data.get("message_content", {}))
     standard_msg.channel_id = channel_id
 
     organisation_id = helpers.get_organisation_id_from_channel_id(channel_id)
@@ -821,7 +802,7 @@ def handle_processed_intervals_message(data):
 
     integrations = fetch_rows(
         query=queries.fetch_integration_by_org_and_channel_id,
-        model_class=Integration,
+        model_class=models.Integration,
         params=(organisation_id, channel_id),
     )
 

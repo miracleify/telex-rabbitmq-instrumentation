@@ -1,0 +1,167 @@
+"""
+Dependency Injection Container
+Manages service instances and their dependencies
+"""
+from typing import Optional
+from datetime import datetime
+from functools import lru_cache
+
+# Import existing services and clients
+from telex_queue_processor.services.redis import get_redis_client
+from telex_queue_processor.core.database import fetch_rows, fetch_single_row
+from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.config.app_config import AppConfig
+from telex_queue_processor.config.logger import logger
+
+from telex_queue_processor.features.integration_management.service import IntegrationService
+from telex_queue_processor.features.message_processing.service import MessageService
+from telex_queue_processor.features.task_management.service import TaskService
+from telex_queue_processor.features.agent_communication.service import AgentService
+
+
+class ServiceContainer:
+    """
+    Dependency Injection Container
+    Manages service lifecycle and dependencies
+    """
+    
+    def __init__(self, config: AppConfig):
+        """
+        Initialize the container with configuration
+        
+        Args:
+            config: Application configuration
+        """
+        self.config = config
+        self._redis_client = None
+        
+        # Service instances (lazy loaded)
+        self._integration_service = None
+        self._message_service = None
+        self._task_service = None
+        self._agent_service = None
+    
+    @lru_cache(maxsize=1)
+    def get_redis_client(self):
+        """
+        Get Redis client instance (cached)
+        
+        Returns:
+            Redis client
+        """
+        if self._redis_client is None:
+            self._redis_client = get_redis_client()
+        return self._redis_client
+    
+    def get_http_client(self):
+        """
+        Get HTTP client for external requests
+        
+        Returns:
+            HTTP client
+        """
+        return http
+    
+    def get_database_functions(self):
+        """
+        Get database access functions
+        
+        Returns:
+            Tuple of (fetch_rows, fetch_single_row)
+        """
+        return fetch_rows, fetch_single_row
+    
+    def get_current_time(self) -> datetime:
+        """
+        Get current datetime (useful for testing)
+        
+        Returns:
+            Current datetime
+        """
+        return datetime.now()
+    
+    def get_integration_service(self):
+        """
+        Get IntegrationService instance (lazy loaded)
+        
+        Returns:
+            IntegrationService instance
+        """
+        if self._integration_service is None:
+            self._integration_service = IntegrationService(
+                redis_client=self.get_redis_client(),
+                database_functions=self.get_database_functions(),
+                http_client=self.get_http_client(),
+                config=self.config,
+                logger=logger
+            )
+        return self._integration_service
+    
+    def get_message_service(self):
+        """
+        Get MessageService instance (lazy loaded)
+        
+        Returns:
+            MessageService instance
+        """
+        if self._message_service is None:
+            self._message_service = MessageService(
+                redis_client=self.get_redis_client(),
+                database_functions=self.get_database_functions(),
+                http_client=self.get_http_client(),
+                config=self.config,
+                logger=logger,
+                # agent_service=self.get_agent_service(),
+                # integration_service=self.get_integration_service()
+            )
+        return self._message_service
+    
+    def get_task_service(self):
+        """
+        Get TaskService instance (lazy loaded)
+        
+        Returns:
+            TaskService instance
+        """
+        if self._task_service is None:
+            self._task_service = TaskService(
+                redis_client=self.get_redis_client(),
+                http_client=self.get_http_client(),
+                config=self.config,
+                logger=logger,
+                agent_service=self.get_agent_service()
+            )
+        return self._task_service
+    
+    def get_agent_service(self):
+        """
+        Get AgentService instance (lazy loaded)
+        
+        Returns:
+            AgentService instance
+        """
+        if self._agent_service is None:
+            self._agent_service = AgentService(
+                http_client=self.get_http_client(),
+                config=self.config,
+                logger=logger
+            )
+        return self._agent_service
+    
+    def shutdown(self):
+        """
+        Clean shutdown of all services
+        """
+        logger.info("Shutting down service container")
+        
+        # Close Redis connection if exists
+        if self._redis_client:
+            self._redis_client.close()
+        
+        # Reset all service instances
+        self._integration_service = None
+        self._message_service = None
+        self._task_service = None
+        self._agent_service = None
+
+

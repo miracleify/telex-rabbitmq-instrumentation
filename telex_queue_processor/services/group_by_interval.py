@@ -1,5 +1,6 @@
 import json
 
+
 def group_by_interval(data):
     interval_to_channel_map = {}
 
@@ -28,26 +29,30 @@ def group_by_interval(data):
 
         for prefix, settings in prefix_to_settings.items():
             interval = settings.get("interval", "")
-
             if not interval:
                 continue
 
             if interval not in interval_to_channel_map:
                 interval_to_channel_map[interval] = []
 
-            interval_to_channel_map[interval].append({
-                "channel_id": channel_id,
-                "integration_json": integration_json_url,
-                "integration_name": integration_name,
-                "webhook_endpoint": webhook_url,
-                "settings": {
-                    "urls": settings.get("urls", [])
+            interval_to_channel_map[interval].append(
+                {
+                    "channel_id": channel_id,
+                    "integration_json": integration_json_url,
+                    "integration_name": integration_name,
+                    "webhook_endpoint": webhook_url,
+                    "settings": {"urls": settings.get("urls", [])},
                 }
-            })
+            )
 
     return interval_to_channel_map
 
 
 if __name__ == "__main__":
-    data = [{'channel_id': '0192584b-a98e-7ca1-af2b-48d86cc9db62', 'integration_json_url': 'https://system-integration.telex.im/uptime.json', 'integration_name': 'Uptime Monitor', 'webhook_url': 'https://ping.telex.im/v1/webhooks/466fa3d8f5e0', 'settings': [{'prefix': '0', 'key': 'interval', 'value': 'every 1 minute'}, {'prefix': '0', 'key': 'settings', 'value': '{ "urls": ["https://facebook.comy"]}'}, {'prefix': '1', 'key': 'settings', 'value': '{"urls":["https://twitter.com"]}'}, {'prefix': '1', 'key': 'interval', 'value': 'every 30 seconds'}]}]
+    data = [
+        {
+            "channel_id": "0192584b-a98e-7ca1-af2b-48d86cc9db62",
+            "integration_json_url": "https://system-integration.telex.im/uptime.json",
+        }
+    ]
     group_by_interval(data)

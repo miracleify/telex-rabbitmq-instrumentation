@@ -34,12 +34,10 @@ import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.services.redis import get_redis_client, redis_keys
-from telex_queue_processor.services.env import validate_environment
+from telex_queue_processor.services.redis import redis_keys
+from telex_queue_processor.config.app_config import AppConfig
 
-load_dotenv()
-env_vars = validate_environment()
-
+app_config = AppConfig()
 
 class TargetURLType(Enum):
     DM = "dm"
@@ -124,7 +122,7 @@ class IntegrationManager:
         Returns:
             Integration object with agent details
         """
-        telex_encryption_key = env_vars["TELEX_ENCRYPTION_KEY"]
+        telex_encryption_key = app_config.telex_encryption_key
         org_id_partial, agent_id_partial = decrypt_api_key(api_key, telex_encryption_key)
 
         if not agent_id_partial:
@@ -252,7 +250,11 @@ class ChannelManager:
     """Manages channel operations and mappings"""
     
     def __init__(self, redis_client: Redis = None):
-        self.redis_client = redis_client or get_redis_client()
+        if redis_client is not None:
+            self.redis_client = redis_client
+        else:
+            config = AppConfig.load()
+            self.redis_client = RedisService(config).get_client()
     
     def extract_channel_id(self, channel_id: str = None, webhook_slug: str = None) -> Optional[str]:
         """

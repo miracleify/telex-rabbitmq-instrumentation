@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 
 # Import existing services and clients
-from telex_queue_processor.services.redis import get_redis_client
+from telex_queue_processor.services.redis import RedisService 
 from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.app_config import AppConfig
@@ -50,7 +50,7 @@ class ServiceContainer:
             Redis client
         """
         if self._redis_client is None:
-            self._redis_client = get_redis_client()
+            self._redis_client = RedisService(self.config).get_client()
         return self._redis_client
     
     def get_http_client(self):

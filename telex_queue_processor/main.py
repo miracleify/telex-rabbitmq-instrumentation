@@ -1,14 +1,12 @@
 from celery import Celery
 from datetime import timedelta
 from typing import Optional, Any, Dict
-from dotenv import load_dotenv
 
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.config.container import ServiceContainer
 from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.logger import logger
 
-load_dotenv()
 config = AppConfig()
 container = ServiceContainer(config)
 

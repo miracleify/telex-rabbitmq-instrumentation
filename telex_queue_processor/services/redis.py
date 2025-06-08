@@ -1,24 +1,37 @@
-import os
 import redis
 from telex_queue_processor.config.logger import logger
-
-def get_redis_client():
-    try:
-        redis_port = int(os.getenv("REDIS_PORT", 6379))
-        redis_db = int(os.getenv("REDIS_DB", 0))
-
-        return redis.Redis(
-            host="localhost",
-            port=redis_port,
-            db=redis_db,
-            decode_responses=True,  # Add this if you want strings instead of bytes
-        )
-    except (TypeError, ValueError) as e:
-        logger.error(f"Error initializing Redis client: {e}")
-        raise RuntimeError(f"Invalid Redis configuration: {e}")
+from telex_queue_processor.config.app_config import AppConfig
 
 
-class _RedisKeys:
+class RedisService:
+    """
+    Manages Redis client connections and configuration
+    """
+
+    def __init__(self, config: AppConfig):
+        try:
+            redis_port = int(config.redis_port)
+            redis_db = int(config.redis_db)
+            redis_host = config.redis_url or "localhost"
+
+            self.client = redis.Redis(
+                host=redis_host,
+                port=redis_port,
+                db=redis_db,
+                decode_responses=True,  # Return strings instead of bytes
+            )
+        except (TypeError, ValueError) as e:
+            logger.error(f"Error initializing Redis client: {e}")
+            raise RuntimeError(f"Invalid Redis configuration: {e}")
+
+    def get_client(self) -> redis.Redis:
+        return self.client
+
+
+class RedisKeys:
+    """
+    Centralized Redis key constants
+    """
     direct_message_channels = "direct_message_channels"
     channel_id_org_id_mapping = "channel_id_org_id_mapping"
     integration_schedule = "integration_schedule"
@@ -30,7 +43,4 @@ class _RedisKeys:
     task_list = "task_list"
 
 
-redis_keys = _RedisKeys()
-
-
-__all__ = ["redis_keys", "get_redis_client"]
+redis_keys = RedisKeys()

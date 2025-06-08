@@ -1,11 +1,13 @@
 """
 Centralized application configuration
 """
+
 import os
 from typing import Optional
 from dataclasses import dataclass
-from telex_queue_processor.services.env import validate_environment
+from dotenv import load_dotenv
 
+load_dotenv()
 
 @dataclass
 class AppConfig:
@@ -13,25 +15,37 @@ class AppConfig:
     Application configuration container
     Centralizes all environment variables and settings
     """
-    
+
     def __init__(self):
         """Initialize configuration from environment variables"""
-        env_vars = validate_environment()
-        
+        self.env_vars = self._validate_environment()
+
         # Celery Configuration
-        self.celery_broker_url: str = env_vars["CELERY_BROKER_URL"]
-        self.celery_backend_url: str = env_vars["CELERY_BACKEND_URL"]
-        self.main_queue: str = env_vars["MAIN_QUEUE"]
-        
+        self.celery_broker_url: str = self.env_vars["CELERY_BROKER_URL"]
+        self.celery_backend_url: str = self.env_vars["CELERY_BACKEND_URL"]
+        self.main_queue: str = self.env_vars["MAIN_QUEUE"]
+
         # Application Environment
-        self.app_env: str = env_vars["APP_ENV"]
-        
-        # Database Configuration (if you have DB config in env)
-        self.database_url: Optional[str] = env_vars.get("DATABASE_URL")
-        
-        # Redis Configuration (if separate from Celery)
-        self.redis_url: Optional[str] = env_vars.get("REDIS_URL")
-        
+        self.app_env: str = self.env_vars["APP_ENV"]
+
+        # Database Configuration
+        self.database_url: Optional[str] = self.env_vars.get("DATABASE_URL")
+
+        # Redis Configuration
+        self.redis_url: Optional[str] = self.env_vars.get("REDIS_URL")
+        self.redis_port: str = self.env_vars["REDIS_PORT"]
+        self.redis_db: str = self.env_vars["REDIS_DB"]
+
+        # Concurrency Settings
+        self.main_queue_concurrency: str = self.env_vars["MAIN_QUEUE_CONCURRENCY"]
+        self.processed_intervals_queue: str = self.env_vars["PROCESSED_INTERVALS_QUEUE"]
+        self.processed_intervals_queue_concurrency: str = self.env_vars[
+            "PROCESSED_INTERVALS_QUEUE_CONCURRENCY"
+        ]
+
+        # Encryption Key
+        self.telex_encryption_key: str = self.env_vars["TELEX_ENCRYPTION_KEY"]
+
         # Agent URLs
         self.agent_urls = {
             "ca": "https://system-integration.telex.im/chessagent",
@@ -40,64 +54,97 @@ class AppConfig:
             "mindsdb": "https://system-integration.telex.im/agents/mindsdb",
             "marvin": "https://system-integration.telex.im/agents/marvin",
         }
-        
+
         # Push Notification Configuration
-        self.ping_environment = "ping.staging" if self.app_env == "staging" else "ping"
+        self.ping_environment = (
+            "ping.staging" if self.app_env == "staging" else "ping"
+        )
         self.ping_base_url = f"https://{self.ping_environment}.telex.im"
-        
+
         # Task Configuration
         self.max_workers: int = int(os.getenv("MAX_WORKERS", "100"))
         self.task_poll_interval: int = int(os.getenv("TASK_POLL_INTERVAL", "5"))
-        
+
         # Integration Configuration
-        self.integration_refetch_interval: int = int(os.getenv("INTEGRATION_REFETCH_INTERVAL", "60"))
-        self.integration_execute_interval: int = int(os.getenv("INTEGRATION_EXECUTE_INTERVAL", "60"))
-        
+        self.integration_refetch_interval: int = int(
+            os.getenv("INTEGRATION_REFETCH_INTERVAL", "60")
+        )
+        self.integration_execute_interval: int = int(
+            os.getenv("INTEGRATION_EXECUTE_INTERVAL", "60")
+        )
+
         # Timezone
         self.timezone: str = "Africa/Lagos"
-        
+
         # Logging Configuration
         self.log_level: str = os.getenv("LOG_LEVEL", "INFO")
-        
+
+    @staticmethod
+    def _validate_environment() -> dict:
+        """Ensure all required environment variables are set"""
+        required_vars = {
+            "CELERY_BROKER_URL": os.getenv("CELERY_BROKER_URL"),
+            "CELERY_BACKEND_URL": os.getenv("CELERY_BACKEND_URL"),
+            "MAIN_QUEUE": os.getenv("MAIN_QUEUE"),
+            "PROCESSED_INTERVALS_QUEUE": os.getenv("PROCESSED_INTERVALS_QUEUE"),
+            "REDIS_PORT": os.getenv("REDIS_PORT"),
+            "REDIS_DB": os.getenv("REDIS_DB"),
+            "APP_ENV": os.getenv("APP_ENV"),
+            "MAIN_QUEUE_CONCURRENCY": os.getenv("MAIN_QUEUE_CONCURRENCY"),
+            "PROCESSED_INTERVALS_QUEUE_CONCURRENCY": os.getenv(
+                "PROCESSED_INTERVALS_QUEUE_CONCURRENCY"
+            ),
+            "TELEX_ENCRYPTION_KEY": os.getenv("TELEX_ENCRYPTION_KEY"),
+        }
+
+        missing_vars = [key for key, value in required_vars.items() if value is None]
+
+        if missing_vars:
+            raise RuntimeError(
+                f"Missing required environment variables: {', '.join(missing_vars)}"
+            )
+
+        return required_vars
+
     @property
     def is_production(self) -> bool:
         """Check if running in production environment"""
         return self.app_env.lower() == "production"
-    
+
     @property
     def is_staging(self) -> bool:
         """Check if running in staging environment"""
         return self.app_env.lower() == "staging"
-    
+
     @property
     def is_development(self) -> bool:
         """Check if running in development environment"""
         return self.app_env.lower() in ["development", "dev", "local"]
-    
+
     def get_ping_return_url(self, channel_id: str) -> str:
         """
         Get the ping return URL for a given channel
-        
+
         Args:
             channel_id: The channel ID
-            
+
         Returns:
             Formatted ping return URL
         """
         return f"{self.ping_base_url}/v1/a2a/return/{channel_id}"
-    
+
     def get_agent_url(self, agent_name: str) -> Optional[str]:
         """
         Get agent URL by name
-        
+
         Args:
             agent_name: Name of the agent
-            
+
         Returns:
             Agent URL or None if not found
         """
         return self.agent_urls.get(agent_name)
-    
+
     def __repr__(self) -> str:
         """String representation of config (excluding sensitive data)"""
         return f"AppConfig(app_env={self.app_env}, main_queue={self.main_queue})"

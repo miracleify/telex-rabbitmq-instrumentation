@@ -668,6 +668,9 @@ def handle_direct_message(data: dict[str, Any]):
         rpc_request.params.configuration = configuration
 
         rq_obj = rpc_request.model_dump()
+
+        helpers.agent_log_entry(channel_id, "REQUEST", rq_obj)
+
         res = requests.post(agent.base_url, json=rq_obj)
 
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
@@ -685,6 +688,8 @@ def handle_direct_message(data: dict[str, Any]):
                 org_id,
                 True
             )
+
+        helpers.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             handle_send_message_error_response(

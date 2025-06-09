@@ -759,6 +759,7 @@ def handle_processed_intervals_message(data):
         )
 
         a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
+        helpers.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
 
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
         dm_meta_key = redis_keys.channel_meta_prefix + channel_id
@@ -789,6 +790,8 @@ def handle_processed_intervals_message(data):
                 org_id,
                 True
             )
+
+
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             handle_send_message_error_response(

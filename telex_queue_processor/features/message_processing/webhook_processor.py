@@ -16,18 +16,18 @@ from telex_queue_processor.core.helpers import (
     ResponseManager,
     TaskManager,
     MessageSender,
-    IntegrationManager,
+    IntegrationManager
 )
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
 
-    def __init__(self, redis_client: Redis, http_client, config, logger):
+    def __init__(self, redis_client: Redis, http_client, integration_manager: IntegrationManager, config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
-        self.integration_manager = IntegrationManager(http_client)
+        self.integration_manager = integration_manager
         self.response_manager = ResponseManager(redis_client=redis_client)
         self.message_sender = MessageSender(http_client)
         self.task_manager = TaskManager(

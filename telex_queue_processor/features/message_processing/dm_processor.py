@@ -20,7 +20,7 @@ from telex_queue_processor.models.integrations import (
     Integration,
 )
 from telex_queue_processor.models import a2a
-from telex_queue_processor.core.database import fetch_single_row
+from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.redis import redis_keys
 import telex_queue_processor.queries.integrations as queries
 from telex_queue_processor.core.helpers import (
@@ -36,17 +36,18 @@ from telex_queue_processor.core.helpers import (
 class DMProcessor:
     """Processes direct messages to agents"""
 
-    def __init__(self, redis_client: Redis, http_client, config, logger):
+    def __init__(self, redis_client: Redis,  db_service: DatabaseService, http_client, integration_manager: IntegrationManager,config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
 
-        self.integration_manager = IntegrationManager(http_client=http_client)
+        self.integration_manager = integration_manager
         self.message_sender = MessageSender(http_client=http_client, logger=logger)
         self.task_manager = TaskManager(redis_client=redis_client, message_sender=self.message_sender)
         self.debug_manager = DebugManager(redis_client=redis_client, message_sender=self.message_sender)
         self.response_manager = ResponseManager(redis_client=redis_client)
+        self.db_service = db_service
 
     def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
@@ -76,7 +77,6 @@ class DMProcessor:
 
             # Mark channel as DM channel
             self.redis_client.sadd(redis_keys.direct_message_channels, channel_id)
-
             # Set up Redis keys
             tasks_key = redis_keys.channel_tasks_prefix + channel_id
             dm_meta_key = redis_keys.channel_meta_prefix + channel_id
@@ -95,7 +95,7 @@ class DMProcessor:
                 debug_mode = int(
                     self.redis_client.hget(dm_meta_key, redis_keys.debug_mode)
                 )
-
+            print("debug mode", debug_mode)
             # Fetch agent details
             agent = self._fetch_agent_details(agent_id, org_id)
             if not agent:
@@ -149,7 +149,7 @@ class DMProcessor:
         )
         params = (agent_id, org_id) if org_id else (agent_id,)
 
-        agent_details = fetch_single_row(
+        agent_details = self.db_service.fetch_single_row(
             query=query,
             model_class=Integration,
             params=params,
@@ -253,7 +253,7 @@ class DMProcessor:
         url = f"https://{environment}.telex.im/v1/a2a/return/{channel_id}"
 
         # Get API key
-        api_key_obj = fetch_single_row(
+        api_key_obj = self.db_service.fetch_single_row(
             query=queries.fetch_api_key, model_class=None, params=(channel_id,)
         )
         api_key = api_key_obj.get("telex_api_key") if api_key_obj else None

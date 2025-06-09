@@ -19,8 +19,6 @@ from telex_queue_processor.models.integrations import (
     MessageType,
     BotProfile,
     DMTask,
-    blocking_task_state,
-    paused_task_state,
 )
 from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
@@ -31,10 +29,10 @@ from telex_queue_processor.queries.integrations import (
     fetch_channel_id_by_webhook_slug,
 )
 import telex_queue_processor.models.a2a as a2a
-from telex_queue_processor.core.database import fetch_single_row
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.services.redis import redis_keys
+from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
 
 app_config = AppConfig()
@@ -48,10 +46,11 @@ class TargetURLType(Enum):
 class IntegrationManager:
     """Manages integration fetching and completion"""
     
-    def __init__(self, http_client=None, cache_ttl: int = 300, cache_maxsize: int = 10_000):
+    def __init__(self, db_service: DatabaseService, http_client=None, cache_ttl: int = 300, cache_maxsize: int = 10_000):
         self.http_client = http_client or http
         self.cache = TTLCache(maxsize=cache_maxsize, ttl=cache_ttl)
         self.logger = logger
+        self.db_service = db_service
     
     def complete_integration_fetch(self, integration: Integration) -> Integration:
         """
@@ -131,7 +130,7 @@ class IntegrationManager:
         agent_id = f"%{agent_id_partial}"
         org_id = f"%{org_id_partial}"
 
-        agent_details = fetch_single_row(
+        agent_details = self.db_service.fetch_single_row(
             query=fetch_agent_details_by_agent_and_org_id,
             model_class=Integration,
             params=(agent_id, org_id),
@@ -276,7 +275,7 @@ class ChannelManager:
         channel_id = self.redis_client.hget(redis_keys.webhook_to_channel_mapping, webhook_slug)
 
         if not channel_id:
-            row = fetch_single_row(
+            row = self.db_service.fetch_single_row(
                 query=fetch_channel_id_by_webhook_slug, params=(webhook_slug,)
             )
             if row:
@@ -302,7 +301,7 @@ class ChannelManager:
         if org_id:
             return org_id
 
-        result = fetch_single_row(fetch_organisation_id_by_channel_id, params=(channel_id,))
+        result = self.db_service.fetch_single_row(fetch_organisation_id_by_channel_id, params=(channel_id,))
         if result:
             organisation_id = result["organisation_id"]
             self.redis_client.hset(
@@ -311,7 +310,7 @@ class ChannelManager:
             return organisation_id
 
         # dm channel
-        result = fetch_single_row(fetch_org_id_by_dm_channel_id, params=(channel_id,))
+        result = self.db_service.fetch_single_row(fetch_org_id_by_dm_channel_id, params=(channel_id,))
         if result:
             org_id = result["org_id"]
             self.redis_client.sadd(redis_keys.direct_message_channels, channel_id)
@@ -343,10 +342,10 @@ class TaskManager:
         """
         latest_task = DMTask.model_validate_json(self.redis_client.lpop(tasks_key))
 
-        if latest_task.state in paused_task_state(latest_task):
+        if latest_task.is_in_paused_state:
             task_id = latest_task.task_id
             return task_id, latest_task, False, None
-        elif latest_task.state in blocking_task_state(latest_task):
+        elif latest_task.is_in_blocking_state:
             self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
             standard_msg.state = latest_task.state
             standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
@@ -559,123 +558,3 @@ class LoggingManager:
             file.write("\n\n")
 
 
-# Convenience functions that maintain backward compatibility
-def complete_integration_fetch(integration: Integration) -> Integration:
-    """Backward compatibility wrapper"""
-    manager = IntegrationManager()
-    return manager.complete_integration_fetch(integration)
-
-
-def send_to_dm_channel(target_url: str, standard_msg: TelexStandardFormatModel):
-    """Backward compatibility wrapper"""
-    sender = MessageSender()
-    return sender.send_to_dm_channel(target_url, standard_msg)
-
-
-def send_to_telex_channel(target_url: str, standard_msg: TelexStandardFormatModel, agent_details: Integration = None):
-    """Backward compatibility wrapper"""
-    sender = MessageSender()
-    return sender.send_to_telex_channel(target_url, standard_msg, agent_details)
-
-
-def extract_channel_id(channel_id: str = None, webhook_slug: str = None) -> Optional[str]:
-    """Backward compatibility wrapper"""
-    manager = ChannelManager()
-    return manager.extract_channel_id(channel_id, webhook_slug)
-
-
-def get_organisation_id_from_channel_id(channel_id: str) -> Optional[str]:
-    """Backward compatibility wrapper"""
-    manager = ChannelManager()
-    return manager.get_organisation_id_from_channel_id(channel_id)
-
-
-def get_agent_details_from_api_key(api_key: str) -> Integration:
-    """Backward compatibility wrapper"""
-    manager = IntegrationManager()
-    return manager.get_agent_details_from_api_key(api_key)
-
-
-def handle_debug_command(
-    message_text: str,
-    debug_mode: int,
-    dm_meta_key: str,
-    redis_client: Redis,
-    standard_msg: TelexStandardFormatModel,
-    latest_task: DMTask,
-    tasks_key: str,
-    return_url: str,
-) -> Tuple[str, int, bool]:
-    """Backward compatibility wrapper"""
-    manager = DebugManager(redis_client)
-    return manager.handle_debug_command(
-        message_text, debug_mode, dm_meta_key, standard_msg, latest_task, tasks_key, return_url
-    )
-
-
-def process_existing_tasks(
-    tasks_key: str, return_url: str, standard_msg: TelexStandardFormatModel
-) -> Tuple[Optional[str], Optional[DMTask], bool, Optional[str]]:
-    """Backward compatibility wrapper"""
-    manager = TaskManager()
-    return manager.process_existing_tasks(tasks_key, return_url, standard_msg)
-
-
-def handle_send_message_success_response(
-    a2a_response: a2a.SendMessageResponse,
-    standard_msg: TelexStandardFormatModel,
-    latest_task: DMTask,
-    tasks_key: str,
-    debug_mode: bool,
-    agent: Integration,
-    return_url: str,
-    channel_id: str,
-    org_id: str,
-    supports_push_notifications: Optional[bool] = None
-):
-    """Backward compatibility wrapper"""
-    manager = ResponseManager()
-    return manager.handle_send_message_success_response(
-        a2a_response, standard_msg, latest_task, tasks_key, debug_mode,
-        agent, return_url, channel_id, org_id, supports_push_notifications
-    )
-
-
-def handle_send_message_error_response(
-    a2a_response: a2a.SendMessageResponse,
-    standard_msg: TelexStandardFormatModel,
-    latest_task: DMTask,
-    tasks_key: str,
-):
-    """Backward compatibility wrapper"""
-    manager = ResponseManager()
-    return manager.handle_send_message_error_response(a2a_response, standard_msg, latest_task, tasks_key)
-
-
-def agent_log_entry(channel_id: str, label: str, data: Any):
-    """Backward compatibility wrapper"""
-    LoggingManager.agent_log_entry(channel_id, label, data)
-
-
-def get_target_url(return_url: str, url_type: TargetURLType = TargetURLType.WEBHOOK) -> str:
-    """Backward compatibility wrapper"""
-    return URLManager.get_target_url(return_url, url_type)
-
-
-# Main execution for testing
-if __name__ == "__main__":
-    integration_manager = IntegrationManager()
-    
-    integration_a = Integration(
-        channel_id="",
-        json_url="https://profanity-checker-omega.vercel.app/api/integration",
-    )
-    integration_b = Integration(
-        channel_id="", 
-        json_url="https://fakeintegration.com/integration.json"
-    )
-
-    integration_manager.complete_integration_fetch(integration_a)
-    integration_manager.complete_integration_fetch(integration_b)
-
-    print(integration_a, integration_b)

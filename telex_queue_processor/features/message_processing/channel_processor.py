@@ -9,26 +9,29 @@ from bs4 import BeautifulSoup
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import MessageProcessingError, ChannelNotFoundError
 from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration
-from telex_queue_processor.core.database import fetch_rows, fetch_single_row
-from telex_queue_processor.core.helpers import extract_channel_id, send_to_telex_channel
+from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.redis import redis_keys
+from telex_queue_processor.core.helpers import ChannelManager
 from telex_queue_processor.services.sequential_processing import (
     modify_message_in_chain,
     group_integrations_by_type
 )
 from telex_queue_processor.services.parallel_processing import send_to_integrations
 import telex_queue_processor.queries.integrations as queries
+from telex_queue_processor.config.app_config import AppConfig
 
+app_config = AppConfig()
 
 class ChannelProcessor:
     """Processes channel messages (both webhook and user messages)"""
     
-    def __init__(self, redis_client, http_client, database_functions, config, logger):
+    def __init__(self, redis_client, db_service: DatabaseService, http_client, config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
-        self.fetch_rows, self.fetch_single_row = database_functions
+        self.db_service = db_service
         self.config = config
         self.logger = logger
+        self.channel_manager = ChannelManager(redis_client)
     
     def process_channel_message(self, data: Dict[str, Any]) -> str:
         """
@@ -46,7 +49,7 @@ class ChannelProcessor:
                 raise MessageProcessingError(f"Invalid data type received: {type(data)}")
             
             # Extract channel ID
-            channel_id = extract_channel_id(
+            channel_id = self.channel_manager.extract_channel_id(
                 data.get("channel_id"), data.get("webhook_slug")
             )
             
@@ -78,7 +81,7 @@ class ChannelProcessor:
             standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
             
             # Send modified message back to channel
-            send_to_telex_channel(return_url, standard_msg)
+            self.channel_manager.send_to_telex_channel(return_url, standard_msg)
             
             # Send to output and interval integrations
             send_to_integrations(
@@ -98,7 +101,7 @@ class ChannelProcessor:
         
         if not org_id:
             # Query database
-            org_channel = self.fetch_single_row(
+            org_channel = self.db_service.fetch_single_row(
                 query=queries.fetch_organisation_id_by_channel_id,
                 model_class=None,
                 params=(channel_id,),
@@ -115,7 +118,7 @@ class ChannelProcessor:
     
     def _fetch_channel_integrations(self, org_id: str, channel_id: str):
         """Fetch integrations for the given organization and channel"""
-        integrations = self.fetch_rows(
+        integrations = self.db_service.fetch_rows(
             query=queries.fetch_integration_by_org_and_channel_id,
             model_class=Integration,
             params=(org_id, channel_id),

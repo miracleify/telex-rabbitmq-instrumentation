@@ -20,8 +20,9 @@ class RedisService:
                 db=redis_db,
                 decode_responses=True,  # Return strings instead of bytes
             )
+            logger.info("✅ RedisService initialized with AppConfig.")
         except (TypeError, ValueError) as e:
-            logger.error(f"Error initializing Redis client: {e}")
+            logger.error(f"❌ Error initializing Redis client: {e}")
             raise RuntimeError(f"Invalid Redis configuration: {e}")
 
     def get_client(self) -> redis.Redis:
@@ -41,6 +42,7 @@ class RedisKeys:
     channel_meta_prefix = "channel_meta_"
     debug_mode = "debug_mode"
     task_list = "task_list"
+    downstream_agent_tasks_prefix = "agent:tasks:"
 
 
 redis_keys = RedisKeys()

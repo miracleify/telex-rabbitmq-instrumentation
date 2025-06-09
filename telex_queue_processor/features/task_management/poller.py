@@ -13,17 +13,19 @@ from telex_queue_processor.shared.exceptions import TaskManagementError, TaskNot
 from telex_queue_processor.models.integrations import DMTask, TelexStandardFormatModel
 from telex_queue_processor.models import a2a
 from telex_queue_processor.services.redis import redis_keys
-from telex_queue_processor.core.helpers import send_to_dm_channel
+from telex_queue_processor.core.helpers import (
 
-
+    IntegrationManager
+)
 class TaskPoller:
     """Polls and updates pending tasks"""
     
-    def __init__(self, redis_client, http_client, config, logger):
+    def __init__(self, redis_client, http_client, integration_manager: IntegrationManager, config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
+        self.integration_manager = integration_manager
     
     def poll_and_update_pending_tasks(self) -> str:
         """
@@ -147,4 +149,4 @@ class TaskPoller:
         
         # Send response if there's a return URL
         if return_url:
-            send_to_dm_channel(return_url, standard_msg)
+            self.integration_manager.send_to_dm_channel(return_url, standard_msg)

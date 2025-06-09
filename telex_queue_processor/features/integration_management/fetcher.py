@@ -12,7 +12,6 @@ from cronsim import CronSim
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import IntegrationError, IntegrationFetchError
 from telex_queue_processor.models.integrations import Integration
-from telex_queue_processor.core.database import fetch_rows
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.services.parallel_processing import complete_integration_fetch_in_parallel
 import telex_queue_processor.queries.integrations as queries
@@ -21,11 +20,11 @@ import telex_queue_processor.queries.integrations as queries
 class IntegrationFetcher:
     """Fetches integration data and processes it"""
     
-    def __init__(self, redis_client, database_functions, config, logger):
+    def __init__(self, redis_client, db_service, config, logger):
         self.redis_client = redis_client
-        self.fetch_rows, self.fetch_single_row = database_functions
         self.config = config
         self.logger = logger
+        self.db_service = db_service
     
     def fetch_and_process_integrations(self, limit: Optional[int] = None) -> Tuple[List[dict], int]:
         """
@@ -87,13 +86,13 @@ class IntegrationFetcher:
     def _fetch_integration_rows(self, limit: Optional[int] = None) -> List[Integration]:
         """Fetch integration rows from database"""
         if limit:
-            rows = self.fetch_rows(
+            rows = self.db_service.fetch_rows(
                 query=queries.fetch_interval_integrations_with_limit,
                 params=(limit,),
                 model_class=Integration,
             )
         else:
-            rows = self.fetch_rows(
+            rows = self.db_service.fetch_rows(
                 query=queries.fetch_interval_integrations, 
                 model_class=Integration
             )

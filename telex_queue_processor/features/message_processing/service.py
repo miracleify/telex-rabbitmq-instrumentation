@@ -12,24 +12,24 @@ from telex_queue_processor.features.message_processing.dm_processor import DMPro
 from telex_queue_processor.features.message_processing.channel_processor import ChannelProcessor
 from telex_queue_processor.features.message_processing.webhook_processor import WebhookProcessor
 from telex_queue_processor.services.redis import redis_keys
-from telex_queue_processor.core.helpers import IntegrationManager, extract_channel_id
+from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.core.helpers import IntegrationManager
 
 class MessageService:
     """Main service for processing different types of messages"""
     
-    def __init__(self, redis_client: Redis, database_functions, http_client, config, logger):
+    def __init__(self, redis_client: Redis, integration_manager: IntegrationManager, db_service: DatabaseService, http_client, config, logger):
         self.redis_client = redis_client
-        self.database_functions = database_functions
         self.http_client = http_client
         self.config = config
         self.logger = logger
         
-        self.integration_manager = IntegrationManager(http_client)
-        self.dm_processor = DMProcessor(redis_client, http_client, config, logger)
+        self.integration_manager = integration_manager
+        self.dm_processor = DMProcessor(redis_client, db_service, http_client,  integration_manager, config, logger)
         self.channel_processor = ChannelProcessor(
-            redis_client, http_client, database_functions, config, logger
+            redis_client, http_client, db_service, config, logger
         )
-        self.webhook_processor = WebhookProcessor(redis_client, http_client, config, logger)
+        self.webhook_processor = WebhookProcessor(redis_client, http_client, integration_manager, config, logger)
     
     def process_new_message(self, data: Dict[str, Any]) -> str:
         """
@@ -80,7 +80,7 @@ class MessageService:
             Success message
         """
         try:
-            channel_id = extract_channel_id(
+            channel_id = self.integration_manager.extract_channel_id(
                 data.get("channel_id"), data.get("webhook_slug")
             )
             api_key = data.get("api_key")

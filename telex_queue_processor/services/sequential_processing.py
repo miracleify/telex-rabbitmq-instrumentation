@@ -1,12 +1,17 @@
 from typing import List, Optional, Tuple
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import complete_integration_fetch
+from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     Integration,
 )
 
+config = AppConfig()
+db_service = DatabaseService(config)
+integration_manager = IntegrationManager(db_service)
 
 def group_integrations_by_type(
     integrations: List[Integration],
@@ -16,7 +21,7 @@ def group_integrations_by_type(
     output_integrations = []
 
     for integration in integrations:
-        integration = complete_integration_fetch(integration)
+        integration = integration_manager.complete_integration_fetch(integration)
 
         if integration.type == "modifier":
             modifier_integrations.append(integration)

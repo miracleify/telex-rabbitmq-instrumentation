@@ -8,12 +8,16 @@ from telex_queue_processor.models.integrations import (
     IntegrationPayload,
     TelexStandardFormatModel,
 )
-from telex_queue_processor.core.helpers import complete_integration_fetch
-from functools import partial
-from cachetools import TTLCache
+from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.config.app_config import AppConfig
 import requests
 import json
 import os
+
+config = AppConfig()
+db_service = DatabaseService(config)
+integration_manager = IntegrationManager(db_service)
 
 
 def get_timeout() -> int:
@@ -65,7 +69,7 @@ def complete_integration_fetch_in_parallel(
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         # Submit all tasks
         future_to_integration = {
-            executor.submit(complete_integration_fetch, integration): integration
+            executor.submit(integration_manager.complete_integration_fetch, integration): integration
             for integration in integrations
         }
 

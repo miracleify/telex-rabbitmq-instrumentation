@@ -13,16 +13,17 @@ from telex_queue_processor.shared.exceptions import AgentCommunicationError, Age
 from telex_queue_processor.shared.constants import CHESS_MOVE_PATTERN, AGENT_URLS
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.models import a2a
-from telex_queue_processor.core.helpers import send_to_telex_channel, send_to_dm_channel
+from telex_queue_processor.core.helpers import IntegrationManager
 
 
 class AgentService:
     """Handles communication with external agents"""
     
-    def __init__(self, http_client, config, logger):
+    def __init__(self, http_client, integration_manager: IntegrationManager, config, logger):
         self.http_client = http_client
         self.config = config
         self.logger = logger
+        self.integration_manager = integration_manager
     
     def handle_chess_move(self, text: str, agents: Dict[str, str], channel_id: str, 
                          standard_msg: TelexStandardFormatModel, return_url: str) -> None:
@@ -81,7 +82,7 @@ class AgentService:
                     }]
             
             # Send response
-            send_to_telex_channel(return_url, standard_msg)
+            self.integration_manager.send_to_telex_channel(return_url, standard_msg)
             
         except Exception as e:
             self.logger.error(f"Error handling chess move: {e}")
@@ -120,7 +121,7 @@ class AgentService:
 Sending the following request to the debug agent
 {model_json_string}
 """
-            send_to_telex_channel(return_url, standard_msg)
+            self.integration_manager.send_to_telex_channel(return_url, standard_msg)
             
             # Send request to debug agent
             response = self.http_client.post(agent_url, json=rpc_request.model_dump())
@@ -130,7 +131,7 @@ Sending the following request to the debug agent
 The debug agent responded with the following
 {json.dumps(json.loads(response.text), indent=8)}
 """
-            send_to_telex_channel(return_url, standard_msg)
+            self.integration_manager.send_to_telex_channel(return_url, standard_msg)
             
         except Exception as e:
             self.logger.error(f"Error handling debug agent: {e}")

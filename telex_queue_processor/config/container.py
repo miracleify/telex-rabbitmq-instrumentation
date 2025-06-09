@@ -8,7 +8,7 @@ from functools import lru_cache
 
 # Import existing services and clients
 from telex_queue_processor.services.redis import RedisService 
-from telex_queue_processor.core.database import fetch_rows, fetch_single_row
+from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.custom_requests import http
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.config.logger import logger
@@ -17,7 +17,7 @@ from telex_queue_processor.features.integration_management.service import Integr
 from telex_queue_processor.features.message_processing.service import MessageService
 from telex_queue_processor.features.task_management.service import TaskService
 from telex_queue_processor.features.agent_communication.service import AgentService
-
+from telex_queue_processor.core.helpers import IntegrationManager
 
 class ServiceContainer:
     """
@@ -37,9 +37,11 @@ class ServiceContainer:
         
         # Service instances (lazy loaded)
         self._integration_service = None
+        self._integration_manager = None
         self._message_service = None
         self._task_service = None
         self._agent_service = None
+        self._database_service = None
     
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -61,15 +63,15 @@ class ServiceContainer:
             HTTP client
         """
         return http
-    
-    def get_database_functions(self):
+
+    @lru_cache(maxsize=1)
+    def get_database_service(self) -> DatabaseService:
         """
-        Get database access functions
-        
-        Returns:
-            Tuple of (fetch_rows, fetch_single_row)
+        Get DatabaseService instance (lazy loaded)
         """
-        return fetch_rows, fetch_single_row
+        if self._database_service is None:
+            self._database_service = DatabaseService(self.config)
+        return self._database_service
     
     def get_current_time(self) -> datetime:
         """
@@ -90,12 +92,22 @@ class ServiceContainer:
         if self._integration_service is None:
             self._integration_service = IntegrationService(
                 redis_client=self.get_redis_client(),
-                database_functions=self.get_database_functions(),
+                db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
                 config=self.config,
                 logger=logger
             )
         return self._integration_service
+    
+    def get_integration_manager(self):
+        """
+        Get IntegrationManager instance (lazy loaded)
+
+        Returns:
+            IntegrationManger instance
+        """
+        if self._integration_manager is None:
+            self._integration_manager = IntegrationManager(db_service=self.get_database_service(), http_client=self.get_http_client())
     
     def get_message_service(self):
         """
@@ -107,7 +119,8 @@ class ServiceContainer:
         if self._message_service is None:
             self._message_service = MessageService(
                 redis_client=self.get_redis_client(),
-                database_functions=self.get_database_functions(),
+                integration_manager=self.get_integration_manager(),
+                db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
                 config=self.config,
                 logger=logger,

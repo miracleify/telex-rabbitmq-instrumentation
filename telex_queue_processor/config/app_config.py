@@ -7,8 +7,6 @@ from typing import Optional
 from dataclasses import dataclass
 from dotenv import load_dotenv
 
-load_dotenv()
-
 @dataclass
 class AppConfig:
     """
@@ -16,9 +14,9 @@ class AppConfig:
     Centralizes all environment variables and settings
     """
 
-    def __init__(self):
+    def __init__(self, env_path=".env"):
         """Initialize configuration from environment variables"""
-        self.env_vars = self._validate_environment()
+        self.env_vars = self._validate_environment(env_path)
 
         # Celery Configuration
         self.celery_broker_url: str = self.env_vars["CELERY_BROKER_URL"]
@@ -84,7 +82,11 @@ class AppConfig:
         self.log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
     @staticmethod
-    def _validate_environment() -> dict:
+    def _validate_environment(env_path) -> dict:
+        loaded = load_dotenv(env_path)
+        if not loaded:
+            raise ValueError("cannot load .env path")
+            
         """Ensure all required environment variables are set"""
         required_vars = {
             "CELERY_BROKER_URL": os.getenv("CELERY_BROKER_URL"),

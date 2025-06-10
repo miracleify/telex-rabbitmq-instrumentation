@@ -175,3 +175,6 @@ class IntegrationFetcher:
                     redis_keys.integration_schedule, existing_entries_map[chan_id]
                 )
                 self.logger.info(f"Removed deactivated integration for channel: {chan_id}")
+
+
+

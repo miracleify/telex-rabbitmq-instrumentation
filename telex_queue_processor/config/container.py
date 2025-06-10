@@ -145,6 +145,8 @@ class ServiceContainer:
             self._task_service = TaskService(
                 redis_client=self.get_redis_client(),
                 http_client=self.get_http_client(),
+                db_service=self.get_database_service(),
+                integration_manager=self.get_integration_manager(),
                 config=self.config,
                 logger=logger,
                 # agent_service=self.get_agent_service()

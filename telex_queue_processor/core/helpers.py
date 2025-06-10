@@ -6,9 +6,10 @@ message sending, and task processing
 
 import os
 import json
+from uuid import uuid4
 from enum import Enum
 import datetime
-from typing import Optional, Tuple, Dict, Any
+from typing import Optional, Tuple, Dict, Any, List
 from cachetools import TTLCache
 from redis import Redis
 
@@ -252,10 +253,11 @@ class ChannelManager:
     def __init__(self, db_service: DatabaseService, redis_client: Redis = None, ):
         if redis_client is not None:
             self.redis_client = redis_client
-            self.db_service = db_service
         else:
             config = AppConfig.load()
             self.redis_client = RedisService(config).get_client()
+        
+        self.db_service = db_service
     
     def extract_channel_id(self, channel_id: str = None, webhook_slug: str = None) -> Optional[str]:
         """
@@ -319,6 +321,43 @@ class ChannelManager:
             return org_id
 
         return None
+
+
+    def create_channel(self) -> str:
+        channel_id = uuid4().hex
+        self.redis.hset(redis_keys.direct_message_channels, channel_id, "active")
+        return channel_id
+
+    def _get_task_list_key(self, channel_id: str) -> str:
+        return f"{redis_keys.channel_tasks_prefix}{channel_id}"
+
+    def list_channels(self) -> List[str]:
+        return list(self.redis.sscan(redis_keys.direct_message_channels))
+
+    def add_task_to_channel(self, task: DMTask):
+        if not task.channel_id:
+            raise ValueError("DMTask must have a channel_id to be stored")
+        key = self._get_task_list_key(task.channel_id)
+        self.redis.lpush(key, task.model_dump_json())
+        self.redis.hset(redis_keys.direct_message_channels, task.channel_id, "active")
+
+    def get_channel_top_task(self, channel_id: str) -> DMTask | None:
+        key = self._get_task_list_key(channel_id)
+        raw = self.redis.lindex(key, 0)
+        if raw:
+            return DMTask.model_validate_json(raw)
+        return None
+
+    def update_task_in_channel(self, task: DMTask):
+        if not task.channel_id:
+            raise ValueError("DMTask must have a channel_id to be updated")
+        key = self._get_task_list_key(task.channel_id)
+        self.redis.lset(key, 0, task.model_dump_json())
+
+    def list_tasks_in_channel(self, channel_id: str) -> list[DMTask]:
+        key = self._get_task_list_key(channel_id)
+        raw_tasks = self.redis.lrange(key, 0, -1)
+        return [DMTask.model_validate_json(t) for t in raw_tasks]
 
 
 class TaskManager:
@@ -428,6 +467,7 @@ class ResponseManager:
     
     def __init__(self, redis_client: Redis = None):
         self.redis_client = redis_client or get_redis_client()
+        self.channel_manager = ChannelManager(self.redis_client)
     
     def handle_send_message_success_response(
         self,

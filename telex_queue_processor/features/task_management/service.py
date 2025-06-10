@@ -6,19 +6,20 @@ Manages task lifecycle and polling
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import TaskManagementError
 from telex_queue_processor.features.task_management.poller import TaskPoller
+from telex_queue_processor.core.database import DatabaseService
 
 
 class TaskService:
     """Main service for task management operations"""
     
-    def __init__(self, redis_client, http_client, config, logger):
+    def __init__(self, redis_client, http_client, db_service: DatabaseService, integration_manager, config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
         
         # Initialize task poller
-        self.task_poller = TaskPoller(redis_client, http_client, config, logger)
+        self.task_poller = TaskPoller(redis_client, http_client, db_service, integration_manager, config, logger)
     
     def poll_and_update_pending_tasks(self) -> str:
         """

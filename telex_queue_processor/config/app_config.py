@@ -29,14 +29,14 @@ class AppConfig:
         self.app_env: str = self.env_vars["APP_ENV"]
 
         # Database Configuration
-        self.database_hostname: str = self.env_vars.get("DB_HOSTNAME")
-        self.database_port: str = self.env_vars.get("DB_PORT")
-        self.database_name: str = self.env_vars.get("DB_DATABASE")
-        self.database_username: str = self.env_vars.get("DB_USERNAME")
-        self.database_password: str = self.env_vars.get("DB_PASSWORD")
+        self.database_hostname: str = self.env_vars["DB_HOSTNAME"]
+        self.database_port: str = self.env_vars["DB_PORT"]
+        self.database_name: str = self.env_vars["DB_DATABASE"]
+        self.database_username: str = self.env_vars["DB_USERNAME"]
+        self.database_password: str = self.env_vars["DB_PASSWORD"]
 
         # Redis Configuration
-        self.redis_url: Optional[str] = self.env_vars.get("REDIS_URL")
+        self.redis_url: Optional[str] = self.env_vars.get("REDIS_URL", "127.0.0.1")
         self.redis_port: str = self.env_vars["REDIS_PORT"]
         self.redis_db: str = self.env_vars["REDIS_DB"]
 
@@ -99,6 +99,11 @@ class AppConfig:
                 "PROCESSED_INTERVALS_QUEUE_CONCURRENCY"
             ),
             "TELEX_ENCRYPTION_KEY": os.getenv("TELEX_ENCRYPTION_KEY"),
+            "DB_HOSTNAME": os.getenv("DB_HOSTNAME"),
+            "DB_DATABASE": os.getenv("DB_DATABASE"),
+            "DB_USERNAME": os.getenv("DB_USERNAME"),
+            "DB_PASSWORD": os.getenv("DB_PASSWORD"),
+            "DB_PORT": os.getenv("DB_PORT"),
         }
 
         missing_vars = [key for key, value in required_vars.items() if value is None]

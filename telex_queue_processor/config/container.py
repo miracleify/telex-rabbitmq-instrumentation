@@ -9,7 +9,7 @@ from functools import lru_cache
 # Import existing services and clients
 from telex_queue_processor.services.redis import RedisService 
 from telex_queue_processor.core.database import DatabaseService
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.config.logger import logger
 
@@ -33,6 +33,7 @@ class ServiceContainer:
             config: Application configuration
         """
         self.config = config
+        self._http_client = None
         self._redis_client = None
         
         # Service instances (lazy loaded)
@@ -55,14 +56,16 @@ class ServiceContainer:
             self._redis_client = RedisService(self.config).get_client()
         return self._redis_client
     
-    def get_http_client(self):
+    def get_http_client(self) -> HttpClient:
         """
         Get HTTP client for external requests
         
         Returns:
             HTTP client
         """
-        return http
+        if self._http_client is None:
+            self._http_client = HttpClient()
+        return self._http_client
 
     @lru_cache(maxsize=1)
     def get_database_service(self) -> DatabaseService:
@@ -108,6 +111,8 @@ class ServiceContainer:
         """
         if self._integration_manager is None:
             self._integration_manager = IntegrationManager(db_service=self.get_database_service(), http_client=self.get_http_client())
+
+        return self._integration_manager
     
     def get_message_service(self):
         """
@@ -142,7 +147,7 @@ class ServiceContainer:
                 http_client=self.get_http_client(),
                 config=self.config,
                 logger=logger,
-                agent_service=self.get_agent_service()
+                # agent_service=self.get_agent_service()
             )
         return self._task_service
     
@@ -157,7 +162,8 @@ class ServiceContainer:
             self._agent_service = AgentService(
                 http_client=self.get_http_client(),
                 config=self.config,
-                logger=logger
+                logger=logger,
+                integration_manager=self.get_integration_manager()
             )
         return self._agent_service
     

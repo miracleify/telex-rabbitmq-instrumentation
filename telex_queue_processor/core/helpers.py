@@ -29,10 +29,11 @@ from telex_queue_processor.queries.integrations import (
     fetch_channel_id_by_webhook_slug,
 )
 import telex_queue_processor.models.a2a as a2a
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
+
 from telex_queue_processor.config.app_config import AppConfig
 
 app_config = AppConfig()
@@ -46,8 +47,8 @@ class TargetURLType(Enum):
 class IntegrationManager:
     """Manages integration fetching and completion"""
     
-    def __init__(self, db_service: DatabaseService, http_client=None, cache_ttl: int = 300, cache_maxsize: int = 10_000):
-        self.http_client = http_client or http
+    def __init__(self, db_service: DatabaseService, http_client: HttpClient, cache_ttl: int = 300, cache_maxsize: int = 10_000):
+        self.http_client = http_client
         self.cache = TTLCache(maxsize=cache_maxsize, ttl=cache_ttl)
         self.logger = logger
         self.db_service = db_service
@@ -145,8 +146,8 @@ class IntegrationManager:
 class MessageSender:
     """Handles sending messages to different channels"""
     
-    def __init__(self, http_client=None, logger=None):
-        self.http_client = http_client or http
+    def __init__(self, http_client=HttpClient, logger=None):
+        self.http_client = http_client
         self.logger = logger or globals()['logger']
     
     def send_to_dm_channel(self, target_url: str, standard_msg: TelexStandardFormatModel):
@@ -248,9 +249,10 @@ class URLManager:
 class ChannelManager:
     """Manages channel operations and mappings"""
     
-    def __init__(self, redis_client: Redis = None):
+    def __init__(self, db_service: DatabaseService, redis_client: Redis = None, ):
         if redis_client is not None:
             self.redis_client = redis_client
+            self.db_service = db_service
         else:
             config = AppConfig.load()
             self.redis_client = RedisService(config).get_client()

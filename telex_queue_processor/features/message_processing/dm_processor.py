@@ -36,7 +36,15 @@ from telex_queue_processor.core.helpers import (
 class DMProcessor:
     """Processes direct messages to agents"""
 
-    def __init__(self, redis_client: Redis,  db_service: DatabaseService, http_client, integration_manager: IntegrationManager,config, logger):
+    def __init__(
+        self,
+        redis_client: Redis,
+        db_service: DatabaseService,
+        http_client,
+        integration_manager: IntegrationManager,
+        config,
+        logger,
+    ):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
@@ -44,8 +52,12 @@ class DMProcessor:
 
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(http_client=http_client, logger=logger)
-        self.task_manager = TaskManager(redis_client=redis_client, message_sender=self.message_sender)
-        self.debug_manager = DebugManager(redis_client=redis_client, message_sender=self.message_sender)
+        self.task_manager = TaskManager(
+            redis_client=redis_client, message_sender=self.message_sender
+        )
+        self.debug_manager = DebugManager(
+            redis_client=redis_client, message_sender=self.message_sender
+        )
         self.response_manager = ResponseManager(redis_client=redis_client)
         self.db_service = db_service
 
@@ -100,7 +112,7 @@ class DMProcessor:
             agent = self._fetch_agent_details(agent_id, org_id)
             if not agent:
                 raise AgentNotFoundError(f"No agent found for agent_id: {agent_id}")
-            
+
             # Process message text and handle debug commands
             message_text, debug_mode, should_return_early = self._process_message_text(
                 standard_msg,
@@ -138,7 +150,9 @@ class DMProcessor:
         if not self.redis_client.exists(tasks_key):
             return None, None, False, None
 
-        return self.task_manager.process_existing_tasks(tasks_key, return_url, standard_msg)
+        return self.task_manager.process_existing_tasks(
+            tasks_key, return_url, standard_msg
+        )
 
     def _fetch_agent_details(self, agent_id: str, org_id: Optional[str]):
         """Fetch agent details from database"""
@@ -156,7 +170,9 @@ class DMProcessor:
         )
 
         if agent_details:
-            return self.integration_manager.complete_integration_fetch(integration=agent_details)
+            return self.integration_manager.complete_integration_fetch(
+                integration=agent_details
+            )
         return None
 
     def _process_message_text(
@@ -326,14 +342,8 @@ class DMProcessor:
         # Parse response
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
-        # Handle response
-        from telex_queue_processor.core.helpers import (
-            handle_send_message_success_response,
-            handle_send_message_error_response,
-        )
-
         if hasattr(a2a_response, "result") and a2a_response.result:
-            handle_send_message_success_response(
+            self.response_manager.handle_send_message_success_response(
                 a2a_response,
                 standard_msg,
                 None,
@@ -346,7 +356,7 @@ class DMProcessor:
             )
 
         if hasattr(a2a_response, "error") and a2a_response.error:
-            handle_send_message_error_response(
+            self.response_manager.handle_send_message_error_response(
                 a2a_response, standard_msg, None, tasks_key
             )
 

@@ -1,6 +1,6 @@
 import multiprocessing as mp
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import (
@@ -15,9 +15,10 @@ import requests
 import json
 import os
 
+http = HttpClient()
 config = AppConfig()
 db_service = DatabaseService(config)
-integration_manager = IntegrationManager(db_service)
+integration_manager = IntegrationManager(db_service, http)
 
 
 def get_timeout() -> int:

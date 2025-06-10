@@ -1,5 +1,5 @@
 from typing import List, Optional, Tuple
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import IntegrationManager
@@ -9,9 +9,10 @@ from telex_queue_processor.models.integrations import (
     Integration,
 )
 
+http = HttpClient()
 config = AppConfig()
 db_service = DatabaseService(config)
-integration_manager = IntegrationManager(db_service)
+integration_manager = IntegrationManager(db_service, http)
 
 def group_integrations_by_type(
     integrations: List[Integration],

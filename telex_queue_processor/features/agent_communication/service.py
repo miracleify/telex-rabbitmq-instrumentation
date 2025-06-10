@@ -14,12 +14,13 @@ from telex_queue_processor.shared.constants import CHESS_MOVE_PATTERN, AGENT_URL
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.models import a2a
 from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.services.http_client import HttpClient
 
 
 class AgentService:
     """Handles communication with external agents"""
     
-    def __init__(self, http_client, integration_manager: IntegrationManager, config, logger):
+    def __init__(self, http_client: HttpClient, integration_manager: IntegrationManager, config, logger):
         self.http_client = http_client
         self.config = config
         self.logger = logger

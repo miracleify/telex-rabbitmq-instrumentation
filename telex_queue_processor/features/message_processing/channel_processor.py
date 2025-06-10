@@ -31,7 +31,7 @@ class ChannelProcessor:
         self.db_service = db_service
         self.config = config
         self.logger = logger
-        self.channel_manager = ChannelManager(redis_client)
+        self.channel_manager = ChannelManager(db_service, redis_client)
     
     def process_channel_message(self, data: Dict[str, Any]) -> str:
         """

@@ -45,6 +45,8 @@ class DatabaseService:
                     time.sleep(delay_seconds)
                 else:
                     return False
+                
+        return False
 
     def create_tables(self, ddl_statements: List[str]) -> None:
         """Create DB tables if they do not exist"""

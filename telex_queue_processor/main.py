@@ -11,7 +11,7 @@ config = AppConfig()
 container = ServiceContainer(config)
 
 app = Celery("telex_queue_processor", broker=config.celery_broker_url)
-app.conf.timezone = "Africa/Lagos"
+# app.conf.timezone = "Africa/Lagos"
 app.conf.task_ignore_result = True
 app.conf.task_default_queue = config.main_queue
 

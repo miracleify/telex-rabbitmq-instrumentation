@@ -14,9 +14,9 @@ from telex_queue_processor.models.integrations import DMTask, TelexStandardForma
 from telex_queue_processor.models import a2a
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.helpers import (
-
     IntegrationManager
 )
+
 class TaskPoller:
     """Polls and updates pending tasks"""
     

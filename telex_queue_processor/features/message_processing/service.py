@@ -9,35 +9,52 @@ from redis import Redis
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import MessageProcessingError
 from telex_queue_processor.features.message_processing.dm_processor import DMProcessor
-from telex_queue_processor.features.message_processing.channel_processor import ChannelProcessor
-from telex_queue_processor.features.message_processing.webhook_processor import WebhookProcessor
+from telex_queue_processor.features.message_processing.channel_processor import (
+    ChannelProcessor,
+)
+from telex_queue_processor.features.message_processing.webhook_processor import (
+    WebhookProcessor,
+)
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import IntegrationManager
 
+
 class MessageService:
     """Main service for processing different types of messages"""
-    
-    def __init__(self, redis_client: Redis, integration_manager: IntegrationManager, db_service: DatabaseService, http_client, config, logger):
+
+    def __init__(
+        self,
+        redis_client: Redis,
+        integration_manager: IntegrationManager,
+        db_service: DatabaseService,
+        http_client,
+        config,
+        logger,
+    ):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
-        
+
         self.integration_manager = integration_manager
-        self.dm_processor = DMProcessor(redis_client, db_service, http_client,  integration_manager, config, logger)
+        self.dm_processor = DMProcessor(
+            redis_client, db_service, http_client, integration_manager, config, logger
+        )
         self.channel_processor = ChannelProcessor(
             redis_client, http_client, db_service, config, logger
         )
-        self.webhook_processor = WebhookProcessor(redis_client, http_client, integration_manager, config, logger)
-    
+        self.webhook_processor = WebhookProcessor(
+            redis_client, http_client, integration_manager, config, logger
+        )
+
     def process_new_message(self, data: Dict[str, Any]) -> str:
         """
         Process a new message (channel or webhook)
-        
+
         Args:
             data: Message data
-            
+
         Returns:
             Success message
         """
@@ -47,35 +64,35 @@ class MessageService:
                 return self.webhook_processor.process_webhook_message(data)
             else:
                 return self.channel_processor.process_channel_message(data)
-                
+
         except Exception as e:
             self.logger.error(f"Error in process_new_message: {e}")
             raise MessageProcessingError(f"Failed to process new message: {str(e)}")
-    
+
     def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
-        
+
         Args:
             data: DM data
-            
+
         Returns:
             Success message
         """
         try:
             return self.dm_processor.process_direct_message(data)
-            
+
         except Exception as e:
             self.logger.error(f"Error in process_direct_message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
-    
+
     def process_intervals_message(self, data: Dict[str, Any]) -> str:
         """
         Process a message from processed intervals (push notifications from agents)
-        
+
         Args:
             data: Processed message data from agent
-            
+
         Returns:
             Success message
         """
@@ -84,16 +101,26 @@ class MessageService:
                 data.get("channel_id"), data.get("webhook_slug")
             )
             api_key = data.get("api_key")
-            agent_details = self.integration_manager.get_agent_details_from_api_key(api_key)
+            agent_details = self.integration_manager.get_agent_details_from_api_key(
+                api_key
+            )
 
             if not channel_id:
                 raise MessageProcessingError("No channel id or webhook slug supplied")
 
-            if self.redis_client.sismember(redis_keys.direct_message_channels, channel_id):
-                return self.webhook_processor.process_return_message(data, channel_id, agent_details)
+            if self.redis_client.sismember(
+                redis_keys.direct_message_channels, channel_id
+            ):
+                return self.webhook_processor.process_return_message(
+                    data, channel_id, agent_details
+                )
 
-            return self.webhook_processor.process_webhook_message(data, channel_id, agent_details)
-            
+            return self.webhook_processor.process_webhook_message(
+                data, channel_id, agent_details
+            )
+
         except Exception as e:
             self.logger.error(f"Error in process_intervals_message: {e}")
-            raise MessageProcessingError(f"Failed to process intervals message: {str(e)}")
+            raise MessageProcessingError(
+                f"Failed to process intervals message: {str(e)}"
+            )

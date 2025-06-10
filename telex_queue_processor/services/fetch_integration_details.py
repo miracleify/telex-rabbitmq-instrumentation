@@ -1,10 +1,11 @@
 import time
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from cachetools import TTLCache
 from telex_queue_processor.config.logger import logger
 
 integration_details_cache = TTLCache(maxsize=100, ttl=300)
 
+http = HttpClient()
 
 def fetch_integration_details(json_url):
     if json_url in integration_details_cache:

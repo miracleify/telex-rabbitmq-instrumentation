@@ -29,6 +29,7 @@ from telex_queue_processor.core.helpers import (
     TaskManager,
     DebugManager,
     ResponseManager,
+    ChannelManager,
     LoggingManager,
 )
 
@@ -41,6 +42,7 @@ class DMProcessor:
         redis_client: Redis,
         db_service: DatabaseService,
         http_client,
+        channel_manager: ChannelManager,
         integration_manager: IntegrationManager,
         config,
         logger,
@@ -53,12 +55,12 @@ class DMProcessor:
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(http_client=http_client, logger=logger)
         self.task_manager = TaskManager(
-            redis_client=redis_client, message_sender=self.message_sender
+            redis_client=redis_client, channel_manager=channel_manager, message_sender=self.message_sender
         )
         self.debug_manager = DebugManager(
-            redis_client=redis_client, message_sender=self.message_sender
+            redis_client=redis_client, channel_manager=channel_manager, message_sender=self.message_sender
         )
-        self.response_manager = ResponseManager(redis_client=redis_client)
+        self.response_manager = ResponseManager(redis_client=redis_client, db_service=db_service)
         self.db_service = db_service
 
     def process_direct_message(self, data: Dict[str, Any]) -> str:

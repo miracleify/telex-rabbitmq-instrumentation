@@ -17,7 +17,7 @@ from telex_queue_processor.features.integration_management.service import Integr
 from telex_queue_processor.features.message_processing.service import MessageService
 from telex_queue_processor.features.task_management.service import TaskService
 from telex_queue_processor.features.agent_communication.service import AgentService
-from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
 
 class ServiceContainer:
     """
@@ -38,6 +38,7 @@ class ServiceContainer:
         
         # Service instances (lazy loaded)
         self._integration_service = None
+        self._channel_manager = None
         self._integration_manager = None
         self._message_service = None
         self._task_service = None
@@ -114,6 +115,11 @@ class ServiceContainer:
 
         return self._integration_manager
     
+    def get_channel_manager(self):
+        if self._channel_manager is None:
+            self.channel_manager = ChannelManager(redis_client=self.get_redis_client(), db_service=self.get_database_service())
+        return self.channel_manager
+    
     def get_message_service(self):
         """
         Get MessageService instance (lazy loaded)
@@ -127,6 +133,7 @@ class ServiceContainer:
                 integration_manager=self.get_integration_manager(),
                 db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
+                channel_manager=self.get_channel_manager(),
                 config=self.config,
                 logger=logger,
                 # agent_service=self.get_agent_service(),

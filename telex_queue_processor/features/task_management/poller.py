@@ -17,6 +17,7 @@ from telex_queue_processor.core.helpers import (
     IntegrationManager
 )
 from telex_queue_processor.core.helpers import ChannelManager
+from telex_queue_processor.core.database import DatabaseService
 
 
 class TaskPoller:
@@ -28,7 +29,7 @@ class TaskPoller:
         self.config = config
         self.logger = logger
         self.integration_manager = integration_manager
-        self.channel_manager = ChannelManager(db_service, redis_client)
+        self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
     
     def get_tasks_that_require_polling(self) -> List[DMTask]:
         """Get all tasks that are in blocking states and need polling"""
@@ -83,8 +84,10 @@ class TaskPoller:
         # Create RPC request to check task status
         rpc_request = a2a.GetMessageRequest(
             id=uuid4().hex,
-            params=a2a.TaskQueryParams(id=task_id, taskId=task_id, historyLength=0),
+            params=a2a.TaskQueryParams(id=task_id, taskId=task.task_id, historyLength=0),
         )
+
+        print(agent.base_url, rpc_request.model_dump_json())
         
         try:
             # Query agent for task status
@@ -235,6 +238,7 @@ class TaskPoller:
 
 if __name__ == "__main__":
     import asyncio
+    import signal
     from telex_queue_processor.config.app_config import AppConfig
     from telex_queue_processor.services.redis import RedisService
     from telex_queue_processor.core.helpers import IntegrationManager
@@ -252,6 +256,7 @@ if __name__ == "__main__":
     task_poller = TaskPoller(
         redis_client=redis_client,
         http_client=http_client,
+        db_service=db_service,
         integration_manager=integration_manager,
         config=config,
         logger=logger

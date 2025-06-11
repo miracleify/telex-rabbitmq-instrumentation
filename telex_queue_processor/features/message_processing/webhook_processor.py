@@ -16,22 +16,25 @@ from telex_queue_processor.core.helpers import (
     ResponseManager,
     TaskManager,
     MessageSender,
-    IntegrationManager
+    IntegrationManager,
+    ChannelManager
 )
+from telex_queue_processor.core.database import DatabaseService
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
 
-    def __init__(self, redis_client: Redis, http_client, integration_manager: IntegrationManager, config, logger):
+    def __init__(self, redis_client: Redis, http_client, db_service: DatabaseService, integration_manager: IntegrationManager, config, logger):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
         self.integration_manager = integration_manager
-        self.response_manager = ResponseManager(redis_client=redis_client)
+        self.response_manager = ResponseManager(redis_client=redis_client, db_service=db_service)
         self.message_sender = MessageSender(http_client)
+        self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
         self.task_manager = TaskManager(
-            redis_client=redis_client, message_sender=self.message_sender
+            redis_client=redis_client, channel_manager=self.channel_manager, message_sender=self.message_sender
         )
 
     def process_webhook_message(self, data: Dict[str, Any], channel_id: str) -> str:

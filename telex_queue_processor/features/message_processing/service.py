@@ -17,7 +17,7 @@ from telex_queue_processor.features.message_processing.webhook_processor import 
 )
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
-from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
 
 
 class MessageService:
@@ -29,6 +29,7 @@ class MessageService:
         integration_manager: IntegrationManager,
         db_service: DatabaseService,
         http_client,
+        channel_manager: ChannelManager,
         config,
         logger,
     ):
@@ -39,13 +40,13 @@ class MessageService:
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
-            redis_client, db_service, http_client, integration_manager, config, logger
+            redis_client, db_service, http_client, channel_manager, integration_manager, config, logger
         )
         self.channel_processor = ChannelProcessor(
             redis_client, http_client, db_service, config, logger
         )
         self.webhook_processor = WebhookProcessor(
-            redis_client, http_client, integration_manager, config, logger
+            redis_client, http_client, db_service, integration_manager, config, logger
         )
 
     def process_new_message(self, data: Dict[str, Any]) -> str:

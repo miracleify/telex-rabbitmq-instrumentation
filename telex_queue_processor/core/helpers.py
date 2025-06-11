@@ -21,7 +21,6 @@ from telex_queue_processor.models.integrations import (
     BotProfile,
     DMTask,
 )
-from dotenv import load_dotenv
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
     fetch_org_id_by_dm_channel_id,
@@ -250,13 +249,8 @@ class URLManager:
 class ChannelManager:
     """Manages channel operations and mappings"""
     
-    def __init__(self, db_service: DatabaseService, redis_client: Redis = None, ):
-        if redis_client is not None:
-            self.redis_client = redis_client
-        else:
-            config = AppConfig.load()
-            self.redis_client = RedisService(config).get_client()
-        
+    def __init__(self, db_service: DatabaseService, redis_client: Redis):
+        self.redis_client = redis_client
         self.db_service = db_service
     
     def extract_channel_id(self, channel_id: str = None, webhook_slug: str = None) -> Optional[str]:
@@ -325,25 +319,25 @@ class ChannelManager:
 
     def create_channel(self) -> str:
         channel_id = uuid4().hex
-        self.redis.hset(redis_keys.direct_message_channels, channel_id, "active")
+        self.redis_client.hset(redis_keys.direct_message_channels, channel_id, "active")
         return channel_id
 
     def _get_task_list_key(self, channel_id: str) -> str:
         return f"{redis_keys.channel_tasks_prefix}{channel_id}"
 
     def list_channels(self) -> List[str]:
-        return list(self.redis.sscan(redis_keys.direct_message_channels))
+        return list(self.redis_client.sscan(redis_keys.direct_message_channels))[1]
 
     def add_task_to_channel(self, task: DMTask):
         if not task.channel_id:
             raise ValueError("DMTask must have a channel_id to be stored")
         key = self._get_task_list_key(task.channel_id)
-        self.redis.lpush(key, task.model_dump_json())
-        self.redis.hset(redis_keys.direct_message_channels, task.channel_id, "active")
+        self.redis_client.lpush(key, task.model_dump_json())
+        # self.redis_client.hset(redis_keys.direct_message_channels, task.channel_id, "active")
 
     def get_channel_top_task(self, channel_id: str) -> DMTask | None:
         key = self._get_task_list_key(channel_id)
-        raw = self.redis.lindex(key, 0)
+        raw = self.redis_client.lindex(key, 0)
         if raw:
             return DMTask.model_validate_json(raw)
         return None
@@ -352,20 +346,21 @@ class ChannelManager:
         if not task.channel_id:
             raise ValueError("DMTask must have a channel_id to be updated")
         key = self._get_task_list_key(task.channel_id)
-        self.redis.lset(key, 0, task.model_dump_json())
+        self.redis_client.lset(key, 0, task.model_dump_json())
 
     def list_tasks_in_channel(self, channel_id: str) -> list[DMTask]:
         key = self._get_task_list_key(channel_id)
-        raw_tasks = self.redis.lrange(key, 0, -1)
+        raw_tasks = self.redis_client.lrange(key, 0, -1)
         return [DMTask.model_validate_json(t) for t in raw_tasks]
 
 
 class TaskManager:
     """Manages task processing and state handling"""
     
-    def __init__(self, redis_client: Redis = None, message_sender: MessageSender = None):
-        self.redis_client = redis_client or get_redis_client()
+    def __init__(self, redis_client: Redis, channel_manager: ChannelManager, message_sender: MessageSender = None):
+        self.redis_client = redis_client
         self.message_sender = message_sender or MessageSender()
+        self.channel_manager = channel_manager
     
     def process_existing_tasks(
         self, tasks_key: str, return_url: str, standard_msg: TelexStandardFormatModel
@@ -387,25 +382,26 @@ class TaskManager:
             task_id = latest_task.task_id
             return task_id, latest_task, False, None
         elif latest_task.is_in_blocking_state:
-            self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            self.channel_manager.add_task_to_channel(latest_task)
             standard_msg.state = latest_task.state
             standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
             self.message_sender.send_to_dm_channel(return_url, standard_msg)
             return None, None, True, f"Task is in blocking state: {latest_task.state.value}"
         elif latest_task.state in a2a.terminal_task_state:
-            self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            self.channel_manager.add_task_to_channel(latest_task)
             return None, None, False, None
         else:
-            self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            self.channel_manager.add_task_to_channel(latest_task)
             return None, None, False, None
 
 
 class DebugManager:
     """Manages debug command processing"""
     
-    def __init__(self, redis_client: Redis = None, message_sender: MessageSender = None):
-        self.redis_client = redis_client or get_redis_client()
+    def __init__(self, redis_client: Redis, channel_manager: ChannelManager, message_sender: MessageSender = None):
+        self.redis_client = redis_client
         self.message_sender = message_sender or MessageSender()
+        self.channel_manager = channel_manager
     
     def handle_debug_command(
         self,
@@ -449,7 +445,7 @@ class DebugManager:
 
         if not has_extra_text:
             if latest_task is not None:
-                self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+                self.channel_manager.add_task_to_channel(latest_task)
 
             self.message_sender.send_to_dm_channel(return_url, standard_msg)
 
@@ -465,9 +461,9 @@ class DebugManager:
 class ResponseManager:
     """Manages response handling for A2A communication"""
     
-    def __init__(self, redis_client: Redis = None):
-        self.redis_client = redis_client or get_redis_client()
-        self.channel_manager = ChannelManager(self.redis_client)
+    def __init__(self, redis_client: Redis, db_service: DatabaseService):
+        self.redis_client = redis_client
+        self.channel_manager = ChannelManager(redis_client=self.redis_client, db_service=db_service)
     
     def handle_send_message_success_response(
         self,
@@ -506,9 +502,7 @@ class ResponseManager:
                     org_id=org_id,
                     supports_push_notification=supports_push_notifications if supports_push_notifications else False 
                 ).model_dump_json()
-
-                score = (datetime.datetime.now(datetime.timezone.utc)).timestamp()
-                self.redis_client.zadd(redis_keys.task_list, {task_entry: score})
+                
 
             if result.status.message:
                 standard_msg.media = []
@@ -535,7 +529,7 @@ class ResponseManager:
                 org_id=org_id,
                 supports_push_notification=supports_push_notifications if supports_push_notifications else False 
             )
-            self.redis_client.lpush(tasks_key, task.model_dump_json())
+            self.channel_manager.add_task_to_channel(task)
 
         elif isinstance(result, a2a.Message):
             standard_msg.media = []
@@ -554,8 +548,8 @@ class ResponseManager:
                         }
                     ]
 
-            if latest_task is not None:
-                self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+            if latest_task:
+                self.channel_manager.add_task_to_channel(latest_task)
 
     def handle_send_message_error_response(
         self,
@@ -569,8 +563,8 @@ class ResponseManager:
         if isinstance(a2a_response.error.data, str):
             standard_msg.message += f"<p style='color:red'>{a2a_response.error.data}</p>"
 
-        if latest_task is not None:
-            self.redis_client.lpush(tasks_key, latest_task.model_dump_json())
+        if latest_task:
+            self.channel_manager.add_task_to_channel(latest_task)
 
 
 class LoggingManager:

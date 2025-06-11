@@ -30,7 +30,7 @@ class TaskPoller:
         self.logger = logger
         self.integration_manager = integration_manager
         self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
-    
+
     def get_tasks_that_require_polling(self) -> List[DMTask]:
         """Get all tasks that are in blocking states and need polling"""
         tasks_to_poll = []
@@ -262,4 +262,16 @@ if __name__ == "__main__":
         logger=logger
     )
     
-    asyncio.run(task_poller.run_polling_loop(poll_interval=5))
+    def signal_handler(signum, frame):
+        print("\n🛑 Shutting down gracefully...")
+        task_poller.stop()
+    
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
+    try:
+        asyncio.run(task_poller.run_polling_loop(poll_interval=5))
+    except KeyboardInterrupt:
+        pass
+    
+    print("✅ TaskPoller stopped")

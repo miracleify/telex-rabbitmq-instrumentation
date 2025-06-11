@@ -257,7 +257,7 @@ class DMProcessor:
     def _handle_push_notification_agent(
         self,
         agent,
-        rpc_request,
+        rpc_request: a2a.SendMessageRequest,
         channel_id: str,
         standard_msg: TelexStandardFormatModel,
         tasks_key: str,

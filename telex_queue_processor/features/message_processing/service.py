@@ -40,11 +40,18 @@ class MessageService:
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
-            redis_client, db_service, http_client, channel_manager, integration_manager, config, logger
+            redis_client,
+            db_service,
+            http_client,
+            channel_manager,
+            integration_manager,
+            config,
+            logger,
         )
         self.channel_processor = ChannelProcessor(
             redis_client, http_client, db_service, config, logger
         )
+        self.channel_manager = channel_manager
         self.webhook_processor = WebhookProcessor(
             redis_client, http_client, db_service, integration_manager, config, logger
         )
@@ -98,7 +105,7 @@ class MessageService:
             Success message
         """
         try:
-            channel_id = self.integration_manager.extract_channel_id(
+            channel_id = self.channel_manager.extract_channel_id(
                 data.get("channel_id"), data.get("webhook_slug")
             )
             api_key = data.get("api_key")

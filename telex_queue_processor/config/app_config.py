@@ -6,6 +6,7 @@ import os
 from typing import Optional
 from dataclasses import dataclass
 from dotenv import load_dotenv
+from pathlib import Path
 
 @dataclass
 class AppConfig:
@@ -14,9 +15,14 @@ class AppConfig:
     Centralizes all environment variables and settings
     """
 
-    def __init__(self, env_path=".env"):
+    def __init__(self, env_path: Optional[str] = None):
         """Initialize configuration from environment variables"""
-        self.env_vars = self._validate_environment(env_path)
+        if env_path:
+            env_file_path = Path(env_path)
+        else:
+            env_file_path = self._find_env_file()
+
+        self.env_vars = self._validate_environment(str(env_file_path))
 
         # Celery Configuration
         self.celery_broker_url: str = self.env_vars["CELERY_BROKER_URL"]
@@ -81,6 +87,31 @@ class AppConfig:
         # Logging Configuration
         self.log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
+    def _find_env_file(self) -> Path:
+        """Find .env file by walking up the directory tree from current working directory"""
+        current_dir = Path.cwd()
+        
+        # Walk up the directory tree looking for .env file
+        for parent in [current_dir] + list(current_dir.parents):
+            env_file = parent / ".env"
+            if env_file.exists():
+                return env_file
+        
+        # If not found, try some common relative paths
+        common_paths = [
+            Path(".env"),
+            Path("../.env"),
+        ]
+        
+        for path in common_paths:
+            if path.exists():
+                return path.resolve()
+        
+        raise FileNotFoundError(
+            f"Could not find .env file. Searched in: {current_dir} and its parents, "
+            f"and common relative paths: {[str(p) for p in common_paths]}"
+        )
+    
     @staticmethod
     def _validate_environment(env_path) -> dict:
         loaded = load_dotenv(env_path)

@@ -83,6 +83,11 @@ class DMTask(BaseModel):
     @property
     def is_in_paused_state(self):
         return self.state in self.paused_task_states
+    
+    retry_attempt_count: Optional[int] = 0
+    retry_next_attempt_time: Optional[datetime] = None
+    retry_consecutive_failures: Optional[int] = 0
+    retry_is_exhausted: Optional[bool] = False
 
 class MessageType(Enum):
     REGULAR = "message/thread"

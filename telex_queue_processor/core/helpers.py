@@ -335,6 +335,21 @@ class ChannelManager:
         self.redis_client.lpush(key, task.model_dump_json())
         # self.redis_client.hset(redis_keys.direct_message_channels, task.channel_id, "active")
 
+    def remove_task_from_channel(self, task: DMTask):
+        """
+        Remove a task from the channel's task list.
+        
+        Args:
+            task: The DMTask object to be removed
+        """
+        if not task.channel_id:
+            raise ValueError("DMTask must have a channel_id to be removed")
+
+        key = self._get_task_list_key(task.channel_id)
+        serialized_task = task.model_dump_json()
+
+        self.redis_client.lrem(key, count=1, value=serialized_task)
+
     def get_channel_top_task(self, channel_id: str) -> DMTask | None:
         key = self._get_task_list_key(channel_id)
         raw = self.redis_client.lindex(key, 0)

@@ -25,10 +25,6 @@ def safe_execution(func):
         except ValueError as e:
             logger.error(f"Value error in {func.__name__}: {e}")
             return f"Invalid value provided: {str(e)}"
-        
-        except json.JSONDecodeError as e:
-            logger.error(f"JSON decoding error in {func.__name__}: {e}")
-            return "Invalid JSON format"
 
         except Exception as e:
             logger.error(f"Unexpected error in {func.__name__}: {e.__class__.__name__} - {e}")

@@ -63,6 +63,26 @@ class DMTask(BaseModel):
     channel_id: str
     org_id: str
     supports_push_notification: Optional[bool] = False
+    
+    @property
+    def blocking_task_states(self):
+        if self.supports_push_notification:
+            return []
+        return [TaskState.submitted, TaskState.working]
+
+    @property
+    def paused_task_states(self):
+        if self.supports_push_notification:
+            return [TaskState.submitted, TaskState.working, TaskState.auth_required, TaskState.input_required]
+        return [TaskState.auth_required, TaskState.input_required]
+    
+    @property
+    def is_in_blocking_state(self):
+        return self.state in self.blocking_task_states
+
+    @property
+    def is_in_paused_state(self):
+        return self.state in self.paused_task_states
 
 class MessageType(Enum):
     REGULAR = "message/thread"
@@ -122,12 +142,3 @@ class IntegrationPayload(BaseModel):
             data["message_type"] = data.pop("type")
         return data
 
-def blocking_task_state(dm_task: DMTask):
-    if dm_task.supports_push_notification:
-        return []
-    return [TaskState.submitted, TaskState.working]
-
-def paused_task_state(dm_task: DMTask):
-    if dm_task.supports_push_notification:
-        return [TaskState.submitted, TaskState.working, TaskState.auth_required, TaskState.input_required]
-    return [TaskState.auth_required, TaskState.input_required]

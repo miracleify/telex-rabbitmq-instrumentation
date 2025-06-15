@@ -116,7 +116,7 @@ class Artifact(BaseModel):
 
 class Task(BaseModel):
     id: str
-    sessionId: str | None = None
+    contextId: str | None = None
     status: TaskStatus
     artifacts: list[Artifact] | None = None
     history: list[Message] | None = None

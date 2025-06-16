@@ -230,6 +230,8 @@ class DMProcessor:
             params=a2a.MessageSendParams(message=message),
         )
 
+        LoggingManager.agent_log_entry(channel_id, "RESPONSE", rpc_request.model_dump())
+
         # Handle push notifications if supported
         if agent.capabilities and agent.capabilities.pushNotifications:
             return self._handle_push_notification_agent(
@@ -329,10 +331,6 @@ class DMProcessor:
         org_id: str,
     ) -> str:
         """Handle agent without push notification support (blocking)"""
-        # Log request
-
-        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
-
         # Send request
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
 

@@ -17,7 +17,8 @@ from telex_queue_processor.core.helpers import (
     TaskManager,
     MessageSender,
     IntegrationManager,
-    ChannelManager
+    ChannelManager,
+    LoggingManager
 )
 from telex_queue_processor.core.database import DatabaseService
 
@@ -79,6 +80,8 @@ class WebhookProcessor:
         )
 
         a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
+
+        LoggingManager.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
 
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
         dm_meta_key = redis_keys.channel_meta_prefix + channel_id

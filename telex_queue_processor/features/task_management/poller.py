@@ -20,7 +20,7 @@ from telex_queue_processor.core.helpers import (
     IntegrationManager,
     MessageSender
 )
-from telex_queue_processor.core.helpers import ChannelManager
+from telex_queue_processor.core.helpers import ChannelManager, LoggingManager
 from telex_queue_processor.core.database import DatabaseService
 
 
@@ -179,6 +179,8 @@ class TaskPoller:
             params=a2a.TaskQueryParams(id=task_id, taskId=task.task_id, historyLength=0),
         )
 
+        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
+
         # Get current attempt count for logging
         attempt_count = getattr(task, 'retry_attempt_count', 0) + 1
         self.logger.debug(f"Polling task {task_id} (attempt {attempt_count}/{self.max_retry_attempts})")
@@ -187,6 +189,8 @@ class TaskPoller:
             # Query agent for task status
             response = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
             a2a_response = a2a.GetTaskResponse(**response.json())
+
+            LoggingManager.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
             
             # Record successful attempt
             self._record_task_attempt(task, success=True)

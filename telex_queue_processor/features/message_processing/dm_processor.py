@@ -274,7 +274,7 @@ class DMProcessor:
         api_key_obj = self.db_service.fetch_single_row(
             query=queries.fetch_api_key, model_class=None, params=(channel_id,)
         )
-        api_key = api_key_obj.get("telex_api_key") if api_key_obj else None
+        api_key = api_key_obj.get("agent_api_key") if api_key_obj else None
 
         # Configure push notification
         configuration = a2a.MessageSendConfiguration(
@@ -293,6 +293,8 @@ class DMProcessor:
         # Send request
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
+
+        LoggingManager.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
 
         if hasattr(a2a_response, "result") and a2a_response.result:
             self.response_manager.handle_send_message_success_response(

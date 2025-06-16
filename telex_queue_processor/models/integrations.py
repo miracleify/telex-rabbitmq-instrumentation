@@ -129,7 +129,7 @@ class TelexStandardFormatModel(BaseModel):
 
 class IntegrationPayload(BaseModel):
     message: str
-    settings: List[Any]
+    settings: Optional[List[Any]] = None
     channel_id: Optional[str] = None
     thread_id: Optional[str] = None
     org_id: Optional[str] = None

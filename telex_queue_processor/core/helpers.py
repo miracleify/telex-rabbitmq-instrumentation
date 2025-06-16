@@ -24,7 +24,7 @@ from telex_queue_processor.models.integrations import (
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
 from telex_queue_processor.queries.integrations import (
     fetch_org_id_by_dm_channel_id,
-    fetch_agent_details_by_agent_and_org_id,
+    fetch_agent_details_by_preshared_key,
     fetch_organisation_id_by_channel_id,
     fetch_channel_id_by_webhook_slug,
 )
@@ -122,19 +122,11 @@ class IntegrationManager:
         Returns:
             Integration object with agent details
         """
-        telex_encryption_key = app_config.telex_encryption_key
-        org_id_partial, agent_id_partial = decrypt_api_key(api_key, telex_encryption_key)
-
-        if not agent_id_partial:
-            return None
-
-        agent_id = f"%{agent_id_partial}"
-        org_id = f"%{org_id_partial}"
 
         agent_details = self.db_service.fetch_single_row(
-            query=fetch_agent_details_by_agent_and_org_id,
+            query=fetch_agent_details_by_preshared_key,
             model_class=Integration,
-            params=(agent_id, org_id),
+            params=(api_key,),
         )
 
         if agent_details:

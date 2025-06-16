@@ -123,7 +123,7 @@ class MessageService:
                     data, channel_id, agent_details
                 )
 
-            return self.webhook_processor.process_webhook_message(
+            return self.webhook_processor.process_return_message(
                 data, channel_id, agent_details
             )
 

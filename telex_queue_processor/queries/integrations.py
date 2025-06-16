@@ -87,6 +87,13 @@ fetch_agent_details_by_agent_and_org_id = """
     AND oi.org_id::text LIKE %s;
 """
 
+fetch_agent_details_by_preshared_key = """
+    SELECT oi.integration_id AS id, json_url, oi.org_id
+    FROM "organisation_integrations" AS oi 
+    WHERE oi.is_active=TRUE
+    AND oi.pre_shared_key=%s
+"""
+
 fetch_api_key = """
     SELECT 
         (cis.setting_entry::jsonb -> 'auth_credentials' ->> 'telex_api_key') AS telex_api_key

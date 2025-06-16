@@ -326,7 +326,16 @@ class ChannelManager:
         return f"{redis_keys.channel_tasks_prefix}{channel_id}"
 
     def list_channels(self) -> List[str]:
-        return list(self.redis_client.sscan(redis_keys.direct_message_channels))[1]
+        cursor = 0
+        all_channels = []
+
+        while True:
+            cursor, channels = self.redis_client.sscan(redis_keys.direct_message_channels, cursor)
+            all_channels.extend(channels)
+            if cursor == 0:
+                break
+
+        return all_channels
 
     def add_task_to_channel(self, task: DMTask):
         if not task.channel_id:

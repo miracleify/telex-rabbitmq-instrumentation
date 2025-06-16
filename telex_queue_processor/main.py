@@ -18,22 +18,22 @@ app.conf.task_default_queue = config.main_queue
 # Configure beat schedule
 app.conf.beat_schedule = {
     "poll-pending-tasks": {
-        "task": "telex_queue_processor.workers.celery_tasks.poll_pending_tasks",
+        "task": "telex_queue_processor.poll_pending_tasks",
         "schedule": timedelta(seconds=5),
     },
     # Uncomment these when ready to enable
     # "refetch-interval-integrations": {
-    #     "task": "telex_queue_processor.workers.celery_tasks.refetch_integrations",
+    #     "task": "telex_queue_processor.refetch_integrations",
     #     "schedule": timedelta(minutes=1),
     # },
     # "execute-interval-integrations": {
-    #     "task": "telex_queue_processor.workers.celery_tasks.execute_interval_integrations",
+    #     "task": "telex_queue_processor.execute_interval_integrations",
     #     "schedule": timedelta(minutes=1),
     # },
 }
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.refetch_integrations")
+@app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
 def refetch_integrations(limit: Optional[int] = None) -> str:
     """
@@ -55,7 +55,7 @@ def refetch_integrations(limit: Optional[int] = None) -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.execute_interval_integrations")
+@app.task(name="telex_queue_processor.execute_interval_integrations")
 @safe_execution
 def execute_interval_integrations() -> str:
     """
@@ -74,7 +74,7 @@ def execute_interval_integrations() -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.handle_new_message")
+@app.task(name="telex_queue_processor.handle_new_message")
 @safe_execution
 def handle_new_message(data: Dict[str, Any]) -> str:
     """
@@ -96,7 +96,7 @@ def handle_new_message(data: Dict[str, Any]) -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.handle_direct_message")
+@app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
 def handle_direct_message(data: Dict[str, Any]) -> str:
     """
@@ -118,7 +118,7 @@ def handle_direct_message(data: Dict[str, Any]) -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.handle_processed_intervals_message")
+@app.task(name="telex_queue_processor.handle_processed_intervals_message")
 @safe_execution
 def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     """
@@ -140,7 +140,7 @@ def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.poll_pending_tasks")
+@app.task(name="telex_queue_processor.poll_pending_tasks")
 @safe_execution
 def poll_pending_tasks() -> str:
     """
@@ -159,7 +159,7 @@ def poll_pending_tasks() -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.workers.celery_tasks.health_check")
+@app.task(name="telex_queue_processor.health_check")
 def health_check() -> Dict[str, Any]:
     """
     Health check task for monitoring system status

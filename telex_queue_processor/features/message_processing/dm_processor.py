@@ -230,7 +230,7 @@ class DMProcessor:
             params=a2a.MessageSendParams(message=message),
         )
 
-        LoggingManager.agent_log_entry(channel_id, "RESPONSE", rpc_request.model_dump())
+        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
 
         # Handle push notifications if supported
         if agent.capabilities and agent.capabilities.pushNotifications:

@@ -221,6 +221,10 @@ class DMProcessor:
             messageId=uuid4().hex,
             contextId=channel_id,
             taskId=task_id,
+            metadata={
+                "telex_user_id": standard_msg.user_id,
+                "telex_channel_id": standard_msg.channel_id,
+            }
         )
 
         # Create RPC request

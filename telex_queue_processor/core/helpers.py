@@ -480,6 +480,26 @@ class ResponseManager:
     def __init__(self, redis_client: Redis, db_service: DatabaseService):
         self.redis_client = redis_client
         self.channel_manager = ChannelManager(redis_client=self.redis_client, db_service=db_service)
+
+    def extract_media_and_text_parts(self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel) -> TelexStandardFormatModel:
+        if not standard_msg.media:
+            standard_msg.media = []
+
+        for part in message_parts:
+            if part.kind == "text":
+                standard_msg.message += part.text
+            elif part.kind == "file":
+                standard_msg.media.append(
+                    {
+                        "id": part.file.name,
+                        "file_name": part.file.name,
+                        "file_type": part.file.mimeType,
+                        "mime_type": part.file.mimeType,
+                        "file_link": part.file.uri,
+                    }
+                )
+
+        return standard_msg
     
     def handle_send_message_success_response(
         self,
@@ -521,20 +541,7 @@ class ResponseManager:
                 
 
             if result.status.message:
-                standard_msg.media = []
-                for part in result.status.message.parts:
-                    if part.kind == "text":
-                        standard_msg.message += part.text
-                    elif part.kind == "file":
-                        standard_msg.media.append(
-                            {
-                                "id": part.file.name,
-                                "file_name": part.file.name,
-                                "file_type": part.file.mimeType,
-                                "mime_type": part.file.mimeType,
-                                "file_link": part.file.uri,
-                            }
-                        )
+                standard_msg = self.extract_media_and_text_parts(result.status.message.parts, standard_msg)
 
             task = DMTask(
                 task_id=task_id,
@@ -548,21 +555,8 @@ class ResponseManager:
             self.channel_manager.add_task_to_channel(task)
 
         elif isinstance(result, a2a.Message):
-            standard_msg.media = []
             message_parts = result.parts
-            for part in message_parts:
-                if part.kind == "text":
-                    standard_msg.message += part.text
-                elif part.kind == "file":
-                    standard_msg.media = [
-                        {
-                            "id": part.file.name,
-                            "file_name": part.file.name,
-                            "file_type": part.file.mimeType,
-                            "mime_type": part.file.mimeType,
-                            "file_link": part.file.uri,
-                        }
-                    ]
+            standard_msg = self.extract_media_and_text_parts(message_parts, standard_msg)
 
             if latest_task:
                 self.channel_manager.add_task_to_channel(latest_task)

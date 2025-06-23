@@ -22,6 +22,7 @@ from telex_queue_processor.models.integrations import (
 from telex_queue_processor.models import a2a
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.redis import redis_keys
+from telex_queue_processor.services.http_client import HttpClient
 import telex_queue_processor.queries.integrations as queries
 from telex_queue_processor.core.helpers import (
     IntegrationManager,
@@ -41,7 +42,7 @@ class DMProcessor:
         self,
         redis_client: Redis,
         db_service: DatabaseService,
-        http_client,
+        http_client: HttpClient,
         channel_manager: ChannelManager,
         integration_manager: IntegrationManager,
         config,
@@ -55,12 +56,18 @@ class DMProcessor:
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(http_client=http_client, logger=logger)
         self.task_manager = TaskManager(
-            redis_client=redis_client, channel_manager=channel_manager, message_sender=self.message_sender
+            redis_client=redis_client,
+            channel_manager=channel_manager,
+            message_sender=self.message_sender,
         )
         self.debug_manager = DebugManager(
-            redis_client=redis_client, channel_manager=channel_manager, message_sender=self.message_sender
+            redis_client=redis_client,
+            channel_manager=channel_manager,
+            message_sender=self.message_sender,
         )
-        self.response_manager = ResponseManager(redis_client=redis_client, db_service=db_service)
+        self.response_manager = ResponseManager(
+            redis_client=redis_client, db_service=db_service
+        )
         self.db_service = db_service
 
     def process_direct_message(self, data: Dict[str, Any]) -> str:
@@ -224,30 +231,50 @@ class DMProcessor:
             metadata={
                 "telex_user_id": standard_msg.user_id,
                 "telex_channel_id": standard_msg.channel_id,
-            }
+            },
         )
 
-        # Create RPC request
-        rpc_request = a2a.SendMessageRequest(
-            method="message/send",
-            id=uuid4().hex,
-            params=a2a.MessageSendParams(message=message),
-        )
+        is_streaming_agent = agent.capabilities.streaming
+        rpc_request = None
+
+        if is_streaming_agent:
+            rpc_request = a2a.StreamMessageRequest(
+                id=uuid4().hex,
+                params=a2a.MessageSendParams(message=message),
+            )
+        else:
+            rpc_request = a2a.SendMessageRequest(
+                id=uuid4().hex,
+                params=a2a.MessageSendParams(message=message),
+            )
 
         LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
 
         # Handle push notifications if supported
-        if agent.capabilities and agent.capabilities.pushNotifications:
-            return self._handle_push_notification_agent(
-                agent,
-                rpc_request,
-                channel_id,
-                standard_msg,
-                tasks_key,
-                debug_mode,
-                return_url,
-                org_id,
-            )
+        if agent.capabilities:
+            if agent.capabilities.pushNotifications:
+                return self._handle_push_notification_agent(
+                    agent,
+                    rpc_request,
+                    channel_id,
+                    standard_msg,
+                    tasks_key,
+                    debug_mode,
+                    return_url,
+                    org_id,
+                )
+            elif agent.capabilities.streaming:
+                return self._handle_streaming_agent(
+                    agent,
+                    rpc_request,
+                    channel_id,
+                    standard_msg,
+                    tasks_key,
+                    debug_mode,
+                    return_url,
+                    org_id,
+                )
+
         else:
             return self._handle_blocking_agent(
                 agent,
@@ -259,7 +286,38 @@ class DMProcessor:
                 return_url,
                 org_id,
             )
+        
+    
 
+    def _handle_streaming_agent(
+        self,
+        agent: Integration,
+        rpc_request: a2a.SendMessageRequest,
+        channel_id: str,
+        standard_msg: TelexStandardFormatModel,
+        tasks_key: str,
+        debug_mode: int,
+        return_url: str,
+        org_id: str,
+    ) -> str:
+        with self.http_client.post(
+            agent.base_url, json=rpc_request.model_dump(), stream=True
+        ) as res:
+            content_type = res.headers.get("Content-Type", "")
+            if "text/event-stream" not in content_type:
+                raise ValueError("Expected text/event-stream response")
+
+            for line in res.iter_lines(decode_unicode=True):
+                if line and line.startswith("data:"):
+                    json_data = line[len("data: "):]
+                    a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
+
+                    if a2a_response.result.kind == 'message':
+                        standard_msg = self.response_manager.extract_media_and_text_parts(a2a_response.result.parts, standard_msg)
+                        self.message_sender.send_to_dm_channel(return_url, standard_msg)
+
+        raise ValueError("No valid data received from stream")
+    
     def _handle_push_notification_agent(
         self,
         agent,
@@ -300,7 +358,9 @@ class DMProcessor:
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
-        LoggingManager.agent_log_entry(channel_id, "RESPONSE", a2a_response.model_dump())
+        LoggingManager.agent_log_entry(
+            channel_id, "RESPONSE", a2a_response.model_dump()
+        )
 
         if hasattr(a2a_response, "result") and a2a_response.result:
             self.response_manager.handle_send_message_success_response(

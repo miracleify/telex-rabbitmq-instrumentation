@@ -194,6 +194,9 @@ class SendMessageRequest(JSONRPCRequest):
     method: Literal['message/send'] = 'message/send'
     params: MessageSendParams
 
+class StreamMessageRequest(JSONRPCRequest):
+    method: Literal['message/stream'] = 'message/stream'
+    params: MessageSendParams
 
 class SendMessageResponse(JSONRPCResponse):
     result: Task | Message | None = None
@@ -259,6 +262,7 @@ class TaskResubscriptionRequest(JSONRPCRequest):
 A2ARequest = TypeAdapter(
     Annotated[
         SendMessageRequest
+        | SendMessageRequest
         | GetTaskRequest
         | CancelTaskRequest
         | SetTaskPushNotificationRequest

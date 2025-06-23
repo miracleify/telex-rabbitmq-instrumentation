@@ -289,6 +289,7 @@ class DMProcessor:
         
     
 
+
     def _handle_streaming_agent(
         self,
         agent: Integration,
@@ -303,6 +304,7 @@ class DMProcessor:
         with self.http_client.post(
             agent.base_url, json=rpc_request.model_dump(), stream=True
         ) as res:
+            import time
             content_type = res.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
                 raise ValueError("Expected text/event-stream response")
@@ -313,7 +315,9 @@ class DMProcessor:
                     a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
 
                     if a2a_response.result.kind == 'message':
+                        standard_msg.message = ""
                         standard_msg = self.response_manager.extract_media_and_text_parts(a2a_response.result.parts, standard_msg)
+                        time.sleep(0.1)
                         self.message_sender.send_to_dm_channel(return_url, standard_msg)
 
         raise ValueError("No valid data received from stream")

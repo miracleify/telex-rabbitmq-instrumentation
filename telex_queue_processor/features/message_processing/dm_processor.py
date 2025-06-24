@@ -251,32 +251,8 @@ class DMProcessor:
         LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
 
         # Handle push notifications if supported
-        if agent.capabilities:
-            if agent.capabilities.pushNotifications:
-                return self._handle_push_notification_agent(
-                    agent,
-                    rpc_request,
-                    channel_id,
-                    standard_msg,
-                    tasks_key,
-                    debug_mode,
-                    return_url,
-                    org_id,
-                )
-            elif agent.capabilities.streaming:
-                return self._handle_streaming_agent(
-                    agent,
-                    rpc_request,
-                    channel_id,
-                    standard_msg,
-                    tasks_key,
-                    debug_mode,
-                    return_url,
-                    org_id,
-                )
-
-        else:
-            return self._handle_blocking_agent(
+        if agent.capabilities and agent.capabilities.pushNotifications:
+            return self._handle_push_notification_agent(
                 agent,
                 rpc_request,
                 channel_id,
@@ -286,7 +262,28 @@ class DMProcessor:
                 return_url,
                 org_id,
             )
-        
+        if agent.capabilities and agent.capabilities.streaming:
+            return self._handle_streaming_agent(
+                agent,
+                rpc_request,
+                channel_id,
+                standard_msg,
+                tasks_key,
+                debug_mode,
+                return_url,
+                org_id,
+            )
+        return self._handle_blocking_agent(
+            agent,
+            rpc_request,
+            channel_id,
+            standard_msg,
+            tasks_key,
+            debug_mode,
+            return_url,
+            org_id,
+        )
+    
     
 
 

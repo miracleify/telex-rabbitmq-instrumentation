@@ -480,6 +480,7 @@ class ResponseManager:
     def __init__(self, redis_client: Redis, db_service: DatabaseService):
         self.redis_client = redis_client
         self.channel_manager = ChannelManager(redis_client=self.redis_client, db_service=db_service)
+        self.message_sender = MessageSender(http_client=HttpClient())
 
     def extract_media_and_text_parts(self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel) -> TelexStandardFormatModel:
         if not standard_msg.media:
@@ -560,6 +561,8 @@ class ResponseManager:
 
             if latest_task:
                 self.channel_manager.add_task_to_channel(latest_task)
+
+        self.message_sender.send_to_dm_channel(return_url, standard_msg)
 
     def handle_send_message_error_response(
         self,

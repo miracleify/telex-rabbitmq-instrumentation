@@ -363,7 +363,7 @@ class DMProcessor:
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
         LoggingManager.agent_log_entry(
-            channel_id, "RESPONSE", a2a_response.model_dump()
+            channel_id, "IMMEDIATE RESPONSE", a2a_response.model_dump()
         )
 
         if hasattr(a2a_response, "result") and a2a_response.result:
@@ -408,7 +408,7 @@ class DMProcessor:
             response_data = res.json()
         except ValueError:
             response_data = res.text
-        LoggingManager.agent_log_entry(channel_id, "RESPONSE", response_data)
+        LoggingManager.agent_log_entry(channel_id, "IMMEDIATE RESPONSE", response_data)
 
         # Parse response
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)

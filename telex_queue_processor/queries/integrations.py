@@ -96,7 +96,7 @@ fetch_agent_details_by_preshared_key = """
 
 fetch_api_key = """
     SELECT 
-        (cis.setting_entry::jsonb -> 'auth_credentials' ->> 'agent_api_key') AS telex_api_key
+        (cis.setting_entry::jsonb -> 'auth_credentials' ->> 'agent_api_key') AS agent_api_key
     FROM 
         custom_integrations_settings AS cis
     INNER JOIN 

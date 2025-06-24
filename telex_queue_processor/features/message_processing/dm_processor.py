@@ -428,10 +428,10 @@ class DMProcessor:
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             self.response_manager.handle_send_message_error_response(
-                a2a_response, standard_msg, None, tasks_key
+                a2a_response, standard_msg, None, tasks_key, return_url
             )
 
         # Send response
-        self.message_sender.send_to_dm_channel(return_url, standard_msg)
+        # self.message_sender.send_to_dm_channel(return_url, standard_msg)
 
         return "Finished direct message processing"

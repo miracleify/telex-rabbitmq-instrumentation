@@ -117,8 +117,7 @@ class WebhookProcessor:
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             self.response_manager.handle_send_message_error_response(
-                a2a_response, standard_msg, latest_task, tasks_key
+                a2a_response, standard_msg, latest_task, tasks_key, return_url
             )
 
-        self.message_sender.send_to_dm_channel(return_url, standard_msg)
         return "Sent return message to DM conversation"

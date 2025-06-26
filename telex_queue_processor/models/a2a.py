@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Optional, Literal, Self
 from uuid import uuid4
 
 from pydantic import (
@@ -32,7 +32,7 @@ class TaskState(str, Enum):
     auth_required = 'auth_required'
 
 class TextPart(BaseModel):
-    type: Literal['text'] = 'text'
+    kind: Literal['text'] = 'text'
     text: str
     metadata: dict[str, Any] | None = None
 
@@ -57,19 +57,33 @@ class FileContent(BaseModel):
 
 
 class FilePart(BaseModel):
-    type: Literal['file'] = 'file'
+    kind: Literal['file'] = 'file'
     file: FileContent
     metadata: dict[str, Any] | None = None
 
 
 class DataPart(BaseModel):
-    type: Literal['data'] = 'data'
+    kind: Literal['data'] = 'data'
     data: dict[str, Any]
     metadata: dict[str, Any] | None = None
 
 
-Part = Annotated[TextPart | FilePart | DataPart, Field(discriminator='type')]
+Part = Annotated[TextPart | FilePart | DataPart, Field(discriminator='kind')]
 
+class PushNotificationAuthenticationInfo(BaseModel):
+    schemes: list[str]
+    credentials: Optional[str] = None
+
+class PushNotificationConfig(BaseModel):
+    url: str
+    token: Optional[str] = None
+    authentication: Optional[PushNotificationAuthenticationInfo] = None 
+
+class MessageSendConfiguration(BaseModel):
+    acceptedOutputModes: list[str]
+    historyLength: Optional[int] = 0
+    pushNotificationConfig: Optional[PushNotificationConfig] = None
+    blocking: Optional[bool] = None
 
 class Message(BaseModel):
     kind: Literal['message'] = "message"
@@ -79,7 +93,6 @@ class Message(BaseModel):
     messageId: str
     contextId: str | None = None
     taskId: str | None = None
-
 
 class TaskStatus(BaseModel):
     state: TaskState
@@ -103,7 +116,7 @@ class Artifact(BaseModel):
 
 class Task(BaseModel):
     id: str
-    sessionId: str | None = None
+    contextId: str | None = None
     status: TaskStatus
     artifacts: list[Artifact] | None = None
     history: list[Message] | None = None
@@ -129,15 +142,9 @@ class AuthenticationInfo(BaseModel):
     schemes: list[str]
     credentials: str | None = None
 
-
-class PushNotificationConfig(BaseModel):
-    url: str
-    token: str | None = None
-    authentication: AuthenticationInfo | None = None
-
-
 class TaskIdParams(BaseModel):
     taskId: str
+    id: str
     metadata: dict[str, Any] | None = None
 
 
@@ -145,17 +152,13 @@ class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
     method: Literal["tasks/get"] = "tasks/get"
 
-class MessageQueryParams(TaskIdParams):
+class TaskQueryParams(TaskIdParams):
     historyLength: int | None = None
 
 class MessageSendParams(BaseModel):
-    # id: str
-    # sessionId: str = Field(default_factory=lambda: uuid4().hex)
     message: Message
-    # acceptedOutputModes: list[str] | None = None
-    # pushNotification: PushNotificationConfig | None = None
-    # historyLength: int | None = None
-    # metadata: dict[str, Any] | None = None
+    configuration: Optional[MessageSendConfiguration] = None
+    metadata: dict[str, Any] | None = None
 
 
 class TaskPushNotificationConfig(BaseModel):
@@ -191,10 +194,12 @@ class SendMessageRequest(JSONRPCRequest):
     method: Literal['message/send'] = 'message/send'
     params: MessageSendParams
 
+class StreamMessageRequest(JSONRPCRequest):
+    method: Literal['message/stream'] = 'message/stream'
+    params: MessageSendParams
 
 class SendMessageResponse(JSONRPCResponse):
-    result: Task | None = None
-
+    result: Task | Message | None = None
 
 class SendTaskStreamingRequest(JSONRPCRequest):
     method: Literal['tasks/sendSubscribe'] = 'tasks/sendSubscribe'
@@ -210,8 +215,8 @@ class GetTaskRequest(JSONRPCRequest):
     params: TaskQueryParams
 
 class GetMessageRequest(JSONRPCRequest):
-    method: Literal['message/get'] = 'message/get'
-    params: MessageQueryParams
+    method: Literal['tasks/get'] = 'tasks/get'
+    params: TaskQueryParams
 
 
 class GetTaskResponse(JSONRPCResponse):
@@ -257,6 +262,7 @@ class TaskResubscriptionRequest(JSONRPCRequest):
 A2ARequest = TypeAdapter(
     Annotated[
         SendMessageRequest
+        | SendMessageRequest
         | GetTaskRequest
         | CancelTaskRequest
         | SetTaskPushNotificationRequest
@@ -391,14 +397,9 @@ class MissingAPIKeyError(Exception):
     """Exception for missing API key."""
 
 
-
-
-
-
-
-
-
-
-
-
-
+terminal_task_state = [
+    TaskState.completed,
+    TaskState.rejected,
+    TaskState.unknown,
+    TaskState.failed,
+]

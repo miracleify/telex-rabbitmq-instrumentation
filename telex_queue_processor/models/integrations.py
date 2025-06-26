@@ -1,8 +1,8 @@
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
+from pydantic import BaseModel, HttpUrl, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
-from telex_queue_processor.models.a2a import TaskState
+from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
 
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.database import QueryResult
@@ -29,6 +29,7 @@ class Integration(QueryResult):
 
     setting_entry: str = "{}"
     channel_id: Optional[str] = None
+    org_id: Optional[str] = None
 
     type: Optional[str] = None
     target_url: Optional[str] = None
@@ -38,6 +39,8 @@ class Integration(QueryResult):
     is_oauth: Optional[bool] = False
 
     bot_profile: Optional[BotProfile] = None
+
+    capabilities: Optional[AgentCapabilities] = None 
 
     @field_validator("setting_entry", mode="before")
     @classmethod
@@ -49,11 +52,53 @@ class Integration(QueryResult):
         extra = "allow"
 
 
+class DMMeta(BaseModel):
+    debug_mode: bool = False
+
+class DMTask(BaseModel):
+    task_id: str
+    state: TaskState
+    agent: Optional[Integration] = None
+    return_url: str
+    channel_id: str
+    org_id: str
+    supports_push_notification: Optional[bool] = False
+    
+    @property
+    def blocking_task_states(self):
+        if self.supports_push_notification:
+            return []
+        return [TaskState.submitted, TaskState.working]
+
+    @property
+    def paused_task_states(self):
+        if self.supports_push_notification:
+            return [TaskState.submitted, TaskState.working, TaskState.auth_required, TaskState.input_required]
+        return [TaskState.auth_required, TaskState.input_required]
+    
+    @property
+    def is_in_blocking_state(self):
+        return self.state in self.blocking_task_states
+
+    @property
+    def is_in_paused_state(self):
+        return self.state in self.paused_task_states
+    
+    retry_attempt_count: Optional[int] = 0
+    retry_next_attempt_time: Optional[datetime] = None
+    retry_consecutive_failures: Optional[int] = 0
+    retry_is_exhausted: Optional[bool] = False
+
 class MessageType(Enum):
     REGULAR = "message/thread"
     THREAD = "message"
 
-
+class Media(BaseModel):
+    id: str
+    file_name: str
+    file_type: str
+    mime_type: str
+    file_link: HttpUrl
 
 class TelexStandardFormatModel(BaseModel):
     message: str
@@ -67,7 +112,7 @@ class TelexStandardFormatModel(BaseModel):
     user_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
-    media: Optional[List[Dict[str, Any]]] = None
+    media: Optional[List[Media]] = None
     mentions: Optional[List[Dict[str, Any]]] = None
     is_dm: Optional[bool] = False
 
@@ -89,7 +134,7 @@ class TelexStandardFormatModel(BaseModel):
 
 class IntegrationPayload(BaseModel):
     message: str
-    settings: List[Any]
+    settings: Optional[List[Any]] = None
     channel_id: Optional[str] = None
     thread_id: Optional[str] = None
     org_id: Optional[str] = None
@@ -106,3 +151,4 @@ class IntegrationPayload(BaseModel):
         if isinstance(data, dict) and "type" in data:
             data["message_type"] = data.pop("type")
         return data
+

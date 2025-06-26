@@ -1,80 +1,27 @@
-import json
-from typing import Optional
-from pydantic import ValidationError
-from cronsim import CronSim
-from uuid import uuid4
-from bs4 import BeautifulSoup
-import re
-import requests
-from telex_queue_processor.services.custom_requests import http
 from celery import Celery
-from datetime import datetime, timedelta
-from dotenv import load_dotenv
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from datetime import timedelta
+from typing import Optional, Any, Dict
+
+from telex_queue_processor.config.app_config import AppConfig
+from telex_queue_processor.config.container import ServiceContainer
 from telex_queue_processor.config.decorators import safe_execution
-from telex_queue_processor.config.utils import get_return_url
-from telex_queue_processor.core.database import fetch_rows, fetch_single_row
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.core.helpers import (
-    complete_integration_fetch,
-    send_to_telex_channel,
-    extract_channel_id,
-    send_to_dm_channel,
-    get_agent_details_from_api_key,
-    get_organisation_id_from_channel_id,
-)
-from pydantic import BaseModel, Field
-from typing import Any, Literal, List, Optional, Union, Literal
 
-import telex_queue_processor.models.a2a as a2a
-from telex_queue_processor.models.integrations import (
-    Integration,
-    TelexStandardFormatModel,
-)
-from telex_queue_processor.services.env import validate_environment
-from telex_queue_processor.services.parallel_processing import (
-    complete_integration_fetch_in_parallel,
-    send_to_integrations,
-)
-from telex_queue_processor.services.sequential_processing import (
-    modify_message_in_chain,
-    group_integrations_by_type,
-)
-from telex_queue_processor.services.redis import (
-    get_redis_client,
-    redis_keys,
-    DMTask,
-    DMMeta,
-)
-from telex_queue_processor.queries.integrations import (
-    fetch_integration_by_org_and_channel_id,
-    fetch_channel_id_by_webhook_slug,
-    fetch_interval_integrations,
-    fetch_interval_integrations_with_limit,
-    fetch_agent_details,
-    fetch_agent_details_by_agent_and_org_id,
-    fetch_organisation_id_by_channel_id,
-    fetch_org_id_by_dm_channel_id,
-)
-from uuid import uuid4
+config = AppConfig()
+container = ServiceContainer(config)
 
-load_dotenv()
-env_vars = validate_environment()
-
-broker_url = env_vars["CELERY_BROKER_URL"]
-backend_url = env_vars["CELERY_BACKEND_URL"]
-main_queue = env_vars["MAIN_QUEUE"]
-app_env = env_vars["APP_ENV"]
-
-app = Celery("telex_queue_processor", broker=broker_url)
-
-redis_client = get_redis_client()
-
-app.conf.timezone = "Africa/Lagos"
+app = Celery("telex_queue_processor", broker=config.celery_broker_url)
+# app.conf.timezone = "Africa/Lagos"
 app.conf.task_ignore_result = True
-app.conf.task_default_queue = main_queue
+app.conf.task_default_queue = config.main_queue
 
+# Configure beat schedule
 app.conf.beat_schedule = {
+    "poll-pending-tasks": {
+        "task": "telex_queue_processor.poll_pending_tasks",
+        "schedule": timedelta(seconds=5),
+    },
+    # Uncomment these when ready to enable
     # "refetch-interval-integrations": {
     #     "task": "telex_queue_processor.refetch_integrations",
     #     "schedule": timedelta(minutes=1),
@@ -83,662 +30,163 @@ app.conf.beat_schedule = {
     #     "task": "telex_queue_processor.execute_interval_integrations",
     #     "schedule": timedelta(minutes=1),
     # },
-    "poll-pending-tasks": {
-        "task": "telex_queue_processor.poll_pending_tasks",
-        "schedule": timedelta(seconds=5),
-    }
 }
 
 
 @app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
-def refetch_integrations(limit: Optional[int] = None):
-    rows = []
-    if limit:
-        rows = fetch_rows(
-            query=fetch_interval_integrations_with_limit,
-            params=(limit,),
-            model_class=Integration,
-        )
-    else:
-        rows = fetch_rows(query=fetch_interval_integrations, model_class=Integration)
-
-    integration_results = complete_integration_fetch_in_parallel(rows)
-
-    interval_integrations = []
-    current_time = datetime.now()
-
-    active_channel_ids = set()
-
-    existing_entries = redis_client.zrange(redis_keys.integration_schedule, 0, -1)
-
-    existing_entries_map = {}
-    for entry in existing_entries:
-        entry_data = json.loads(entry)
-        existing_entries_map[entry_data.get("channel_id")] = entry
-
-    def process_integration(index: int, integration: Integration):
-        channel_id = integration.channel_id
-        settings = integration.settings
-
-        active_channel_ids.add(channel_id)
-
-        interval = next(
-            (
-                item.get("default")
-                for item in settings
-                if item.get("label") == "interval"
-            ),
-            None,
-        )
-
-        if interval:
-            try:
-                next_execution = next(CronSim(interval, current_time))
-            except Exception as e:
-                logger.error(f"The cron schedule {interval} is invalid: {e}")
-                return index, False
-
-            integration_data = {
-                "channel_id": integration.channel_id,
-                "target_url": integration.target_url,
-                "tick_url": integration.tick_url,
-                "interval": interval,
-                "next_execution": (
-                    next_execution.isoformat() if next_execution else None
-                ),
-                "settings": settings,
-            }
-
-            interval_integrations.append(integration_data)
-
-            if next_execution:
-                redis_client.zadd(
-                    redis_keys.integration_schedule,
-                    {json.dumps(integration_data): next_execution.timestamp()},
-                )
-
-            return index, str(next_execution.timestamp())
-        return index, True
-
-    with ThreadPoolExecutor(max_workers=100) as executor:
-        futures = {
-            executor.submit(process_integration, i, integration_results[i]): i
-            for i in range(len(integration_results))
-        }
-
-        wait(futures)
-
-        # Clean up deactivated integrations
-        for chan_id in existing_entries_map.keys():
-            if chan_id not in active_channel_ids:
-                redis_client.zrem(
-                    redis_keys.integration_schedule, existing_entries_map[chan_id]
-                )
-
-    logger.info(
-        f"The number of intervals that were processed is: {len(interval_integrations)}"
-    )
-
-    return "Completed the execution of the refetch integration function"
+def refetch_integrations(limit: Optional[int] = None) -> str:
+    """
+    Refetch and reschedule interval integrations
+    
+    Args:
+        limit: Optional limit on number of integrations to process
+        
+    Returns:
+        Success message
+    """
+    try:
+        integration_service = container.get_integration_service()
+        result = integration_service.refetch_and_schedule_integrations(limit)
+        logger.info(f"Refetch integrations completed: {result}")
+        return result
+    except Exception as e:
+        logger.error(f"Error in refetch_integrations task: {e}")
+        raise
 
 
 @app.task(name="telex_queue_processor.execute_interval_integrations")
 @safe_execution
-def execute_interval_integrations():
-    current_time = datetime.now().timestamp()
-
-    # Get all integrations that need to be executed up to current time
-    due_integrations = redis_client.zrangebyscore(
-        redis_keys.integration_schedule,
-        "-inf",  # Start from beginning
-        current_time,  # Up to current time
-    )
-
-    logger.info(f"running {len(due_integrations)} integrations right now")
-
-    def process_integration(index, integration_json):
-        integration_data = json.loads(integration_json)
-        tick_url = integration_data.get("tick_url")
-
-        if tick_url:
-            logger.info(f"Executing integration with tick_url: {tick_url}")
-            try:
-                http.post(
-                    tick_url,
-                    headers={"Content-Type": "application/json"},
-                    json={
-                        "channel_id": integration_data["channel_id"],
-                        "return_url": get_return_url(
-                            app_env, integration_data["channel_id"]
-                        ),
-                        "settings": integration_data["settings"],
-                    },
-                )
-            except Exception as e:
-                logger.error(
-                    f"Skipping integration with tick url {tick_url} due to exception {e}"
-                )
-
-            # Calculate and update next execution time
-            interval = integration_data.get("interval")
-            if interval:
-                current_dt = datetime.now()
-                next_execution = next(CronSim(interval, current_dt), None)
-
-                if next_execution:
-                    integration_data["next_execution"] = next_execution.isoformat()
-
-                    redis_client.zrem(redis_keys.integration_schedule, integration_json)
-                    # Refetch is already doing this for us, for now
-                    #
-                    # redis_client.zadd(
-                    #     'integration_schedule',
-                    #     {json.dumps(integration_data): next_execution.timestamp()}
-                    # )
-
-        return index, True
-
-    with ThreadPoolExecutor(max_workers=100) as executor:
-        futures = {
-            executor.submit(process_integration, i, due_integrations[i]): i
-            for i in range(len(due_integrations))
-        }
-
-        wait(futures)
-        return "Completed the execution of the execute integration function"
-
-
-@safe_execution
-def handle_chess_move(text, agents, channel_id, standard_msg, return_url):
-    chess_move = re.search(r"ca:\s*([a-zA-Z0-9=+#-]+)", text)
-
-    move = chess_move.group(1).strip()
-
-    rpc_request = a2a.SendMessageRequest(
-        params=a2a.MessageSendParams(
-            id=channel_id,
-            sessionId=channel_id,
-            message=a2a.Message(role="user", parts=[a2a.TextPart(text=move)]),
-        )
-    )
-
-    res = http.post(agents["ca"], json=rpc_request.model_dump())
-    jsonrpcresult = json.loads(res.text).get("result")
-    res_obj = a2a.SendMessageResponse(result=jsonrpcresult)
-
-    message_parts = res_obj.result.status.message.parts
-    for part in message_parts:
-        if part.type == "text":
-            standard_msg.message += part.text
-        elif part.type == "file":
-            standard_msg.media = [
-                {
-                    "id": part.file.name,
-                    "file_name": part.file.name,
-                    "file_type": part.file.mimeType,
-                    "mime_type": part.file.mimeType,
-                    "file_link": part.file.uri,
-                }
-            ]
-
-    send_to_telex_channel(return_url, standard_msg)
-
-
-@safe_execution
-def handle_debug_agent(text, agents, channel_id, standard_msg, return_url):
-    agent_url = agents["debug_agent"]
-
-    rpc_request = a2a.SendMessageRequest(
-        params=a2a.MessageSendParams(
-            id=channel_id,
-            sessionId=channel_id,
-            message=a2a.Message(role="user", parts=[a2a.TextPart(text=text)]),
-        )
-    )
-
-    rq_obj = rpc_request.model_dump()
-    model_json_string = json.dumps(rq_obj, indent=8)
-
-    standard_msg.message = f"""
-    Sending the following request to the debug agent
-    {model_json_string}
+def execute_interval_integrations() -> str:
     """
-    send_to_telex_channel(return_url, standard_msg)
-
-    res = http.post(agent_url, json=rpc_request.model_dump())
-
-    standard_msg.message = f"""
-    The debug agent responded with the following
-    {json.dumps(json.loads(res.text), indent=8)}
+    Execute due interval integrations
+    
+    Returns:
+        Success message
     """
-    send_to_telex_channel(return_url, standard_msg)
+    try:
+        integration_service = container.get_integration_service()
+        result = integration_service.execute_due_integrations()
+        logger.info(f"Execute interval integrations completed: {result}")
+        return result
+    except Exception as e:
+        logger.error(f"Error in execute_interval_integrations task: {e}")
+        raise
 
 
 @app.task(name="telex_queue_processor.handle_new_message")
 @safe_execution
-def new_message_task(data):
+def handle_new_message(data: Dict[str, Any]) -> str:
     """
-    This function supports both webhook and user channel messages
-    For agent sending messages to DMs, check handle_direct_message
-    For agent sending messages to channels, check handle_processed_intervals_message
+    Handle new message from webhook or user channel
+    
+    Args:
+        data: Message data containing channel_id, message_content, return_url, etc.
+        
+    Returns:
+        Success message
     """
-    if not isinstance(data, dict):
-        logger.error(f"Invalid data type received: {type(data)}")
-        return "Invalid data format, exiting early"
-
-    channel_id = extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
-    if not channel_id:
-        return "No channel id or webhook slug supplied, exiting early"
-
-    message_content = data.get("message_content", {})
-    standard_msg = TelexStandardFormatModel(**message_content)
-    standard_msg.channel_id = channel_id
-    return_url = data.get("return_url")
-
-    agents = {
-        "ca": "https://system-integration.telex.im/chessagent",
-        "debug_agent": "https://system-integration.telex.im/agents/debug_agent",
-        "langgraph": "https://system-integration.telex.im/agents/langgraph",
-        "mindsdb": "https://system-integration.telex.im/agents/mindsdb",
-        "marvin": "https://system-integration.telex.im/agents/marvin",
-    }
-
-    soup = BeautifulSoup(standard_msg.message, "html.parser")
-    text = soup.get_text()
-
-    # handle_chess_move(text, agents, channel_id, standard_msg, return_url)
-    # handle_debug_agent(text, agents, channel_id, standard_msg, return_url)
-    # handle_langgraph(text, agents)
-    # handle_mindsdb(text, agents)
-    # handle_marvin(text, agents)
-
-    if not (standard_msg.user_id):
-        # webhook message, do an extra query for the org_id
-        # channel_id <-> org_id mapping
-        org_id = redis_client.hget(redis_keys.channel_id_org_id_mapping, channel_id)
-
-        if not (org_id):
-            org_channel = fetch_single_row(
-                query=fetch_organisation_id_by_channel_id,
-                model_class=None,
-                params=(channel_id,),
-            )
-            org_id = org_channel.get("organisation_id", "")
-            redis_client.hset(redis_keys.channel_id_org_id_mapping, channel_id, org_id)
-
-        standard_msg.org_id = org_id
-
-    integrations = fetch_rows(
-        query=fetch_integration_by_org_and_channel_id,
-        model_class=Integration,
-        params=(standard_msg.org_id, channel_id),
-    )
-
-    modifier_integrations, interval_integrations, output_integrations = (
-        group_integrations_by_type(integrations)
-    )
-
-    standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
-    send_to_telex_channel(return_url, standard_msg)
-    send_to_integrations(standard_msg, interval_integrations + output_integrations)
-
-    return "Finished processing new message task"
-
-
-@app.task(name="telex_queue_processor.poll_pending_tasks")
-@safe_execution
-def poll_pending_tasks():
-    # Fetch all tasks in the queue
-    task_entries = redis_client.zrange(redis_keys.task_list, 0, -1)
-
-    for entry_json in task_entries:
-        try:
-            task = DMTask.model_validate_json(entry_json)
-        except Exception as e:
-            logger.error(f"Invalid task JSON in task_list: {e}")
-            redis_client.zrem(redis_keys.task_list, entry_json)
-            continue
-
-        # Lookup metadata for session
-        meta_key = redis_keys.channel_meta_prefix + task.channel_id
-        task_id = task.task_id  # fallback
-        return_url = task.return_url
-        channel_id = task.channel_id
-        org_id = task.org_id
-
-        rpc_request = a2a.GetMessageRequest(
-            id=uuid4().hex,
-            params=a2a.MessageQueryParams(taskId=task.task_id, historyLength=0),
-        )
-
-        try:
-            response = http.post(task.agent.base_url, json=rpc_request.model_dump())
-            a2a_response = a2a.GetTaskResponse(**response.json())
-
-        except Exception as e:
-            logger.error(f"Failed polling task {task.task_id}: {e}")
-            continue
-
-        if a2a_response.error:
-            logger.error(
-                f"A2A error on task {task.task_id}: {a2a_response.error.message}"
-            )
-            continue
-
-        updated_task = a2a_response.result
-        if not updated_task:
-            logger.warning(f"Task {task.task_id} returned no result")
-            continue
-
-        task_state = updated_task.status.state
-
-        # === Message Formatting ===
-        standard_msg = TelexStandardFormatModel(
-            message="", channel_id=channel_id, org_id=org_id, is_dm=True, media=[]
-        )
-
-        if updated_task.status.message:
-            for part in updated_task.status.message.parts:
-                if part.type == "text":
-                    standard_msg.message += part.text
-                elif part.type == "file":
-                    standard_msg.media.append(
-                        {
-                            "id": part.file.name,
-                            "file_name": part.file.name,
-                            "file_type": part.file.mimeType,
-                            "mime_type": part.file.mimeType,
-                            "file_link": part.file.uri,
-                        }
-                    )
-
-        standard_msg.state = task_state
-
-        # === Remove or Re-score Task ===
-        tasks_key = redis_keys.channel_tasks_prefix + channel_id
-
-        if task_state == a2a.TaskState.completed:
-            redis_client.zrem(redis_keys.task_list, entry_json)
-            redis_client.lpop(tasks_key)
-        elif task_state == a2a.TaskState.input_required or task_state == a2a.TaskState.auth_required:
-            redis_client.lpop(tasks_key)
-            redis_client.zrem(redis_keys.task_list, entry_json)
-            standard_msg.state = task_state
-        else:
-            # Re-score to retry later (optional: backoff logic could go here)
-            now_score = datetime.utcnow().timestamp()
-            redis_client.zadd(redis_keys.task_list, {entry_json: now_score})
-
-        # === Redis Update + Response Send ===
-        redis_client.lpop(tasks_key)
-        updated_dm_task = DMTask(
-            task_id=updated_task.id,
-            status=task_state,
-            return_url=return_url,
-            channel_id=channel_id,
-            org_id=org_id,
-        )
-        redis_client.lpush(tasks_key, updated_dm_task.model_dump_json())
-
-        if return_url:
-            send_to_dm_channel(return_url, standard_msg)
-
-    return "Finished polling pending tasks"
-
-
-"""
-submitted
-working
-input-required
-completed
-"""
+    try:
+        message_service = container.get_message_service()
+        result = message_service.process_new_message(data)
+        logger.info(f"Handle new message completed for channel: {data.get('channel_id')}")
+        return result
+    except Exception as e:
+        logger.error(f"Error in handle_new_message task: {e}")
+        raise
 
 
 @app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
-def handle_direct_message(data):
-    channel_id = data.get("channel_id")
-    return_url = data.get("return_url")
-    agent_id = data.get("agent_id")
-    org_id = data.get("org_id")
-
-    standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
-    standard_msg.is_dm = True
-
-    redis_client.sadd(redis_keys.direct_message_channels, channel_id)
-    query = fetch_agent_details_by_agent_and_org_id if org_id else fetch_agent_details
-    params = (agent_id, org_id) if org_id else (agent_id,)
-
-    tasks_key = redis_keys.channel_tasks_prefix + channel_id
-    dm_meta_key = redis_keys.channel_meta_prefix + channel_id
-    task_id = None
-    debug_mode = 0
-
-    latest_task = None
-
-    terminal_task_state = [
-        a2a.TaskState.completed,
-        a2a.TaskState.rejected,
-        a2a.TaskState.unknown,
-        a2a.TaskState.failed,
-    ]
-    paused_task_state = [a2a.TaskState.auth_required, a2a.TaskState.input_required]
-    blocking_task_state = [a2a.TaskState.submitted, a2a.TaskState.working]
-
-    if redis_client.exists(tasks_key):
-        latest_task = DMTask.model_validate_json(redis_client.lpop(tasks_key))
-
-        if latest_task.status in paused_task_state:
-            task_id = latest_task.task_id
-        elif latest_task.status in blocking_task_state:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            standard_msg.state = latest_task.status
-            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.status.value}. Please wait for it to complete before sending a new message.</p>"
-            send_to_dm_channel(return_url, standard_msg)
-            return f"Task is in blocking state: {latest_task.status.value}"
-        elif latest_task.status in terminal_task_state:
-            task_id = None
-            latest_task = None
-        else:
-            redis_client.lpush(tasks_key, latest_task.model_dump_json())
-            task_id = None
-            latest_task = None
-
-    if redis_client.exists(dm_meta_key):
-        debug_mode = int(redis_client.hget(dm_meta_key, redis_keys.debug_mode))
-
-    agent_details = fetch_single_row(
-        query=query,
-        model_class=Integration,
-        params=params,
-    )
-
-    if not (agent_details):
-        return f"No agent found against the given agent_id - {agent_id}"
-
-    agent = complete_integration_fetch(integration=agent_details)
-
-    soup = BeautifulSoup(standard_msg.message, "html.parser")
-    message_text = soup.get_text()
-    standard_msg.message = ""
-
-    if message_text.strip().lower().startswith("!debug"):
-        debug_command_parts = message_text.strip().split(maxsplit=1)
-        has_extra_text = len(debug_command_parts) > 1
-
-        new_debug_mode = int(not debug_mode)
-        debug_status_text = "on" if new_debug_mode else "off"
-
-        redis_client.hset(dm_meta_key, redis_keys.debug_mode, new_debug_mode)
-
-        standard_msg.message = (
-            f"""<p style="color:blue">Debug mode {debug_status_text}</p>"""
-        )
-        if not has_extra_text:
-            if latest_task is not None:
-                redis_client.lpush(tasks_key, latest_task.model_dump_json())
-
-            send_to_dm_channel(return_url, standard_msg)
-
-            return f"Turned {debug_status_text} debug mode"
-        else:
-            message_text = debug_command_parts[1]
-
-    message = a2a.Message(
-        role="user",
-        parts=[a2a.TextPart(text=message_text)],
-        messageId=uuid4().hex,
-        contextId=channel_id,
-        taskId=task_id,
-    )
-
-    rpc_request = a2a.SendMessageRequest(
-        method="message/send",
-        id=uuid4().hex,
-        params=a2a.MessageSendParams(message=message),
-    )
-
-    rq_obj = rpc_request.model_dump()
-    res = requests.post(agent.base_url, json=rq_obj)
-
-    a2a_response = a2a.SendMessageResponse(**res.json())
-    task_state = a2a.TaskState.unknown
-
-    if a2a_response.error:
-        standard_msg.message += f"<p style='color:red'>{a2a_response.error.message}</p>"
-        if isinstance(a2a_response.error.data, str):
-            standard_msg.message += (
-                f"<p style='color:red'>{a2a_response.error.data}</p>"
-            )
-
-        if latest_task is not None:
-            task_state = latest_task.status
-
-    if hasattr(a2a_response, "result") and a2a_response.result:
-        result = a2a_response.result
-
-        if isinstance(result, a2a.Task):
-            task_state = result.status.state
-            task_id = result.id
-
-            standard_msg.state = task_state
-
-            if debug_mode:
-                standard_msg.message += (
-                    f"<div><i>Current task state: {task_state}</i></div>"
-                )
-
-            pending_states = [a2a.TaskState.working, a2a.TaskState.submitted]
-
-            if task_state in pending_states:
-                print(f"Task is in {task_state} state")
-                task_entry = DMTask(
-                    task_id=result.id,
-                    status=task_state,
-                    agent=agent,
-                    return_url=return_url,
-                    channel_id=channel_id,
-                    org_id=org_id,
-                ).model_dump_json()
-
-                score = datetime.utcnow().timestamp()
-                redis_client.zadd(redis_keys.task_list, {task_entry: score})
-
-            if result.status.message:
-                standard_msg.media = []
-                for part in result.status.message.parts:
-                    if part.type == "text":
-                        standard_msg.message += part.text
-                    elif part.type == "file":
-                        standard_msg.media.append(
-                            {
-                                "id": part.file.name,
-                                "file_name": part.file.name,
-                                "file_type": part.file.mimeType,
-                                "mime_type": part.file.mimeType,
-                                "file_link": part.file.uri,
-                            }
-                        )
-
-        # elif isinstance(result, a2a.Message):
-        #     standard_msg.media = []
-        #     message_parts = result.parts
-        #     for part in message_parts:
-        #         if part.type == "text":
-        #             standard_msg.message += part.text
-        #         elif part.type == "file":
-        #             standard_msg.media = [
-        #                 {
-        #                     "id": part.file.name,
-        #                     "file_name": part.file.name,
-        #                     "file_type": part.file.mimeType,
-        #                     "mime_type": part.file.mimeType,
-        #                     "file_link": part.file.uri,
-        #                 }
-        #             ]
-
-    task = DMTask(
-        task_id=task_id,
-        status=task_state,
-        agent=agent,
-        return_url=return_url,
-        channel_id=channel_id,
-        org_id=org_id,
-    )
-    redis_client.lpush(tasks_key, task.model_dump_json())
-    send_to_dm_channel(return_url, standard_msg)
-
-    return "Finished direct message processing"
+def handle_direct_message(data: Dict[str, Any]) -> str:
+    """
+    Handle direct message to an agent
+    
+    Args:
+        data: DM data containing channel_id, agent_id, message_content, etc.
+        
+    Returns:
+        Success message
+    """
+    try:
+        message_service = container.get_message_service()
+        result = message_service.process_direct_message(data)
+        logger.info(f"Handle direct message completed for channel: {data.get('channel_id')}")
+        return result
+    except Exception as e:
+        logger.error(f"Error in handle_direct_message task: {e}")
+        raise
 
 
-# TODO: Add handling to ensure that agents are actually bots before sending message
 @app.task(name="telex_queue_processor.handle_processed_intervals_message")
 @safe_execution
-def handle_processed_intervals_message(data):
-    channel_id = extract_channel_id(data.get("channel_id"), data.get("webhook_slug"))
-    return_url = data.get("return_url")
-    api_key = data.get("api_key")
-    is_dm_channel = redis_client.sismember(
-        redis_keys.direct_message_channels, channel_id
-    )
+def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
+    """
+    Handle message from processed intervals (push notifications from agents)
+    
+    Args:
+        data: Processed message data from agent
+        
+    Returns:
+        Success message
+    """
+    try:
+        message_service = container.get_message_service()
+        result = message_service.process_intervals_message(data)
+        logger.info(f"Handle processed intervals message completed for channel: {data.get('channel_id')}")
+        return result
+    except Exception as e:
+        logger.error(f"Error in handle_processed_intervals_message task: {e}")
+        raise
 
-    agent_details = get_agent_details_from_api_key(api_key)
 
-    standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
-    standard_msg.channel_id = channel_id
+@app.task(name="telex_queue_processor.poll_pending_tasks")
+@safe_execution
+def poll_pending_tasks() -> str:
+    """
+    Poll and update pending tasks
+    
+    Returns:
+        Success message
+    """
+    try:
+        task_service = container.get_task_service()
+        result = task_service.poll_and_update_pending_tasks()
+        logger.info(f"Poll pending tasks completed")
+        return result
+    except Exception as e:
+        logger.error(f"Error in poll_pending_tasks task: {e}")
+        raise
 
-    if is_dm_channel:
-        send_to_dm_channel(return_url, standard_msg)
-        return "Sent return message to DM conversation"
 
-    organisation_id = get_organisation_id_from_channel_id(channel_id)
-    if not (organisation_id):
-        return "No organisation id found against the given channel id, exiting..."
-
-    integrations = fetch_rows(
-        query=fetch_integration_by_org_and_channel_id,
-        model_class=Integration,
-        params=(organisation_id, channel_id),
-    )
-
-    modifier_integrations, interval_integrations, output_integrations = (
-        group_integrations_by_type(integrations)
-    )
-
-    agents_without_originator = (
-        list(
-            filter(
-                lambda x: x.id != agent_details.id,
-                (interval_integrations + output_integrations),
-            )
-        )
-        if agent_details
-        else []
-    )
-
-    standard_msg = modify_message_in_chain(standard_msg, modifier_integrations)
-    send_to_telex_channel(return_url, standard_msg, agent_details)
-    send_to_integrations(standard_msg, agents_without_originator)
-
-    return "Sent return message to telex channel and integrations"
+@app.task(name="telex_queue_processor.health_check")
+def health_check() -> Dict[str, Any]:
+    """
+    Health check task for monitoring system status
+    
+    Returns:
+        System health information
+    """
+    try:
+        # Test basic services
+        redis_client = container.get_redis_client()
+        redis_info = redis_client.ping()
+        
+        return {
+            "status": "healthy",
+            "redis": "connected" if redis_info else "disconnected",
+            "timestamp": container.get_current_time().isoformat(),
+            "services": {
+                "integration_service": "available",
+                "message_service": "available", 
+                "task_service": "available",
+                "agent_service": "available"
+            }
+        }
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        return {
+            "status": "unhealthy",
+            "error": str(e),
+            "timestamp": container.get_current_time().isoformat()
+        }

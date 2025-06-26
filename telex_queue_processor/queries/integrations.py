@@ -78,7 +78,7 @@ fetch_agent_details = """
 """
 
 fetch_agent_details_by_agent_and_org_id = """
-    SELECT oi.integration_id AS id, json_url, setting_entry 
+    SELECT oi.integration_id AS id, json_url, setting_entry, oi.org_id
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 
@@ -86,6 +86,27 @@ fetch_agent_details_by_agent_and_org_id = """
     AND oi.integration_id::text LIKE %s
     AND oi.org_id::text LIKE %s;
 """
+
+fetch_agent_details_by_preshared_key = """
+    SELECT oi.integration_id AS id, json_url, oi.org_id
+    FROM "organisation_integrations" AS oi 
+    WHERE oi.is_active=TRUE
+    AND oi.pre_shared_key=%s
+"""
+
+fetch_api_key = """
+    SELECT 
+        (cis.setting_entry::jsonb -> 'auth_credentials' ->> 'agent_api_key') AS agent_api_key
+    FROM 
+        custom_integrations_settings AS cis
+    INNER JOIN 
+        dm_channels AS dmc 
+    ON 
+        cis.integration_id = dmc.participant_id
+    WHERE 
+        dmc.channel_id = %s;
+"""
+
 
 fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
 fetch_org_id_by_dm_channel_id = "select org_id from dm_channels where channel_id=%s"

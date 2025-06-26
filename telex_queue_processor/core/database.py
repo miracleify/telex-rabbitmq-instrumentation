@@ -1,118 +1,130 @@
-import os
-from typing import Optional, List, Any, Dict, Tuple, Type, Union
 import psycopg2
-from dotenv import load_dotenv
-from pydantic import SecretStr
+from psycopg2.extras import RealDictCursor
+from typing import Optional, List, Any, Dict, Tuple, Type, Union
+import time
+
 from telex_queue_processor.config.logger import logger
-from telex_queue_processor.models.database import DatabaseConfig, QueryResult
-from telex_queue_processor.queries.integrations import (
-    fetch_integration_by_org_and_channel_id,
-)
+from telex_queue_processor.config.app_config import AppConfig
+from telex_queue_processor.models.database import QueryResult
 
 
-def get_db_config() -> DatabaseConfig:
-    """Create DatabaseConfig from environment variables"""
-    load_dotenv()
-    return DatabaseConfig(
-        hostname=os.getenv("DB_HOSTNAME", ""),
-        database=os.getenv("DB_DATABASE", ""),
-        username=os.getenv("DB_USERNAME", ""),
-        password=SecretStr(os.getenv("DB_PASSWORD", "")),
-        port=int(os.getenv("DB_PORT", 5432)),
-    )
+class DatabaseService:
+    """
+    Manages PostgreSQL database connections and query execution
+    """
 
+    def __init__(self, config: AppConfig):
+        try:
+            self.config = config
+            logger.info("✅ DatabaseService initialized with AppConfig.")
+        except Exception as e:
+            logger.error(f"❌ Error initializing DatabaseService: {e}")
+            raise RuntimeError(f"Invalid DB configuration: {e}")
 
-def get_connection_params(config: DatabaseConfig) -> Dict[str, Any]:
-    """Get connection parameters as a dictionary"""
-    return {
-        "host": config.hostname,
-        "database": config.database,
-        "user": config.username,
-        "password": config.password.get_secret_value(),
-        "port": config.port,
-    }
+    def _get_connection(self):
+        return psycopg2.connect(
+            dbname=self.config.database_name,
+            user=self.config.database_username,
+            password=self.config.database_password,
+            host=self.config.database_hostname,
+            port=self.config.database_port,
+        )
 
+    def test_connection(self, retries: int = 3, delay_seconds: float = 1.0) -> bool:
+        """Check if DB is reachable, retrying on failure."""
+        for attempt in range(1, retries + 1):
+            try:
+                with self._get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1")
+                        if cur.fetchone()[0] == 1:
+                            return True
+            except Exception as e:
+                logger.error(f"DB connection test failed on attempt {attempt}: {e}")
+                if attempt < retries:
+                    time.sleep(delay_seconds)
+                else:
+                    return False
+                
+        return False
 
-def fetch_single_row(
-    query: str,
-    model_class: Optional[Type[QueryResult]] = None,
-    params: Optional[Tuple[Any, ...]] = None,
-    config=get_db_config(),
-) -> Optional[Union[QueryResult, Dict[str, Any]]]:
-    """Fetch a single row and return it as a pydantic model if provided"""
+    def create_tables(self, ddl_statements: List[str]) -> None:
+        """Create DB tables if they do not exist"""
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    for ddl in ddl_statements:
+                        cur.execute(ddl)
+                    conn.commit()
+            logger.info("✅ All tables created.")
+        except Exception as e:
+            logger.error(f"❌ Table creation failed: {e}")
 
-    try:
-        with psycopg2.connect(**get_connection_params(config)) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(query, params)
-                row = cursor.fetchone()
+    def insert_row(self, query: str, params: Tuple[Any, ...]) -> bool:
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, params)
+                    conn.commit()
+            return True
+        except Exception as e:
+            logger.error(f"Insert failed: {e}")
+            return False
 
-                if row is None:
-                    return dict()
+    def update_row(self, query: str, params: Tuple[Any, ...]) -> bool:
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, params)
+                    conn.commit()
+            return True
+        except Exception as e:
+            logger.error(f"Update failed: {e}")
+            return False
 
-                colnames = [desc[0] for desc in cursor.description]
-                row_dict = dict(zip(colnames, row))
+    def delete_row(self, query: str, params: Tuple[Any, ...]) -> bool:
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query, params)
+                    conn.commit()
+            return True
+        except Exception as e:
+            logger.error(f"Delete failed: {e}")
+            return False
 
-                return model_class(**row_dict) if model_class else row_dict
+    def fetch_single_row(
+        self,
+        query: str,
+        model_class: Optional[Type[QueryResult]] = None,
+        params: Optional[Tuple[Any, ...]] = None,
+    ) -> Optional[Union[QueryResult, Dict[str, Any]]]:
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(query, params)
+                    row = cur.fetchone()
+                    if not row:
+                        return {}
+                    return model_class(**row) if model_class else row
+        except Exception as e:
+            logger.error(f"Fetch single row failed: {e}")
+            return None
 
-    except Exception as error:
-        logger.error(f"Database Query Error: {error}")
-        return None
-
-
-def fetch_rows(
-    query: str,
-    model_class: Type[QueryResult],
-    params: Optional[Tuple[Any, ...]] = None,
-    return_count: bool = False,
-    config=get_db_config(),
-) -> Union[List[QueryResult], Tuple[List[QueryResult], int]]:
-    """Fetch rows and return them as Pydantic models"""
-
-    try:
-        with psycopg2.connect(**get_connection_params(config)) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(query, params)
-                rows = cursor.fetchall()
-                colnames = [desc[0] for desc in cursor.description]
-
-                results = [model_class(**dict(zip(colnames, row))) for row in rows]
-
-                return (results, len(results)) if return_count else results
-
-    except Exception as error:
-        logger.error(f"Database Query Error: {error}")
-        return ([], 0) if return_count else []
-
-
-# Example usage:
-if __name__ == "__main__":
-    from telex_queue_processor.models.database import User
-    from telex_queue_processor.models.integrations import Integration
-
-    users: List[User] = fetch_rows("SELECT * FROM users LIMIT 1", User)
-    print([user.model_dump() for user in users])
-
-    # return the first user's email
-    first_user_email = fetch_single_row(
-        """
-        SELECT email FROM "users" LIMIT 1
-        """
-    )
-    print(first_user_email)
-
-    # none existent field
-    fake_user_email = fetch_single_row(
-        """
-        SELECT email FROM "users" WHERE name='bowser-faker-which-cant-possibly-exist-383782' LIMIT 1
-        """
-    )
-    print(fake_user_email)
-
-    integrations = fetch_rows(
-        query=fetch_integration_by_org_and_channel_id,
-        model_class=Integration,
-        params=("%82b2dd86f08e%", "0195e84e-193c-7e62-a585-0cb3a5aa5035"),
-    )
-
-    print(integrations)
+    def fetch_rows(
+        self,
+        query: str,
+        model_class: Type[QueryResult],
+        params: Optional[Tuple[Any, ...]] = None,
+        return_count: bool = False,
+    ) -> Union[List[QueryResult], Tuple[List[QueryResult], int]]:
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(query, params)
+                    rows = cur.fetchall()
+                    results = [model_class(**row) for row in rows]
+                    return (results, len(results)) if return_count else results
+        except Exception as e:
+            logger.error(f"Fetch rows failed: {e}")
+            return ([], 0) if return_count else []

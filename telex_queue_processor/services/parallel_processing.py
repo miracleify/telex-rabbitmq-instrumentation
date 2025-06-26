@@ -1,6 +1,6 @@
 import multiprocessing as mp
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from telex_queue_processor.services.custom_requests import http
+from telex_queue_processor.services.http_client import HttpClient
 from typing import List, Dict, Any, Tuple
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.models.integrations import (
@@ -8,12 +8,17 @@ from telex_queue_processor.models.integrations import (
     IntegrationPayload,
     TelexStandardFormatModel,
 )
-from telex_queue_processor.core.helpers import complete_integration_fetch
-from functools import partial
-from cachetools import TTLCache
+from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.core.helpers import IntegrationManager
+from telex_queue_processor.config.app_config import AppConfig
 import requests
 import json
 import os
+
+http = HttpClient()
+config = AppConfig()
+db_service = DatabaseService(config)
+integration_manager = IntegrationManager(db_service, http)
 
 
 def get_timeout() -> int:
@@ -65,7 +70,7 @@ def complete_integration_fetch_in_parallel(
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         # Submit all tasks
         future_to_integration = {
-            executor.submit(complete_integration_fetch, integration): integration
+            executor.submit(integration_manager.complete_integration_fetch, integration): integration
             for integration in integrations
         }
 

@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl, Field, field_validator, model_validator
+from pydantic import BaseModel, HttpUrl, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
@@ -93,7 +93,12 @@ class MessageType(Enum):
     REGULAR = "message/thread"
     THREAD = "message"
 
-
+class Media(BaseModel):
+    id: str
+    file_name: str
+    file_type: str
+    mime_type: str
+    file_link: HttpUrl
 
 class TelexStandardFormatModel(BaseModel):
     message: str
@@ -107,7 +112,7 @@ class TelexStandardFormatModel(BaseModel):
     user_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
-    media: Optional[List[Dict[str, Any]]] = None
+    media: Optional[List[Media]] = None
     mentions: Optional[List[Dict[str, Any]]] = None
     is_dm: Optional[bool] = False
 

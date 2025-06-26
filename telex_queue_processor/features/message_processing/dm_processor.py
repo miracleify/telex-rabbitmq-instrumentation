@@ -234,6 +234,19 @@ class DMProcessor:
             },
         )
 
+        if len(standard_msg.media) > 0:
+            for media in standard_msg.media:
+                file_part = a2a.FilePart(
+                    file=a2a.FileContent(
+                        uri=str(media.file_link),
+                        mimeType=media.mime_type,
+                        name=media.file_name
+                    )
+                )
+                message.parts.append(file_part)
+
+            standard_msg.media = []
+
         is_streaming_agent = agent.capabilities.streaming
         rpc_request = None
 
@@ -281,8 +294,6 @@ class DMProcessor:
             return_url,
             org_id,
         )
-    
-    
 
 
     def _handle_streaming_agent(
@@ -307,6 +318,8 @@ class DMProcessor:
                 raise ValueError("Expected text/event-stream response")
 
             for line in res.iter_lines(decode_unicode=True):
+                if line and line.strip() == "data: [DONE]":
+                    break
                 if line and line.startswith("data:"):
                     json_data = line[len("data: "):]
                     a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
@@ -317,7 +330,7 @@ class DMProcessor:
                         time.sleep(0.1)
                         self.message_sender.send_to_dm_channel(return_url, standard_msg)
 
-        raise ValueError("No valid data received from stream")
+        logger.error("No valid data received from stream")
     
     def _handle_push_notification_agent(
         self,

@@ -544,6 +544,11 @@ class ResponseManager:
             if result.status.message:
                 standard_msg = self.extract_media_and_text_parts(result.status.message.parts, standard_msg)
 
+            if result.artifacts:
+                for artifact in result.artifacts:
+                    if artifact.parts:
+                        standard_msg = self.extract_media_and_text_parts(artifact.parts, standard_msg)
+
             task = DMTask(
                 task_id=task_id,
                 state=task_state,

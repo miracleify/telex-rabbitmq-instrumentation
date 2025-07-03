@@ -539,10 +539,6 @@ class ResponseManager:
                     org_id=org_id,
                     supports_push_notification=supports_push_notifications if supports_push_notifications else False 
                 ).model_dump_json()
-                
-
-            if result.status.message:
-                standard_msg = self.extract_media_and_text_parts(result.status.message.parts, standard_msg)
 
             if result.artifacts:
                 for artifact in result.artifacts:

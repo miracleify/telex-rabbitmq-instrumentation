@@ -486,7 +486,7 @@ class ResponseManager:
         if not standard_msg.media:
             standard_msg.media = []
 
-        standard_msg.message = standard_msg.message.strip() 
+        # standard_msg.message = standard_msg.message.strip() 
 
         for part in message_parts:
             if part.kind == "text":

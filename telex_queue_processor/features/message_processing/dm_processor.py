@@ -3,7 +3,6 @@ Direct Message Processor
 Handles processing of direct messages to agents
 """
 
-import json
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
@@ -313,10 +312,11 @@ class DMProcessor:
         with self.http_client.post(
             agent.base_url, json=rpc_request.model_dump(), stream=True
         ) as res:
-            import time
             content_type = res.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
                 raise ValueError("Expected text/event-stream response")
+
+            standard_msg.message = ""
 
             for line in res.iter_lines(decode_unicode=True):
                 if line and line.strip() == "data: [DONE]":
@@ -326,11 +326,9 @@ class DMProcessor:
                     a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
 
                     if a2a_response.result.kind == 'message':
-                        standard_msg.message = ""
                         standard_msg = self.response_manager.extract_media_and_text_parts(a2a_response.result.parts, standard_msg)
-                        time.sleep(0.1)
-                        self.message_sender.send_to_dm_channel(return_url, standard_msg)
-
+            
+            self.message_sender.send_to_dm_channel(return_url, standard_msg)
         logger.error("No valid data received from stream")
     
     def _handle_push_notification_agent(

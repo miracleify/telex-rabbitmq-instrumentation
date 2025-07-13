@@ -486,9 +486,11 @@ class ResponseManager:
         if not standard_msg.media:
             standard_msg.media = []
 
+        standard_msg.message = standard_msg.message.strip() 
+
         for part in message_parts:
             if part.kind == "text":
-                standard_msg.message += part.text
+                standard_msg.message += f"{part.text}<br />"
             elif part.kind == "file":
                 standard_msg.media.append(
                     {
@@ -539,10 +541,6 @@ class ResponseManager:
                     org_id=org_id,
                     supports_push_notification=supports_push_notifications if supports_push_notifications else False 
                 ).model_dump_json()
-                
-
-            if result.status.message:
-                standard_msg = self.extract_media_and_text_parts(result.status.message.parts, standard_msg)
 
             if result.artifacts:
                 for artifact in result.artifacts:

@@ -490,7 +490,7 @@ class ResponseManager:
 
         for part in message_parts:
             if part.kind == "text":
-                standard_msg.message += part.text
+                standard_msg.message += f"{part.text}<br />"
             elif part.kind == "file":
                 standard_msg.media.append(
                     {

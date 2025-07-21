@@ -76,7 +76,6 @@ class WorkflowExecution(SQLModel, table=True):
 
     workflow_id: str = SQLModelField(
         index=True,
-        unique=True
     )
 
     status: WorkflowExecutionStatus = SQLModelField(

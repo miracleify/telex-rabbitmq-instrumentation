@@ -38,34 +38,6 @@ class WebhookProcessor:
             redis_client=redis_client, channel_manager=self.channel_manager, message_sender=self.message_sender
         )
 
-    def process_webhook_message(self, data: Dict[str, Any], channel_id: str) -> str:
-        """
-        Process a webhook message from an external integration
-
-        Args:
-            data: Webhook data containing message content and metadata
-
-        Returns:
-            Success message
-        """
-        try:
-            # Create standard message format
-            message_content = data.get("message_content", {})
-            standard_msg = TelexStandardFormatModel(**message_content)
-            standard_msg.channel_id = channel_id
-
-            # Webhook messages are typically from bots/integrations
-            if not standard_msg.user_id:
-                standard_msg.username = standard_msg.username or "Webhook Bot"
-
-            self.logger.info(f"Processed webhook message for channel: {channel_id}")
-
-            return "Webhook message processed successfully"
-
-        except Exception as e:
-            self.logger.error(f"Error processing webhook message: {e}")
-            raise MessageProcessingError(f"Failed to process webhook message: {str(e)}")
-
     def process_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
     ) -> str:

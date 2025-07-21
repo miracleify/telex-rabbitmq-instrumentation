@@ -89,7 +89,7 @@ class DMTask(BaseModel):
     retry_consecutive_failures: Optional[int] = 0
     retry_is_exhausted: Optional[bool] = False
 
-class MessageType(Enum):
+class MessageType(str, Enum):
     REGULAR = "message/thread"
     THREAD = "message"
 
@@ -102,6 +102,7 @@ class Media(BaseModel):
 
 class TelexStandardFormatModel(BaseModel):
     message: str
+    id: Optional[str] = None
     event_name: Optional[str] = None
     username: Optional[str] = None
     status: Optional[str] = None

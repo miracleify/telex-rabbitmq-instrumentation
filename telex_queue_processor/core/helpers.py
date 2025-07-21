@@ -9,7 +9,7 @@ import json
 from uuid import uuid4
 from enum import Enum
 import datetime
-from typing import Optional, Tuple, Dict, Any, List
+from typing import Optional, Tuple, NamedTuple, Any, List
 from cachetools import TTLCache
 from redis import Redis
 
@@ -473,6 +473,11 @@ class DebugManager:
                 False,
             )
 
+class MessageParts(NamedTuple):
+    joined_text: str
+    text_parts: list[str]
+    file_parts: list[a2a.FileContent]
+    data_parts: list[dict]
 
 class ResponseManager:
     """Manages response handling for A2A communication"""
@@ -481,6 +486,42 @@ class ResponseManager:
         self.redis_client = redis_client
         self.channel_manager = ChannelManager(redis_client=self.redis_client, db_service=db_service)
         self.message_sender = MessageSender(http_client=HttpClient())
+
+
+    def extract_message_parts(
+        request: a2a.SendMessageRequest, mime_type_filter: Optional[list[str]] = None
+    ) -> MessageParts:
+        """
+        Reusable function to extract text and file parts from a request.
+
+        Args:
+            request: The incoming message request
+            mime_type_filter: Optional MIME type to filter files by (e.g., 'application/pdf')
+
+        Returns:
+            Tuple of (user_input_text, text_parts_list, file_parts_list)
+        """
+        text_parts = [
+            part.text for part in request.params.message.parts if part.kind == "text"
+        ]
+
+        file_parts = [
+            part.file
+            for part in request.params.message.parts
+            if part.kind == "file" and part.file.bytes
+        ]
+
+        data_parts = [
+            part.data for part in request.params.message.parts if part.kind == "data"
+        ]
+
+        if mime_type_filter:
+            file_parts = [part for part in file_parts if part.mimeType in mime_type_filter]
+
+        joined_text = "\n".join(text_parts)
+
+        return MessageParts(joined_text, text_parts, file_parts, data_parts)
+
 
     def extract_media_and_text_parts(self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel) -> TelexStandardFormatModel:
         if not standard_msg.media:

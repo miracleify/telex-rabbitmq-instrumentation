@@ -16,6 +16,22 @@ fetch_integration_by_org_and_channel_id = """
         AND oi.json_url IS NOT NULL;
 """
 
+fetch_integrations_by_channel_and_org_id = """
+    SELECT 
+        oci.integration_id, 
+        oci.channel_id,
+        oi.*
+    FROM 
+        organisation_channels_integrations AS oci
+    INNER JOIN 
+        organisation_integrations AS oi
+        ON oi.integration_id = oci.integration_id
+    WHERE 
+        oci.channel_id=%s
+        AND oi.org_id=%s
+        AND oci.is_active = TRUE;
+"""
+
 fetch_channel_id_by_webhook_slug = """
     SELECT channel_id FROM "webhooks" WHERE webhook_slug = %s LIMIT 1
 """

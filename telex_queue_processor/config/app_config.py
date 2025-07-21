@@ -39,6 +39,8 @@ class AppConfig:
         self.database_username: str = self.env_vars["DB_USERNAME"]
         self.database_password: str = self.env_vars["DB_PASSWORD"]
 
+        self.workflows_db_url: str = self.env_vars["WORKFLOWS_DB_URL"]
+
         # Redis Configuration
         self.redis_url: Optional[str] = self.env_vars.get("REDIS_URL", "127.0.0.1")
         self.redis_port: str = self.env_vars["REDIS_PORT"]
@@ -137,6 +139,7 @@ class AppConfig:
             "DB_USERNAME": os.getenv("DB_USERNAME"),
             "DB_PASSWORD": os.getenv("DB_PASSWORD"),
             "DB_PORT": os.getenv("DB_PORT"),
+            "WORKFLOWS_DB_URL": os.getenv("WORKFLOWS_DB_URL")
         }
 
         missing_vars = [key for key, value in required_vars.items() if value is None]

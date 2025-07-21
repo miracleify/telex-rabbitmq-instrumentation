@@ -1,0 +1,70 @@
+"""
+Orchestrator Service Dependency Container
+Provides only dependencies required by orchestrator tasks,
+without importing the OrchestratorService itself.
+"""
+
+from functools import lru_cache
+from datetime import datetime
+from telex_queue_processor.config.app_config import AppConfig
+from telex_queue_processor.config.logger import logger
+
+from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.services.http_client import HttpClient
+from telex_queue_processor.services.redis import RedisService
+from telex_queue_processor.core.helpers import ResponseManager
+from telex_queue_processor.features.agent_communication.orchestrator_executor_service import OrchestratorExecutorService
+
+
+class OrchestratorServiceContainer:
+    def __init__(self, config: AppConfig):
+        self.config = config
+        self._http_client = None
+        self._redis_client = None
+        self._database_service = None
+        self._response_manager = None
+        self._orchestrator_executor_service = None
+
+    @lru_cache(maxsize=1)
+    def get_redis_client(self):
+        if self._redis_client is None:
+            self._redis_client = RedisService(self.config).get_client()
+        return self._redis_client
+
+    def get_http_client(self) -> HttpClient:
+        if self._http_client is None:
+            self._http_client = HttpClient()
+        return self._http_client
+
+    @lru_cache(maxsize=1)
+    def get_database_service(self) -> DatabaseService:
+        if self._database_service is None:
+            self._database_service = DatabaseService(self.config)
+        return self._database_service
+
+    def get_response_manager(self) -> ResponseManager:
+        if self._response_manager is None:
+            self._response_manager = ResponseManager(
+                redis_client=self.get_redis_client(),
+                db_service=self.get_database_service(),
+            )
+        return self._response_manager
+
+    def get_current_time(self) -> datetime:
+        return datetime.now()
+    
+    def get_orchestrator_executor_service(self) -> OrchestratorExecutorService:
+        if self._orchestrator_executor_service is None:
+            self._orchestrator_executor_service = OrchestratorExecutorService(
+                http_client=self.get_http_client(),
+                db_service=self.get_database_service(),
+                response_manager=self.get_response_manager(),
+                config=self.config,
+                logger=logger
+            )
+        return self._orchestrator_executor_service
+
+    def shutdown(self):
+        logger.info("Shutting down orchestrator container")
+        if self._redis_client:
+            self._redis_client.close()

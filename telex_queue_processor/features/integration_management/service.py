@@ -14,15 +14,16 @@ from telex_queue_processor.features.integration_management.scheduler import Inte
 class IntegrationService:
     """Main service for integration management operations"""
     
-    def __init__(self, redis_client, db_service, http_client, config, logger):
+    def __init__(self, redis_client, db_service, http_client, parallel_processing_service, config, logger):
         self.redis_client = redis_client
         self.db_service = db_service
         self.http_client = http_client
         self.config = config
         self.logger = logger
+        self.parallel_processing_service = parallel_processing_service
         
         # Initialize components
-        self.fetcher = IntegrationFetcher(redis_client, db_service, config, logger)
+        self.fetcher = IntegrationFetcher(redis_client, db_service, config, logger, parallel_processing_service)
         self.scheduler = IntegrationScheduler(redis_client, http_client, config, logger)
     
     def refetch_and_schedule_integrations(self, limit: Optional[int] = None) -> str:

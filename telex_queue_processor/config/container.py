@@ -2,13 +2,13 @@
 Dependency Injection Container
 Manages service instances and their dependencies
 """
-from typing import Optional
 from datetime import datetime
 from functools import lru_cache
 
 # Import existing services and clients
 from telex_queue_processor.services.redis import RedisService 
 from telex_queue_processor.core.database import DatabaseService
+from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.config.logger import logger
@@ -18,6 +18,9 @@ from telex_queue_processor.features.message_processing.service import MessageSer
 from telex_queue_processor.features.task_management.service import TaskService
 from telex_queue_processor.features.agent_communication.service import AgentService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
+from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
+from telex_queue_processor.services.parallel_processing import ParallelProcessing
+from telex_queue_processor.services.sequential_processing import SequentialProcessing
 
 class ServiceContainer:
     """
@@ -43,7 +46,11 @@ class ServiceContainer:
         self._message_service = None
         self._task_service = None
         self._agent_service = None
+        self._response_manager_service = None
         self._database_service = None
+        self._sequential_processing_service = None
+        self._parallel_processing_service = None
+        self._orchestrator_service = None
     
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -98,11 +105,42 @@ class ServiceContainer:
                 redis_client=self.get_redis_client(),
                 db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
+                parallel_processing_service=self.get_parallel_processing_service(),
                 config=self.config,
-                logger=logger
+                logger=logger,
             )
         return self._integration_service
     
+    def get_parallel_processing_service(self):
+        if self._parallel_processing_service is None:
+            self._parallel_processing_service = ParallelProcessing(
+                http_client=self.get_http_client(),
+                db_service=self.get_database_service(),
+                config=self.config,
+                integration_manager=self.get_integration_manager()
+            )
+        return self._parallel_processing_service
+
+    def get_sequential_processing_service(self):
+        if self._sequential_processing_service is None:
+            self._sequential_processing_service = SequentialProcessing(
+                http_client=self.get_http_client(),
+                db_service=self.get_database_service(),
+                config=self.config,
+                integration_manager=self.get_integration_manager()
+            )
+        return self._sequential_processing_service
+    
+
+    def get_response_manager_service(self):
+        if self._response_manager_service is None:
+            self._response_manager_service = ResponseManager(
+                redis_client=self.get_redis_client(),
+                db_service=self.get_database_service(),
+            )
+        return self._response_manager_service
+    
+
     def get_integration_manager(self):
         """
         Get IntegrationManager instance (lazy loaded)
@@ -133,6 +171,8 @@ class ServiceContainer:
                 integration_manager=self.get_integration_manager(),
                 db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
+                response_manager=self.get_response_manager_service(),
+                orchestrator_service=self.get_orchestrator_service(),
                 channel_manager=self.get_channel_manager(),
                 config=self.config,
                 logger=logger,
@@ -175,6 +215,22 @@ class ServiceContainer:
                 integration_manager=self.get_integration_manager()
             )
         return self._agent_service
+    
+    def get_orchestrator_service(self):
+        """
+        Gets the orchestrator service.
+
+        This service handles the choice of AI agent that handles a task from a user
+        """
+        if self._orchestrator_service is None:
+            self._orchestrator_service = OrchestratorService(
+                http_client=self.get_http_client(),
+                db_service=self.get_database_service(),
+                response_manager=self.get_response_manager_service(),
+                config=self.config,
+                logger=logger
+            )
+        return self._orchestrator_service
     
     def shutdown(self):
         """

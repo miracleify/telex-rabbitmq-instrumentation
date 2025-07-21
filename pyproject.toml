@@ -62,8 +62,5 @@ dependencies = [
     "wcwidth==0.2.13",
 ]
 
-[tool.uv.workspace]
-members = ["simulation"]
-
 [tool.setuptools]
 packages = ["telex_queue_processor"]

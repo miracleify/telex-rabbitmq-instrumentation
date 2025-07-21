@@ -53,35 +53,6 @@ class OrchestratorService:
         workflow_coordinator.delay(execution_id, workflow_json, message_data)
 
         return f"Workflow {validated_workflow.id} started with execution ID: {execution_id}"
-    
-
-        '''
-        agents = validated_workflow.agents
-
-        file_parts = [
-            a2a.FilePart(
-                file=a2a.FileContent(
-                    uri=str(part.file_link),
-                    name=part.file_name,
-                    mimeType=part.file_type,
-                )
-            )
-            for part in standard_msg.media
-        ]
-
-        a2a_msg = a2a.Message(
-            role="user",
-            messageId=standard_msg.id,
-            parts=[
-                a2a.TextPart(text=standard_msg.message),
-            ].extend(file_parts)
-        )
-
-        for agent in agents:
-            res = self.http_client.post(agent.url, json=a2a_msg.model_dump())
-
-            a2a_response = a2a.SendMessageResponse.model_validate(res.text)
-        '''
 
     def coordinate_workflow_execution(
         self, 

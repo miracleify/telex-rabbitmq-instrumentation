@@ -53,7 +53,9 @@ class DMProcessor:
         self.logger = logger
 
         self.integration_manager = integration_manager
-        self.message_sender = MessageSender(http_client=http_client, logger=logger)
+        self.message_sender = MessageSender(
+            http_client=http_client, config=config, logger=logger
+        )
         self.task_manager = TaskManager(
             redis_client=redis_client,
             channel_manager=channel_manager,
@@ -65,7 +67,7 @@ class DMProcessor:
             message_sender=self.message_sender,
         )
         self.response_manager = ResponseManager(
-            redis_client=redis_client, db_service=db_service
+            redis_client=redis_client, db_service=db_service, config=self.config
         )
         self.db_service = db_service
 
@@ -230,7 +232,7 @@ class DMProcessor:
             metadata={
                 "telex_user_id": standard_msg.user_id,
                 "telex_channel_id": standard_msg.channel_id,
-                "org_id": standard_msg.org_id
+                "org_id": standard_msg.org_id,
             },
         )
 
@@ -240,7 +242,7 @@ class DMProcessor:
                     file=a2a.FileContent(
                         uri=str(media.file_link),
                         mimeType=media.mime_type,
-                        name=media.file_name
+                        name=media.file_name,
                     )
                 )
                 message.parts.append(file_part)
@@ -295,7 +297,6 @@ class DMProcessor:
             org_id,
         )
 
-
     def _handle_streaming_agent(
         self,
         agent: Integration,
@@ -322,15 +323,21 @@ class DMProcessor:
                 if line and line.strip() == "data: [DONE]":
                     break
                 if line and line.startswith("data:"):
-                    json_data = line[len("data: "):]
-                    a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
+                    json_data = line[len("data: ") :]
+                    a2a_response = a2a.SendMessageResponse.model_validate_json(
+                        json_data
+                    )
 
-                    if a2a_response.result.kind == 'message':
-                        standard_msg = self.response_manager.extract_media_and_text_parts(a2a_response.result.parts, standard_msg)
-            
-            self.message_sender.send_to_dm_channel(return_url, standard_msg)
+                    if a2a_response.result.kind == "message":
+                        standard_msg = (
+                            self.response_manager.extract_media_and_text_parts(
+                                a2a_response.result.parts, standard_msg
+                            )
+                        )
+
+            self.message_sender.send_to_dm_channel(standard_msg)
         logger.error("No valid data received from stream")
-    
+
     def _handle_push_notification_agent(
         self,
         agent,
@@ -368,7 +375,6 @@ class DMProcessor:
         rpc_request.params.configuration = configuration
 
         LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
-
 
         # Send request
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
@@ -444,6 +450,6 @@ class DMProcessor:
             )
 
         # Send response
-        # self.message_sender.send_to_dm_channel(return_url, standard_msg)
+        # self.message_sender.send_to_dm_channel(standard_msg)
 
         return "Finished direct message processing"

@@ -1,9 +1,14 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
-
+from typing import Any
+from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.services.http_client import HttpClient
+from telex_queue_processor.config.decorators import safe_execution
+import telex_queue_processor.models.a2a as a2a
+from telex_queue_processor.models.integrations import TelexStandardFormatModel
+from telex_queue_processor.models.orchestrator import Workflow, StepExecution
 
 
 class OrchestratorExecutorService:
@@ -21,3 +26,68 @@ class OrchestratorExecutorService:
         self.config = config
         self.logger = logger
 
+    def extract_to_a2a_parts(
+        self, standard_msg: TelexStandardFormatModel
+    ) -> list[a2a.Part]:
+        text_parts = [
+            a2a.TextPart(text=standard_msg.message),
+        ]
+
+        file_parts = [
+            a2a.FilePart(
+                file=a2a.FileContent(
+                    uri=str(part.file_link),
+                    name=part.file_name,
+                    mimeType=part.file_type,
+                )
+            )
+            for part in standard_msg.media
+        ]
+
+        return text_parts + file_parts
+
+    @safe_execution
+    def execute_workflow(
+        self, execution_id: str, workflow: dict[str, Any], standard_msg: dict[str, Any]
+    ) -> str:
+        workflow: Workflow = Workflow.model_validate(workflow)
+        standard_msg: TelexStandardFormatModel = (
+            TelexStandardFormatModel.model_validate(standard_msg)
+        )
+
+        agents = workflow.agents
+        parts = self.extract_to_a2a_parts(standard_msg)
+
+        a2a_msg = a2a.Message(
+            role="user",
+            messageId=standard_msg.id or uuid4().hex,
+            parts=parts,
+        )
+
+        send_msg_obj = a2a.SendMessageRequest(
+            params=a2a.MessageSendParams(
+                message=a2a_msg,
+                configuration=a2a.MessageSendConfiguration(
+                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"]
+                ),
+            )
+        )
+
+        for agent in agents:
+            res = self.http_client.post(agent.url, json=send_msg_obj.model_dump())
+
+            if res.ok:
+                a2a_response = a2a.SendMessageResponse.model_validate(res.json())
+
+                if a2a_response.result:
+                    standard_msg = (
+                        self.response_manager.preload_standard_msg_with_a2a_parts(
+                            a2a_response.result, standard_msg
+                        )
+                    )
+
+                self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg, agent
+                )
+
+        return "[Executor]: Completed workflow execution"

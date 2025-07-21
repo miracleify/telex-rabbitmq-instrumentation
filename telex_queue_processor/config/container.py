@@ -16,7 +16,6 @@ from telex_queue_processor.config.logger import logger
 from telex_queue_processor.features.integration_management.service import IntegrationService
 from telex_queue_processor.features.message_processing.service import MessageService
 from telex_queue_processor.features.task_management.service import TaskService
-from telex_queue_processor.features.agent_communication.service import AgentService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
 from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
 from telex_queue_processor.services.parallel_processing import ParallelProcessing
@@ -45,7 +44,6 @@ class ServiceContainer:
         self._integration_manager = None
         self._message_service = None
         self._task_service = None
-        self._agent_service = None
         self._response_manager_service = None
         self._database_service = None
         self._sequential_processing_service = None
@@ -137,6 +135,7 @@ class ServiceContainer:
             self._response_manager_service = ResponseManager(
                 redis_client=self.get_redis_client(),
                 db_service=self.get_database_service(),
+                config=self.config
             )
         return self._response_manager_service
     
@@ -176,7 +175,6 @@ class ServiceContainer:
                 channel_manager=self.get_channel_manager(),
                 config=self.config,
                 logger=logger,
-                # agent_service=self.get_agent_service(),
                 # integration_service=self.get_integration_service()
             )
         return self._message_service
@@ -196,25 +194,8 @@ class ServiceContainer:
                 integration_manager=self.get_integration_manager(),
                 config=self.config,
                 logger=logger,
-                # agent_service=self.get_agent_service()
             )
         return self._task_service
-    
-    def get_agent_service(self):
-        """
-        Get AgentService instance (lazy loaded)
-        
-        Returns:
-            AgentService instance
-        """
-        if self._agent_service is None:
-            self._agent_service = AgentService(
-                http_client=self.get_http_client(),
-                config=self.config,
-                logger=logger,
-                integration_manager=self.get_integration_manager()
-            )
-        return self._agent_service
     
     def get_orchestrator_service(self):
         """
@@ -246,6 +227,5 @@ class ServiceContainer:
         self._integration_service = None
         self._message_service = None
         self._task_service = None
-        self._agent_service = None
 
 

@@ -31,8 +31,8 @@ class WebhookProcessor:
         self.config = config
         self.logger = logger
         self.integration_manager = integration_manager
-        self.response_manager = ResponseManager(redis_client=redis_client, db_service=db_service)
-        self.message_sender = MessageSender(http_client)
+        self.response_manager = ResponseManager(redis_client=redis_client, config=config, db_service=db_service)
+        self.message_sender = MessageSender(http_client=http_client, config=config)
         self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
         self.task_manager = TaskManager(
             redis_client=redis_client, channel_manager=self.channel_manager, message_sender=self.message_sender

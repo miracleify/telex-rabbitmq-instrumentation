@@ -33,7 +33,7 @@ class TaskPoller:
         self.config = config
         self.logger = logger
         self.integration_manager = integration_manager
-        self.message_sender = MessageSender(http_client=http_client, logger=logger)
+        self.message_sender = MessageSender(http_client=http_client, config=config, logger=logger)
         self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
         
         # Retry configuration
@@ -267,7 +267,7 @@ class TaskPoller:
             
             # Send response if there's a return URL and task has completed or needs user interaction
             if return_url and (task_state in a2a.terminal_task_state or not task.is_in_blocking_state):
-                self.message_sender.send_to_dm_channel(return_url, standard_msg)
+                self.message_sender.send_to_dm_channel(standard_msg)
         else:
             self.logger.debug(f"Task {task_id} state unchanged: {task_state}")
         

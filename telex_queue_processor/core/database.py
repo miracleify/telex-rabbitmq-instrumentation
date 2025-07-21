@@ -1,12 +1,13 @@
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from typing import Optional, List, Any, Dict, Tuple, Type, Union
+from typing import Optional, List, Any, Dict, Tuple, Type, Union, Generator
+from contextlib import contextmanager
 import time
 
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.database import QueryResult
-
+from sqlmodel import create_engine, Session, SQLModel
 
 class DatabaseService:
     """
@@ -16,10 +17,40 @@ class DatabaseService:
     def __init__(self, config: AppConfig):
         try:
             self.config = config
+            self.engine = create_engine(config.workflows_db_url)
+            SQLModel.metadata.create_all(self.engine)
             logger.info("✅ DatabaseService initialized with AppConfig.")
         except Exception as e:
             logger.error(f"❌ Error initializing DatabaseService: {e}")
             raise RuntimeError(f"Invalid DB configuration: {e}")
+        
+
+    @contextmanager
+    def get_session(self) -> Generator[Session, None, None]:
+        """
+        Context manager for database sessions.
+        Ensures proper session lifecycle management.
+        """
+        session = Session(self.engine)
+        try:
+            yield session
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            logger.error(f"❌ Database transaction failed: {e}")
+            raise
+        finally:
+            session.close()
+
+    def health_check(self) -> bool:
+        """Check if database connection is healthy"""
+        try:
+            with self.get_session() as session:
+                session.exec("SELECT 1")
+            return True
+        except Exception as e:
+            logger.error(f"Database health check failed: {e}")
+            return False
 
     def _get_connection(self):
         return psycopg2.connect(

@@ -12,13 +12,14 @@ from telex_queue_processor.features.message_processing.dm_processor import DMPro
 from telex_queue_processor.features.message_processing.channel_processor import (
     ChannelProcessor,
 )
+from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.features.message_processing.webhook_processor import (
     WebhookProcessor,
 )
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
-
+from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
 
 class MessageService:
     """Main service for processing different types of messages"""
@@ -28,6 +29,8 @@ class MessageService:
         redis_client: Redis,
         integration_manager: IntegrationManager,
         db_service: DatabaseService,
+        orchestrator_service: OrchestratorService,
+        response_manager: ResponseManager,
         http_client,
         channel_manager: ChannelManager,
         config,
@@ -49,7 +52,12 @@ class MessageService:
             logger,
         )
         self.channel_processor = ChannelProcessor(
-            redis_client, http_client, db_service, config, logger
+            redis_client=redis_client,
+            http_client=http_client,
+            db_service=db_service,
+            orchestrator_service=orchestrator_service,
+            config=config,
+            logger=logger
         )
         self.channel_manager = channel_manager
         self.webhook_processor = WebhookProcessor(
@@ -67,11 +75,7 @@ class MessageService:
             Success message
         """
         try:
-            # Determine if this is a webhook message
-            if data.get("webhook_slug") and not data.get("channel_id"):
-                return self.webhook_processor.process_webhook_message(data)
-            else:
-                return self.channel_processor.process_channel_message(data)
+            return self.channel_processor.process_channel_message(data)
 
         except Exception as e:
             self.logger.error(f"Error in process_new_message: {e}")

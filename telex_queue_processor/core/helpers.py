@@ -226,6 +226,7 @@ class MessageSender:
                 environment=self.config.app_env, url_type=TargetURLType.CHANNEL
             )
 
+            print("message", standard_msg.model_dump_json())
             standard_msg.type = MessageType.THREAD
 
             # if not send_as_webhook:

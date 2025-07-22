@@ -13,7 +13,7 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
 from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
-from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator 
 
 class OrchestratorService:
     def __init__(
@@ -35,7 +35,6 @@ class OrchestratorService:
         workflow_json: Union[str, dict[str, Any]],
         standard_msg: TelexStandardFormatModel,
     ):
-        
         validated_workflow = (
             Workflow.model_validate_json(workflow_json)
             if type(workflow_json) == "dict"
@@ -57,7 +56,10 @@ class OrchestratorService:
 
 
         message_data = standard_msg.model_dump()
-        workflow_coordinator.delay(execution_id, workflow_json, message_data)
+        workflow_coordinator.apply_async(
+            args=[execution_id, workflow_json, message_data],
+            # queue="dummy_queue_staging" # if we want to control which queue receivees the task
+        )
 
         return f"Workflow {validated_workflow.id} started with execution ID: {execution_id}"
 

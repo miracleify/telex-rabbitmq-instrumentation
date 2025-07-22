@@ -161,7 +161,7 @@ class MessageSender:
             standard_msg: Standard message format
         """
         try:
-            target_url = URLManager.get_target_url(
+            target_url = URLManager.get_return_url(
                 environment=self.config.app_env, url_type=TargetURLType.DM
             )
 
@@ -187,7 +187,7 @@ class MessageSender:
             agent_details: Integration details for agent
         """
         try:
-            target_url = URLManager.get_target_url(
+            target_url = URLManager.get_return_url(
                 environment=self.config.app_env, url_type=TargetURLType.CHANNEL
             )
 
@@ -222,11 +222,10 @@ class MessageSender:
     ) -> None:
         try:
             send_as_webhook = bool(standard_msg.event_name and standard_msg.status)
-            target_url = URLManager.get_target_url(
+            target_url = URLManager.get_return_url(
                 environment=self.config.app_env, url_type=TargetURLType.CHANNEL
             )
 
-            print("message", standard_msg.model_dump_json())
             standard_msg.type = MessageType.THREAD
 
             # if not send_as_webhook:
@@ -275,7 +274,7 @@ class URLManager:
             raise ValueError(f"Invalid environment: {environment}")
 
     @staticmethod
-    def get_target_url(environment: env_type, url_type: TargetURLType) -> str:
+    def get_return_url(environment: env_type, url_type: TargetURLType) -> str:
         """
         Get target URL based on environment and type.
 
@@ -295,19 +294,33 @@ class URLManager:
 
         raise ValueError(f"Unsupported URL type: {url_type}")
 
-    def get_webhook_url(environment: env_type, identifier: str) -> str:
+    def get_webhook_url(environment: env_type, channel_id: str) -> str:
         """
         Constructs the webhook URL for receiving agent responses and otherwise.
 
         Args:
             environment (env_type): The current application environment (e.g., "staging", "production").
-            identifier (str): A unique channel or execution identifier used to route the webhook response.
+            channel_id (str): A the regular or dm channel id
 
         Returns:
             str: A fully qualified URL pointing to the appropriate webhook endpoint based on the environment.
         """
         prefix = "ping.staging" if environment == "staging" else "ping"
-        return f"https://{prefix}.telex.im/v1/a2a/return/{identifier}"
+        return f"https://{prefix}.telex.im/v1/a2a/return/{channel_id}"
+
+    def get_workflow_webhook_url(environment: env_type, execution_id: str) -> str:
+        """
+        Constructs the webhook URL for receiving agent responses and otherwise.
+
+        Args:
+            environment (env_type): The current application environment (e.g., "staging", "production").
+            execution_id (str): execution identifier of the workflow
+
+        Returns:
+            str: A fully qualified URL pointing to the appropriate webhook endpoint based on the environment.
+        """
+        prefix = "ping.staging" if environment == "staging" else "ping"
+        return f"https://{prefix}.telex.im/v1/a2a/workflows/{execution_id}"
 
 
 class ChannelManager:

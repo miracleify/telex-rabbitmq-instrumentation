@@ -11,34 +11,60 @@ from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import MessageProcessingError
-from telex_queue_processor.models.integrations import TelexStandardFormatModel, MessageType
+from telex_queue_processor.models.integrations import (
+    TelexStandardFormatModel,
+    MessageType,
+)
 from telex_queue_processor.core.helpers import (
     ResponseManager,
     TaskManager,
     MessageSender,
     IntegrationManager,
     ChannelManager,
-    LoggingManager
+    LoggingManager,
+    URLManager,
+    TargetURLType,
 )
+from telex_queue_processor.config.app_config import AppConfig
+from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution
+from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
 from telex_queue_processor.core.database import DatabaseService
+
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
 
-    def __init__(self, redis_client: Redis, http_client, db_service: DatabaseService, integration_manager: IntegrationManager, config, logger):
+    def __init__(
+        self,
+        redis_client: Redis,
+        http_client,
+        db_service: DatabaseService,
+        integration_manager: IntegrationManager,
+        config: AppConfig,
+        logger,
+    ):
         self.redis_client = redis_client
         self.http_client = http_client
         self.config = config
         self.logger = logger
+        self.db_service = db_service
         self.integration_manager = integration_manager
-        self.response_manager = ResponseManager(redis_client=redis_client, config=config, db_service=db_service)
+        self.response_manager = ResponseManager(
+            redis_client=redis_client, config=config, db_service=db_service
+        )
         self.message_sender = MessageSender(http_client=http_client, config=config)
-        self.channel_manager = ChannelManager(db_service=db_service, redis_client=redis_client)
+        self.channel_manager = ChannelManager(
+            db_service=db_service, redis_client=redis_client
+        )
         self.task_manager = TaskManager(
-            redis_client=redis_client, channel_manager=self.channel_manager, message_sender=self.message_sender
+            redis_client=redis_client,
+            channel_manager=self.channel_manager,
+            message_sender=self.message_sender,
         )
 
-    def process_channel_return_message(self, data: Dict[str, Any], channel_id: str, agent_details: Integration) -> str:
+    def process_channel_return_message(
+        self, data: Dict[str, Any], channel_id: str, agent_details: Integration
+    ) -> str:
         return_url = data.get("return_url")
         org_id = agent_details.org_id
         standard_msg = TelexStandardFormatModel(
@@ -52,7 +78,9 @@ class WebhookProcessor:
 
         a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
 
-        LoggingManager.agent_log_entry(channel_id, "WEBHOOK RESPONSE", a2a_response.model_dump())
+        LoggingManager.agent_log_entry(
+            channel_id, "WEBHOOK RESPONSE", a2a_response.model_dump()
+        )
 
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
         dm_meta_key = redis_keys.channel_meta_prefix + channel_id
@@ -87,13 +115,42 @@ class WebhookProcessor:
                 is_dm_conversation=False,
             )
 
-
         if hasattr(a2a_response, "error") and a2a_response.error:
             self.response_manager.handle_send_message_error_response(
                 a2a_response, standard_msg, latest_task, tasks_key, return_url
             )
 
         return "Sent return message to Channel thread"
+
+    def handle_workflows_response(
+        self, execution_id: str, a2a_response: dict[str, Any]
+    ):
+        a2a_response = a2a.SendMessageResponse.model_validate(a2a_response)
+
+        with self.db_service.get_session() as session:
+            workflow_execution: WorkflowExecution = session.get(
+                WorkflowExecution, execution_id
+            )
+            current_step_id = workflow_execution.current_step_id
+            thread_id = workflow_execution.thread_id
+            channel_id = workflow_execution.channel_id
+
+            if not workflow_execution:
+                raise ValueError(f"No workflow execution found with id {execution_id}")
+
+            session.commit()
+
+
+        standard_msg = TelexStandardFormatModel(
+            message="", thread_id=thread_id, channel_id=channel_id, agent_name="Hardcoded value"
+        )
+
+        standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
+            response=a2a_response.result, standard_msg=standard_msg
+        )
+
+        return self.message_sender.send_to_telex_channel_v2(standard_msg)
+
 
 
     def process_dm_return_message(
@@ -111,7 +168,9 @@ class WebhookProcessor:
 
         a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
 
-        LoggingManager.agent_log_entry(channel_id, "WEBHOOK RESPONSE", a2a_response.model_dump())
+        LoggingManager.agent_log_entry(
+            channel_id, "WEBHOOK RESPONSE", a2a_response.model_dump()
+        )
 
         tasks_key = redis_keys.channel_tasks_prefix + channel_id
         dm_meta_key = redis_keys.channel_meta_prefix + channel_id

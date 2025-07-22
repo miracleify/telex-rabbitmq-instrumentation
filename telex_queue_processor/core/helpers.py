@@ -620,6 +620,7 @@ class ResponseManager:
         self,
         response: Union[a2a.Message, a2a.Task],
         standard_msg: TelexStandardFormatModel,
+        reset_existing_content: bool = False
     ):
         parts = []
 
@@ -629,15 +630,19 @@ class ResponseManager:
             for artifact in response.artifacts:
                 parts.extend(artifact.parts)
 
-        return self.extract_media_and_text_parts(parts, standard_msg)
+        return self.extract_media_and_text_parts(parts, standard_msg, reset_existing_content)
 
     def extract_media_and_text_parts(
-        self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel
+        self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel, reset_existing_content: bool = False
     ) -> TelexStandardFormatModel:
         standard_msg = deepcopy(standard_msg)
 
         if not standard_msg.media:
             standard_msg.media = []
+
+        if reset_existing_content:
+            standard_msg.media = []
+            standard_msg.message = ""
 
         standard_msg.message = standard_msg.message.strip()
 

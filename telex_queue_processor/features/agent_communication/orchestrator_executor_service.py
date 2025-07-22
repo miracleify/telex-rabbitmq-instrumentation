@@ -97,7 +97,7 @@ class OrchestratorExecutorService:
                 if a2a_response.result:
                     standard_msg = (
                         self.response_manager.preload_standard_msg_with_a2a_parts(
-                            a2a_response.result, standard_msg
+                            response=a2a_response.result, standard_msg=standard_msg, reset_existing_content=True
                         )
                     )
 

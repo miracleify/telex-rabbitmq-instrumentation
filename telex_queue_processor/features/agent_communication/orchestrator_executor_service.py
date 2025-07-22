@@ -83,7 +83,7 @@ class OrchestratorExecutorService:
             parts=parts,
         )
 
-        webhook_url = URLManager.get_webhook_url(self.config.app_env, execution_id)
+        webhook_url = URLManager.get_workflow_webhook_url(self.config.app_env, execution_id)
 
         api_key_fetch = self.db_service.fetch_single_row(
             fetch_api_key_from_agent_id, params=(workflow_tree.current_agent.id,)

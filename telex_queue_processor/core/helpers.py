@@ -256,7 +256,7 @@ class MessageSender:
                 raise Exception(
                     f"Status code: {response.status_code}, body: {response.text}"
                 )
-
+            
         except Exception as e:
             self.logger.error(f"Failed to send to Telex channel: {e}")
 

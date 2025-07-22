@@ -10,6 +10,7 @@ from telex_queue_processor.models import a2a
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.config.logger import logger
+from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.shared.exceptions import MessageProcessingError
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
@@ -122,6 +123,7 @@ class WebhookProcessor:
 
         return "Sent return message to Channel thread"
 
+    @safe_execution
     def handle_workflows_response(
         self, execution_id: str, a2a_response: dict[str, Any]
     ):
@@ -131,15 +133,15 @@ class WebhookProcessor:
             workflow_execution: WorkflowExecution = session.get(
                 WorkflowExecution, execution_id
             )
-            current_step_id = workflow_execution.current_step_id
-            thread_id = workflow_execution.thread_id
-            channel_id = workflow_execution.channel_id
 
             if not workflow_execution:
                 raise ValueError(f"No workflow execution found with id {execution_id}")
-
+            
+            current_step_id = workflow_execution.current_step_id
+            thread_id = workflow_execution.thread_id
+            channel_id = workflow_execution.channel_id
+            
             session.commit()
-
 
         standard_msg = TelexStandardFormatModel(
             message="", thread_id=thread_id, channel_id=channel_id, agent_name="Hardcoded value"

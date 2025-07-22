@@ -198,15 +198,12 @@ class MessageSender:
                     pass
                 else:
                     standard_msg.type = MessageType.REGULAR
-                    if agent_details:
+                    if agent_details and agent_details.bot_profile:
                         standard_msg.agent_name = agent_details.bot_profile.name
                     else:
                         # TODO: When restricting by webhooks, remove this
-                        standard_msg.agent_name = standard_msg.username
-                    target_url = URLManager.get_target_url(
-                        self.config.app_env, TargetURLType.CHANNEL
-                    )
-
+                        standard_msg.agent_name = "Bro Tenacious"
+ 
                     if standard_msg.reply and standard_msg.thread_id:
                         standard_msg.type = MessageType.THREAD
 
@@ -295,6 +292,11 @@ class URLManager:
             return f"{base_url}/api/v1/dms/bot-dm-response"
 
         raise ValueError(f"Unsupported URL type: {url_type}")
+    
+
+    def get_webhook_url(environment: env_type, channel_id: str) -> str:
+        prefix = "ping.staging" if environment == "staging" else "ping"
+        return f"https://{prefix}.telex.im/v1/a2a/return/{channel_id}"
 
 
 class ChannelManager:
@@ -667,6 +669,7 @@ class ResponseManager:
         channel_id: str,
         org_id: str,
         supports_push_notifications: Optional[bool] = None,
+        is_dm_conversation = True
     ):
         """Handle successful send message response"""
         result = a2a_response.result
@@ -728,7 +731,10 @@ class ResponseManager:
             if latest_task:
                 self.channel_manager.add_task_to_channel(latest_task)
 
-        self.message_sender.send_to_dm_channel(standard_msg)
+        if is_dm_conversation:
+            self.message_sender.send_to_dm_channel(standard_msg)
+        else:
+            self.message_sender.send_to_telex_channel(standard_msg, agent)
 
     def handle_send_message_error_response(
         self,

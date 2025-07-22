@@ -38,7 +38,64 @@ class WebhookProcessor:
             redis_client=redis_client, channel_manager=self.channel_manager, message_sender=self.message_sender
         )
 
-    def process_return_message(
+    def process_channel_return_message(self, data: Dict[str, Any], channel_id: str, agent_details: Integration) -> str:
+        return_url = data.get("return_url")
+        org_id = agent_details.org_id
+        standard_msg = TelexStandardFormatModel(
+            message="",
+            channel_id=channel_id,
+            org_id=org_id,
+            is_dm=True,
+            media=[],
+        )
+
+        a2a_response = a2a.SendMessageResponse(**data.get("message_content", {}))
+
+        LoggingManager.agent_log_entry(channel_id, "WEBHOOK RESPONSE", a2a_response.model_dump())
+
+        tasks_key = redis_keys.channel_tasks_prefix + channel_id
+        dm_meta_key = redis_keys.channel_meta_prefix + channel_id
+        task_id = None
+        debug_mode = 0
+
+        latest_task = None
+        if self.redis_client.exists(tasks_key):
+            task_id, latest_task, _, _ = self.task_manager.process_existing_tasks(
+                tasks_key, return_url, standard_msg
+            )
+
+        agent = self.integration_manager.complete_integration_fetch(
+            integration=agent_details
+        )
+
+        if self.redis_client.exists(dm_meta_key):
+            debug_mode = int(self.redis_client.hget(dm_meta_key, redis_keys.debug_mode))
+
+        if hasattr(a2a_response, "result") and a2a_response.result:
+            self.response_manager.handle_send_message_success_response(
+                a2a_response=a2a_response,
+                standard_msg=standard_msg,
+                latest_task=latest_task,
+                tasks_key=tasks_key,
+                debug_mode=debug_mode,
+                agent=agent,
+                return_url=return_url,
+                channel_id=channel_id,
+                org_id=org_id,
+                supports_push_notifications=True,
+                is_dm_conversation=False,
+            )
+
+
+        if hasattr(a2a_response, "error") and a2a_response.error:
+            self.response_manager.handle_send_message_error_response(
+                a2a_response, standard_msg, latest_task, tasks_key, return_url
+            )
+
+        return "Sent return message to Channel thread"
+
+
+    def process_dm_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
     ) -> str:
         return_url = data.get("return_url")
@@ -75,16 +132,17 @@ class WebhookProcessor:
 
         if hasattr(a2a_response, "result") and a2a_response.result:
             self.response_manager.handle_send_message_success_response(
-                a2a_response,
-                standard_msg,
-                latest_task,
-                tasks_key,
-                debug_mode,
-                agent,
-                return_url,
-                channel_id,
-                org_id,
-                True,
+                a2a_response=a2a_response,
+                standard_msg=standard_msg,
+                latest_task=latest_task,
+                tasks_key=tasks_key,
+                debug_mode=debug_mode,
+                agent=agent,
+                return_url=return_url,
+                channel_id=channel_id,
+                org_id=org_id,
+                supports_push_notifications=True,
+                is_dm_conversation=True,
             )
 
         if hasattr(a2a_response, "error") and a2a_response.error:

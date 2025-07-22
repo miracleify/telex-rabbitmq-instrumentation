@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, HttpUrl, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 from typing import Optional, Union, List, Any, Dict
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
@@ -98,7 +98,7 @@ class Media(BaseModel):
     file_name: str
     file_type: str
     mime_type: str
-    file_link: HttpUrl
+    file_link: str
 
 class TelexStandardFormatModel(BaseModel):
     message: str

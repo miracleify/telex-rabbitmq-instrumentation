@@ -19,7 +19,10 @@ from telex_queue_processor.features.message_processing.webhook_processor import 
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
-from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
+from telex_queue_processor.features.agent_communication.orchestrator_service import (
+    OrchestratorService,
+)
+
 
 class MessageService:
     """Main service for processing different types of messages"""
@@ -57,7 +60,7 @@ class MessageService:
             db_service=db_service,
             orchestrator_service=orchestrator_service,
             config=config,
-            logger=logger
+            logger=logger,
         )
         self.channel_manager = channel_manager
         self.webhook_processor = WebhookProcessor(
@@ -120,14 +123,16 @@ class MessageService:
             if not channel_id:
                 raise MessageProcessingError("No channel id or webhook slug supplied")
 
-            if self.redis_client.sismember(
+            is_dm_channel = self.redis_client.sismember(
                 redis_keys.direct_message_channels, channel_id
-            ):
-                return self.webhook_processor.process_return_message(
+            )
+
+            if is_dm_channel:
+                return self.webhook_processor.process_dm_return_message(
                     data, channel_id, agent_details
                 )
 
-            return self.webhook_processor.process_return_message(
+            return self.webhook_processor.process_channel_return_message(
                 data, channel_id, agent_details
             )
 

@@ -123,6 +123,10 @@ fetch_api_key = """
         dmc.channel_id = %s;
 """
 
+fetch_api_key_from_agent_id = """
+    SELECT pre_shared_key as api_key from organisation_integrations where integration_id=%s;
+"""
+
 
 fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
 fetch_org_id_by_dm_channel_id = "select org_id from dm_channels where channel_id=%s"

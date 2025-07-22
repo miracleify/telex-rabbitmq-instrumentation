@@ -31,6 +31,7 @@ from telex_queue_processor.core.helpers import (
     ResponseManager,
     ChannelManager,
     LoggingManager,
+    URLManager
 )
 
 
@@ -351,8 +352,7 @@ class DMProcessor:
     ) -> str:
         """Handle agent with push notification support"""
         # Configure push notifications
-        environment = "ping.staging" if self.config.app_env == "staging" else "ping"
-        url = f"https://{environment}.telex.im/v1/a2a/return/{channel_id}"
+        url = URLManager.get_webhook_url(self.config.app_env, channel_id)
 
         # Get API key
         api_key_obj = self.db_service.fetch_single_row(

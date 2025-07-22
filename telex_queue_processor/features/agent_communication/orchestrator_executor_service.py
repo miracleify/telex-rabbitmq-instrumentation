@@ -3,12 +3,13 @@ from typing import Any
 from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.core.helpers import ResponseManager
+from telex_queue_processor.core.helpers import ResponseManager, URLManager
 from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.decorators import safe_execution
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.models.orchestrator import Workflow, StepExecution
+from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 
 
 class OrchestratorExecutorService:
@@ -64,16 +65,30 @@ class OrchestratorExecutorService:
             parts=parts,
         )
 
+        webhook_url = URLManager.get_webhook_url(self.config.app_env, standard_msg.channel_id)
+
+
+
         send_msg_obj = a2a.SendMessageRequest(
             params=a2a.MessageSendParams(
                 message=a2a_msg,
                 configuration=a2a.MessageSendConfiguration(
-                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"]
+                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                    pushNotificationConfig=a2a.PushNotificationConfig(
+                        url=webhook_url,
+                        authentication=a2a.PushNotificationAuthenticationInfo(
+                            credentials="",
+                            schemes=["TelexApiKey"]
+                        )
+                    )
                 ),
             )
         )
 
         for agent in agents:
+            api_key_fetch = self.db_service.fetch_single_row(fetch_api_key_from_agent_id, params=(agent.id,))
+            send_msg_obj.params.configuration.pushNotificationConfig.authentication.credentials = api_key_fetch["api_key"]
+
             res = self.http_client.post(agent.url, json=send_msg_obj.model_dump())
 
             if res.ok:

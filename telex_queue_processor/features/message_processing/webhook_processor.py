@@ -11,7 +11,7 @@ from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.models.integrations import Integration
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import MessageProcessingError
-from telex_queue_processor.models.integrations import TelexStandardFormatModel
+from telex_queue_processor.models.integrations import TelexStandardFormatModel, MessageType
 from telex_queue_processor.core.helpers import (
     ResponseManager,
     TaskManager,
@@ -44,6 +44,7 @@ class WebhookProcessor:
         standard_msg = TelexStandardFormatModel(
             message="",
             channel_id=channel_id,
+            type=MessageType.THREAD,
             org_id=org_id,
             is_dm=True,
             media=[],

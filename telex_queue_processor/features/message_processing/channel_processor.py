@@ -25,6 +25,7 @@ from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
     OrchestratorService,
 )
+from telex_queue_processor.features.agent_communication.misc import dummy_workflow2 as dummy_workflow
 
 app_config = AppConfig()
 
@@ -55,122 +56,8 @@ class ChannelProcessor:
         self.channel_manager = ChannelManager(
             redis_client=redis_client, db_service=db_service
         )
-        self.dummy_workflow = self._dummy_workflow2
 
-    _dummy_workflow = {
-        "id": "pdf-to-content-suite",
-        "name": "PDF to Content Suite",
-        "tags": ["something", "something"],
-        "meta": {},
-        "short_description": "something something",
-        "long_description": "more stuff",
-        "agents": [
-            {
-                "id": "pdf-to-markdown",
-                "type": "agent",
-                "url": "https://markdown-agent.com",
-                "name": "PDF to Markdown",
-                "responseMode": "streaming",
-                "maxRetries": 3,
-                "timeout": 600000,
-            },
-            {
-                "id": "pptx-creator",
-                "type": "agent",
-                "url": "https://pptx-agent.com",
-                "name": "PPTX Creator",
-                "responseMode": "webhook",
-                "maxRetries": 2,
-                "timeout": 300000,
-            },
-            {
-                "id": "mailer",
-                "type": "agent",
-                "url": "https://mailer-agent.com",
-                "name": "Email Sender",
-                "responseMode": "polling",
-                "maxRetries": 3,
-                "timeout": 60000,
-            },
-            {
-                "id": "podcast-creator",
-                "type": "agent",
-                "url": "https://podcast-agent.com",
-                "name": "Podcast Creator",
-                "responseMode": "webhook",
-                "maxRetries": 3,
-                "timeout": 300000,
-            },
-            {
-                "id": "spotify-uploader",
-                "type": "agent",
-                "url": "https://spotify-agent.com",
-                "name": "Spotify Uploader",
-                "responseMode": "webhook",
-                "maxRetries": 2,
-                "timeout": 120000,
-            },
-        ],
-        "connections": [
-            {"from": "pdf-to-markdown", "to": "pptx-creator", "condition": "success"},
-            {
-                "from": "pdf-to-markdown",
-                "to": "podcast-creator",
-                "condition": "success",
-            },
-            {"from": "pptx-creator", "to": "mailer", "condition": "success"},
-            {
-                "from": "podcast-creator",
-                "to": "spotify-uploader",
-                "condition": "success",
-            },
-        ],
-        "settings": {
-            "maxExecutionTime": 3600000,
-            "retryPolicy": "exponential",
-            "errorHandling": "stop",
-        },
-    }
-
-    _dummy_workflow2 = {
-        "id": "pdf-to-audio",
-        "name": "PDF to Audio",
-        "tags": ["something", "something"],
-        "meta": {},
-        "short_description": "Text to speech workflow from a pdf",
-        "long_description": "more stuff",
-        "agents": [
-            {
-                "id": "5aa0497e-b277-5289-91be-c894e65a0589",
-                "type": "agent",
-                # "url": "https://system-integration.telex.im/pdf-workflow-agents/pdf-to-markdown",
-                "url": "https://tailservice.osinachi.me/pdf-to-markdown/",
-                "name": "PDF to Markdown",
-                "responseMode": "webhook",
-                "maxRetries": 3,
-                "timeout": 600000,
-            },
-            {
-                "id": "b6f34919-d876-5ac8-9b82-0a4723d91658",
-                "type": "agent",
-                # "url": "http://system-integration.telex.im/pdf-workflow-agents/text-to-speech",
-                "url": "https://tailservice.osinachi.me/text-to-speech/",
-                "name": "PPTX Creator",
-                "responseMode": "webhook",
-                "maxRetries": 2,
-                "timeout": 300000,
-            },
-        ],
-        "connections": [
-            {"from": "pdf-to-markdown", "to": "text-to-speech", "condition": "success"},
-        ],
-        "settings": {
-            "maxExecutionTime": 3600000,
-            "retryPolicy": "exponential",
-            "errorHandling": "stop",
-        },
-    }
-
+  
     def process_channel_message(self, data: Dict[str, Any]) -> str:
         """
         Process a channel message (webhook or user message)
@@ -209,7 +96,7 @@ class ChannelProcessor:
                 org_id = self._get_org_id_for_webhook(channel_id)
                 standard_msg.org_id = org_id
 
-            self.orchestrator_service.run_workflow(self.dummy_workflow, standard_msg)
+            self.orchestrator_service.run_workflow(dummy_workflow, standard_msg)
 
             # print(standard_msg.org_id, channel_id)
 

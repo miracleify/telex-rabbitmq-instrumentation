@@ -78,6 +78,9 @@ class WorkflowExecution(SQLModel, table=True):
         index=True,
     )
 
+    channel_id: str = SQLModelField()
+    thread_id: str = SQLModelField()
+
     status: WorkflowExecutionStatus = SQLModelField(
         default=WorkflowExecutionStatus.pending
     )

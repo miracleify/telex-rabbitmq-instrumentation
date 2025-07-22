@@ -31,7 +31,7 @@ def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: Tel
     try:
         executor_service = container.get_orchestrator_executor_service()
 
-        result = executor_service.execute_workflow(execution_id, workflow, message_obj)
+        result = executor_service.execute_workflow_step(execution_id, workflow, message_obj)
         logger.info(f"Workflow coordination completed for execution: {execution_id}")
         return result
     except Exception as e:

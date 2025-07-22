@@ -203,7 +203,7 @@ class MessageSender:
                     else:
                         # TODO: When restricting by webhooks, remove this
                         standard_msg.agent_name = "Bro Tenacious"
- 
+
                     if standard_msg.reply and standard_msg.thread_id:
                         standard_msg.type = MessageType.THREAD
 
@@ -219,7 +219,6 @@ class MessageSender:
     def send_to_telex_channel_v2(
         self,
         standard_msg: TelexStandardFormatModel,
-        agent_details: Union[Integration, Agent] = None,
     ) -> None:
         try:
             send_as_webhook = bool(standard_msg.event_name and standard_msg.status)
@@ -227,23 +226,25 @@ class MessageSender:
                 environment=self.config.app_env, url_type=TargetURLType.CHANNEL
             )
 
-            if not send_as_webhook:
-                if not (
-                    standard_msg.user_id and standard_msg.type == MessageType.THREAD
-                ):
-                    standard_msg.type = MessageType.REGULAR
+            standard_msg.type = MessageType.THREAD
 
-                    if isinstance(agent_details, Integration):
-                        standard_msg.agent_name = (
-                            agent_details.bot_profile.name
-                            if agent_details
-                            else standard_msg.username
-                        )
-                    else:
-                        standard_msg.agent_name = agent_details.name
+            # if not send_as_webhook:
+            #     if not (
+            #         standard_msg.user_id and standard_msg.type == MessageType.THREAD
+            #     ):
+            #         standard_msg.type = MessageType.REGULAR
 
-                    if standard_msg.reply and standard_msg.thread_id:
-                        standard_msg.type = MessageType.THREAD
+            #         if isinstance(agent_details, Integration):
+            #             standard_msg.agent_name = (
+            #                 agent_details.bot_profile.name
+            #                 if agent_details
+            #                 else standard_msg.username
+            #             )
+            #         else:
+            #             standard_msg.agent_name = agent_details.name
+
+            #         if standard_msg.reply and standard_msg.thread_id:
+            #             standard_msg.type = MessageType.THREAD
 
             self.logger.info(f"Sending to telex channel with target url {target_url}")
 
@@ -292,11 +293,20 @@ class URLManager:
             return f"{base_url}/api/v1/dms/bot-dm-response"
 
         raise ValueError(f"Unsupported URL type: {url_type}")
-    
 
-    def get_webhook_url(environment: env_type, channel_id: str) -> str:
+    def get_webhook_url(environment: env_type, identifier: str) -> str:
+        """
+        Constructs the webhook URL for receiving agent responses and otherwise.
+
+        Args:
+            environment (env_type): The current application environment (e.g., "staging", "production").
+            identifier (str): A unique channel or execution identifier used to route the webhook response.
+
+        Returns:
+            str: A fully qualified URL pointing to the appropriate webhook endpoint based on the environment.
+        """
         prefix = "ping.staging" if environment == "staging" else "ping"
-        return f"https://{prefix}.telex.im/v1/a2a/return/{channel_id}"
+        return f"https://{prefix}.telex.im/v1/a2a/return/{identifier}"
 
 
 class ChannelManager:
@@ -620,7 +630,7 @@ class ResponseManager:
         self,
         response: Union[a2a.Message, a2a.Task],
         standard_msg: TelexStandardFormatModel,
-        reset_existing_content: bool = False
+        reset_existing_content: bool = False,
     ):
         parts = []
 
@@ -630,10 +640,15 @@ class ResponseManager:
             for artifact in response.artifacts:
                 parts.extend(artifact.parts)
 
-        return self.extract_media_and_text_parts(parts, standard_msg, reset_existing_content)
+        return self.extract_media_and_text_parts(
+            parts, standard_msg, reset_existing_content
+        )
 
     def extract_media_and_text_parts(
-        self, message_parts: List[a2a.Part], standard_msg: TelexStandardFormatModel, reset_existing_content: bool = False
+        self,
+        message_parts: List[a2a.Part],
+        standard_msg: TelexStandardFormatModel,
+        reset_existing_content: bool = False,
     ) -> TelexStandardFormatModel:
         standard_msg = deepcopy(standard_msg)
 
@@ -674,7 +689,7 @@ class ResponseManager:
         channel_id: str,
         org_id: str,
         supports_push_notifications: Optional[bool] = None,
-        is_dm_conversation = True
+        is_dm_conversation=True,
     ):
         """Handle successful send message response"""
         result = a2a_response.result

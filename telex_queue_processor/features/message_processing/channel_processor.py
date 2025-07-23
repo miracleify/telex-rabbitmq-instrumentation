@@ -80,8 +80,13 @@ class ChannelProcessor:
                 data.get("channel_id"), data.get("webhook_slug")
             )
 
+            test_channel_ids = ["01974c0b-33e9-7540-8748-f7a955946ec3"]
+
             if not channel_id:
                 raise ChannelNotFoundError("No channel id or webhook slug supplied")
+            
+            if channel_id not in test_channel_ids:
+                raise ChannelNotFoundError("Supplied channel id is not part of test ids")
 
             # Create standard message format
             message_content = data.get("message_content", {})

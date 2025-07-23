@@ -3,15 +3,13 @@ Webhook Message Processor
 Handles processing of webhook messages from integrations
 """
 
-from typing import Dict, Any, Union, Optional
+from typing import Dict, Any, Union
 from redis import Redis
 
 from telex_queue_processor.models import a2a
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.models.integrations import Integration
-from telex_queue_processor.config.logger import logger
 from telex_queue_processor.config.decorators import safe_execution
-from telex_queue_processor.shared.exceptions import MessageProcessingError
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     MessageType,
@@ -23,12 +21,10 @@ from telex_queue_processor.core.helpers import (
     IntegrationManager,
     ChannelManager,
     LoggingManager,
-    URLManager,
-    TargetURLType,
 )
 from telex_queue_processor.features.agent_communication.misc import dummy_workflow2
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution
+from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution, WorkflowExecutionStatus
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
@@ -161,6 +157,8 @@ class WebhookProcessor:
             if not workflow_execution:
                 raise ValueError(f"No workflow execution found with id {execution_id}")
             
+            if workflow_execution.status == WorkflowExecutionStatus.completed:
+                return "Workflow already completed"
 
             current_step_id = workflow_execution.current_step_id
             workflow_id = workflow_execution.workflow_id
@@ -169,7 +167,6 @@ class WebhookProcessor:
 
             workflow = self.get_workflow(workflow_id)
             workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
-
             current_agent = workflow_tree.current_agent
 
             standard_msg = self.get_message_object(thread_id, channel_id, workflow_tree, a2a_response)
@@ -179,10 +176,14 @@ class WebhookProcessor:
                     if a2a_response.result.status.state == a2a.TaskState.completed:
                         next_agents = workflow_tree.get_next_agents()
                         # for now assume linear
-                        workflow_execution.current_step_id = next_agents[0].id
+                        if len(next_agents) > 0:
+                            workflow_execution.current_step_id = next_agents[0].id
+                            # trigger next execution
+                            workflow_coordinator.apply_async(args=[execution_id, workflow.model_dump(), standard_msg.model_dump()])
+                        else:
+                            workflow_execution.status = WorkflowExecutionStatus.completed
 
-                        # trigger next execution
-                        workflow_coordinator.apply_async(args=[execution_id, workflow.model_dump(), standard_msg.model_dump()])
+
                 elif a2a_response.result.status.is_paused:
                     # pass the input require event to the user
                     pass

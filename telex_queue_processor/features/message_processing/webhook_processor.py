@@ -218,14 +218,14 @@ class WebhookProcessor:
                             workflow_coordinator.apply_async(
                                 args=[
                                     execution_id,
-                                    workflow.model_dump(),
+                                    workflow.model_dump(by_alias=True),
                                     standard_msg.model_dump(),
                                 ]
                             )
                             workflow_coordinator.apply_async(
                                 args=[
                                     execution_id,
-                                    workflow.model_dump(),
+                                    workflow.model_dump(by_alias=True),
                                     standard_msg.model_dump(),
                                 ],
                                 queue="dummy_queue_staging"

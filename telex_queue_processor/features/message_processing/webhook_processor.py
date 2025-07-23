@@ -14,6 +14,7 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     MessageType,
 )
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.core.helpers import (
     ResponseManager,
     TaskManager,
@@ -147,6 +148,8 @@ class WebhookProcessor:
     def handle_workflows_response(
         self, execution_id: str, a2a_response: dict[str, Any]
     ):
+        log.info("handle_workflows_response called", execution_id=execution_id)
+
         a2a_response: a2a.SendMessageResponse = a2a.SendMessageResponse.model_validate(a2a_response)
 
         with self.db_service.get_session() as session:
@@ -155,9 +158,11 @@ class WebhookProcessor:
             )
 
             if not workflow_execution:
+                log.warning("No workflow execution found", execution_id=execution_id)
                 raise ValueError(f"No workflow execution found with id {execution_id}")
-            
+
             if workflow_execution.status == WorkflowExecutionStatus.completed:
+                log.info("Workflow already completed", execution_id=execution_id)
                 return "Workflow already completed"
 
             current_step_id = workflow_execution.current_step_id
@@ -165,35 +170,77 @@ class WebhookProcessor:
             thread_id = workflow_execution.thread_id
             channel_id = workflow_execution.channel_id
 
+            log.info(
+                "Fetched workflow execution",
+                execution_id=execution_id,
+                workflow_id=workflow_id,
+                current_step_id=current_step_id,
+            )
+
             workflow = self.get_workflow(workflow_id)
             workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
             current_agent = workflow_tree.current_agent
 
+            log.info(
+                "Current agent",
+                agent_id=current_agent.id,
+                agent_name=current_agent.name,
+            )
+
             standard_msg = self.get_message_object(thread_id, channel_id, workflow_tree, a2a_response)
 
             if a2a_response.result and isinstance(a2a_response.result, a2a.Task):
+                log.info(
+                    "A2A response is a Task",
+                    status=a2a_response.result.status.state,
+                    is_terminal=a2a_response.result.status.is_terminal,
+                )
+
                 if a2a_response.result.status.is_terminal:
                     if a2a_response.result.status.state == a2a.TaskState.completed:
                         next_agents = workflow_tree.get_next_agents()
-                        # for now assume linear
+
+                        log.info(
+                            "Task completed",
+                            next_agents_count=len(next_agents),
+                            current_agent=current_agent.id,
+                        )
+
                         if len(next_agents) > 0:
-                            workflow_execution.current_step_id = next_agents[0].id
-                            # trigger next execution
-                            workflow_coordinator.apply_async(args=[execution_id, workflow.model_dump(), standard_msg.model_dump()])
+                            next_agent_id = next_agents[0].id
+                            workflow_execution.current_step_id = next_agent_id
+
+                            log.info(
+                                "Triggering next step",
+                                next_agent_id=next_agent_id,
+                            )
+
+                            workflow_coordinator.apply_async(
+                                args=[
+                                    execution_id,
+                                    workflow.model_dump(),
+                                    standard_msg.model_dump(),
+                                ]
+                            )
                         else:
                             workflow_execution.status = WorkflowExecutionStatus.completed
-
+                            log.info(
+                                "Workflow execution completed",
+                                execution_id=execution_id,
+                            )
 
                 elif a2a_response.result.status.is_paused:
-                    # pass the input require event to the user
-                    pass
+                    log.info("Task is paused", agent_id=current_agent.id)
+
                 elif a2a_response.result.status.is_pending:
-                    # pass the pending event to the user
-                    pass
+                    log.info("Task is pending", agent_id=current_agent.id)
 
             session.commit()
+            log.info("Workflow execution changes committed", execution_id=execution_id)
 
-        return self.message_sender.send_to_telex_channel_v2(standard_msg)
+        result = self.message_sender.send_to_telex_channel_v2(standard_msg)
+        log.info("Standard message sent to Telex channel", channel_id=channel_id)
+        return result
 
     def process_dm_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration

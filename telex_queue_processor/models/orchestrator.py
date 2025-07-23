@@ -12,7 +12,7 @@ from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
 
-class ResponseMode(Enum):
+class ResponseMode(str, Enum):
     streaming = "streaming"
     webhook = "webhook"
     polling = "polling"

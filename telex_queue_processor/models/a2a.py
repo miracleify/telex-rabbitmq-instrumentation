@@ -102,6 +102,22 @@ class TaskStatus(BaseModel):
     @field_serializer('timestamp')
     def serialize_dt(self, dt: datetime, _info):
         return dt.isoformat()
+    
+    _terminal_states = [TaskState.canceled, TaskState.completed, TaskState.rejected, TaskState.unknown, TaskState.failed]
+    _paused_states = [TaskState.input_required, TaskState.auth_required]
+    _pending_states = [TaskState.submitted, TaskState.working]
+
+    @property
+    def is_terminal(self):
+        return self.state in self._terminal_states 
+
+    @property
+    def is_paused(self):
+        return self.state in self._paused_states 
+
+    @property
+    def is_pending(self):
+        return self.state in self._pending_states 
 
 
 class Artifact(BaseModel):

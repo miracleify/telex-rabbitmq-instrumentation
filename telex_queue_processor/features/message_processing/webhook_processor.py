@@ -3,7 +3,7 @@ Webhook Message Processor
 Handles processing of webhook messages from integrations
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, Union, Optional
 from redis import Redis
 
 from telex_queue_processor.models import a2a
@@ -26,11 +26,14 @@ from telex_queue_processor.core.helpers import (
     URLManager,
     TargetURLType,
 )
+from telex_queue_processor.features.agent_communication.misc import dummy_workflow2
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution
-from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
+from telex_queue_processor.features.agent_communication.workflow_tree import (
+    WorkflowTree,
+)
 from telex_queue_processor.core.database import DatabaseService
-
+from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
@@ -123,11 +126,32 @@ class WebhookProcessor:
 
         return "Sent return message to Channel thread"
 
+    def get_workflow(self, workflow_id: str) -> Workflow:
+        # when we store workflows in db
+        # for now return the dummy workflow
+        print(workflow_id)
+        return Workflow(**dummy_workflow2)
+    
+
+    def get_message_object(self, thread_id: str, channel_id: str, workflow_tree: WorkflowTree, a2a_response: Union[a2a.Task, a2a.Message]) -> TelexStandardFormatModel:
+        standard_msg = TelexStandardFormatModel(
+            message="",
+            thread_id=thread_id,
+            channel_id=channel_id,
+            agent_name=workflow_tree.current_agent.name,
+        )
+
+        standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
+            response=a2a_response.result, standard_msg=standard_msg
+        )
+
+        return standard_msg
+
     @safe_execution
     def handle_workflows_response(
         self, execution_id: str, a2a_response: dict[str, Any]
     ):
-        a2a_response = a2a.SendMessageResponse.model_validate(a2a_response)
+        a2a_response: a2a.SendMessageResponse = a2a.SendMessageResponse.model_validate(a2a_response)
 
         with self.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
@@ -137,23 +161,38 @@ class WebhookProcessor:
             if not workflow_execution:
                 raise ValueError(f"No workflow execution found with id {execution_id}")
             
+
             current_step_id = workflow_execution.current_step_id
+            workflow_id = workflow_execution.workflow_id
             thread_id = workflow_execution.thread_id
             channel_id = workflow_execution.channel_id
-            
+
+            workflow = self.get_workflow(workflow_id)
+            workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
+
+            current_agent = workflow_tree.current_agent
+
+            standard_msg = self.get_message_object(thread_id, channel_id, workflow_tree, a2a_response)
+
+            if a2a_response.result and isinstance(a2a_response.result, a2a.Task):
+                if a2a_response.result.status.is_terminal:
+                    if a2a_response.result.status.state == a2a.TaskState.completed:
+                        next_agents = workflow_tree.get_next_agents()
+                        # for now assume linear
+                        workflow_execution.current_step_id = next_agents[0].id
+
+                        # trigger next execution
+                        workflow_coordinator.apply_async(args=[execution_id, workflow.model_dump(), standard_msg.model_dump()])
+                elif a2a_response.result.status.is_paused:
+                    # pass the input require event to the user
+                    pass
+                elif a2a_response.result.status.is_pending:
+                    # pass the pending event to the user
+                    pass
+
             session.commit()
 
-        standard_msg = TelexStandardFormatModel(
-            message="", thread_id=thread_id, channel_id=channel_id, agent_name="Hardcoded value"
-        )
-
-        standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
-            response=a2a_response.result, standard_msg=standard_msg
-        )
-
         return self.message_sender.send_to_telex_channel_v2(standard_msg)
-
-
 
     def process_dm_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration

@@ -8,7 +8,7 @@ from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.decorators import safe_execution
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
-from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution
+from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution, WorkflowExecutionStatus
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
@@ -75,7 +75,20 @@ class OrchestratorExecutorService:
             if not workflow_execution:
                 log.warning("No workflow execution found", execution_id=execution_id)
                 raise ValueError(f"No workflow execution found with id {execution_id}")
+            
+            if workflow_execution.status == WorkflowExecutionStatus.completed:
+                standard_msg.message = "<i>Workflow Execution is complete. Please trigger a new workflow in a different thread</i>"
+                standard_msg.media = []
 
+                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+            
+            if workflow_execution.status == WorkflowExecutionStatus.failed:
+                standard_msg.message = "<i>Workflow Execution failed. Please trigger a new workflow in a different thread</i>"
+                standard_msg.media = []
+
+                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+
+            workflow_execution.status = WorkflowExecutionStatus.running
             current_step_id = workflow_execution.current_step_id
             log.info("Loaded workflow execution", current_step_id=current_step_id)
 

@@ -1,6 +1,7 @@
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.http_client import HttpClient
 from pydantic_ai import Agent
+from sqlmodel import select
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai.models.gemini import GeminiModel
 from pydantic_ai.providers.google_gla import GoogleGLAProvider
@@ -12,8 +13,11 @@ from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
-from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
-from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator 
+from telex_queue_processor.features.agent_communication.workflow_tree import (
+    WorkflowTree,
+)
+from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+
 
 class OrchestratorService:
     def __init__(
@@ -45,15 +49,21 @@ class OrchestratorService:
 
         # TODO: Modify this when we are replying in a thread
         with self.db_service.get_session() as session:
-            execution = WorkflowExecution(
-                workflow_id=validated_workflow.id,
-                channel_id=standard_msg.channel_id,
-                thread_id=standard_msg.thread_id,
-                current_step_id=workflow_tree.root_agent.id
-            )
-            session.add(execution)
-            session.commit()
-            execution_id = execution.id
+            get_workflow_by_thread_id = select(WorkflowExecution).where(WorkflowExecution.thread_id == standard_msg.thread_id)
+            workflow_execution = session.exec(get_workflow_by_thread_id)
+
+            if not workflow_execution:
+                workflow_execution = WorkflowExecution(
+                    workflow_id=validated_workflow.id,
+                    channel_id=standard_msg.channel_id,
+                    thread_id=standard_msg.thread_id,
+                    current_step_id=workflow_tree.root_agent.id,
+                )
+
+                session.add(workflow_execution)
+                session.commit()
+
+            execution_id = workflow_execution.id
 
         message_data = standard_msg.model_dump()
         workflow_coordinator.apply_async(
@@ -61,5 +71,4 @@ class OrchestratorService:
             # queue="dummy_queue_staging" # if we want to control which queue receives the task
         )
 
-        return f"Workflow {validated_workflow.id} started with execution ID: {execution_id}"
-
+        return f"Workflow {validated_workflow.id} running with execution ID: {execution_id}"

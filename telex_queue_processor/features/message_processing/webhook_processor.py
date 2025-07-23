@@ -152,6 +152,8 @@ class WebhookProcessor:
 
         a2a_response: a2a.SendMessageResponse = a2a.SendMessageResponse.model_validate(a2a_response)
 
+        trigger_next_step = False
+
         with self.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
                 WorkflowExecution, execution_id
@@ -210,26 +212,12 @@ class WebhookProcessor:
                             next_agent_id = next_agents[0].id
                             workflow_execution.current_step_id = next_agent_id
 
+                            trigger_next_step = True
                             log.info(
-                                "Triggering next step",
+                                "Task completed; will trigger next step",
                                 next_agent_id=next_agent_id,
                             )
 
-                            workflow_coordinator.apply_async(
-                                args=[
-                                    execution_id,
-                                    workflow.model_dump(by_alias=True),
-                                    standard_msg.model_dump(),
-                                ]
-                            )
-                            workflow_coordinator.apply_async(
-                                args=[
-                                    execution_id,
-                                    workflow.model_dump(by_alias=True),
-                                    standard_msg.model_dump(),
-                                ],
-                                queue="dummy_queue_staging"
-                            )
                         else:
                             workflow_execution.status = WorkflowExecutionStatus.completed
                             log.info(
@@ -244,6 +232,23 @@ class WebhookProcessor:
                     log.info("Task is pending", agent_id=current_agent.id)
 
             session.commit()
+
+            if trigger_next_step:
+                workflow_coordinator.apply_async(
+                    args=[
+                        execution_id,
+                        workflow.model_dump(by_alias=True),
+                        standard_msg.model_dump(),
+                    ]
+                )
+                workflow_coordinator.apply_async(
+                    args=[
+                        execution_id,
+                        workflow.model_dump(by_alias=True),
+                        standard_msg.model_dump(),
+                    ],
+                    queue="dummy_queue_staging"
+                )
             log.info("Workflow execution changes committed", execution_id=execution_id)
 
         result = self.message_sender.send_to_telex_channel_v2(standard_msg)

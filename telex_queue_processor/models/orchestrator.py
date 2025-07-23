@@ -19,7 +19,7 @@ class ResponseMode(str, Enum):
 
 
 class Connection(BaseModel):
-    from_: str = Field(validation_alias=AliasChoices('from'))
+    from_: str = Field(alias="from")
     to: str
     condition: Literal["success", "failure"]
 

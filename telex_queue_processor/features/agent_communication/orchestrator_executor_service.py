@@ -12,6 +12,7 @@ from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecutio
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 
 
@@ -58,24 +59,40 @@ class OrchestratorExecutorService:
     def execute_workflow_step(
         self, execution_id: str, workflow: dict[str, Any], standard_msg: dict[str, Any]
     ) -> str:
+        log.info("execute_workflow_step called", execution_id=execution_id)
+
         workflow: Workflow = Workflow.model_validate(workflow)
         standard_msg: TelexStandardFormatModel = (
             TelexStandardFormatModel.model_validate(standard_msg)
         )
 
+        log.info("Parsed workflow and standard_msg", workflow_id=workflow.id)
+
         with self.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
                 WorkflowExecution, execution_id
             )
-            current_step_id = workflow_execution.current_step_id
             if not workflow_execution:
+                log.warning("No workflow execution found", execution_id=execution_id)
                 raise ValueError(f"No workflow execution found with id {execution_id}")
+
+            current_step_id = workflow_execution.current_step_id
+            log.info("Loaded workflow execution", current_step_id=current_step_id)
 
             session.commit()
 
         workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
+        current_agent = workflow_tree.current_agent
+
+        log.info(
+            "Current agent resolved",
+            agent_id=current_agent.id,
+            agent_name=current_agent.name,
+            agent_url=current_agent.url,
+        )
 
         parts = self.extract_to_a2a_parts(standard_msg)
+        log.info("Extracted message parts", parts_count=len(parts))
 
         a2a_msg = a2a.Message(
             role="user",
@@ -83,11 +100,15 @@ class OrchestratorExecutorService:
             parts=parts,
         )
 
-        webhook_url = URLManager.get_workflow_webhook_url(self.config.app_env, execution_id)
+        webhook_url = URLManager.get_workflow_webhook_url(
+            self.config.app_env, execution_id
+        )
+        log.info("Constructed webhook URL", webhook_url=webhook_url)
 
         api_key_fetch = self.db_service.fetch_single_row(
-            fetch_api_key_from_agent_id, params=(workflow_tree.current_agent.id,)
+            fetch_api_key_from_agent_id, params=(current_agent.id,)
         )
+        log.info("Fetched API key for agent", agent_id=current_agent.id)
 
         send_msg_obj = a2a.SendMessageRequest(
             params=a2a.MessageSendParams(
@@ -105,25 +126,31 @@ class OrchestratorExecutorService:
             )
         )
 
+        log.info("Sending message to agent", url=current_agent.url)
         res = self.http_client.post(
-            workflow_tree.current_agent.url, json=send_msg_obj.model_dump()
+            current_agent.url, json=send_msg_obj.model_dump()
         )
 
         if res.ok:
+            log.info("Agent responded successfully", status_code=res.status_code)
+
             a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
             if a2a_response.result:
-                standard_msg = (
-                    self.response_manager.preload_standard_msg_with_a2a_parts(
-                        response=a2a_response.result,
-                        standard_msg=standard_msg,
-                        reset_existing_content=True,
-                    )
+                log.info("Agent response contains result", result_type=type(a2a_response.result).__name__)
+                standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
+                    response=a2a_response.result,
+                    standard_msg=standard_msg,
+                    reset_existing_content=True,
                 )
 
             standard_msg.user_id = ""
-            standard_msg.agent_name = workflow_tree.current_agent.name
+            standard_msg.agent_name = current_agent.name
 
             self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+            log.info("Message sent to Telex channel", agent=current_agent.name)
+
+        else:
+            log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
 
         return "[Executor]: Completed workflow execution"

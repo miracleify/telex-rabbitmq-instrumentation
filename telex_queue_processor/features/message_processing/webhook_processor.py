@@ -222,6 +222,14 @@ class WebhookProcessor:
                                     standard_msg.model_dump(),
                                 ]
                             )
+                            workflow_coordinator.apply_async(
+                                args=[
+                                    execution_id,
+                                    workflow.model_dump(),
+                                    standard_msg.model_dump(),
+                                ],
+                                queue="dummy_queue_staging"
+                            )
                         else:
                             workflow_execution.status = WorkflowExecutionStatus.completed
                             log.info(

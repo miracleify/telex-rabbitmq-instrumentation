@@ -43,6 +43,7 @@ class OrchestratorService:
 
         workflow_tree = WorkflowTree(validated_workflow)
 
+        # TODO: Modify this when we are replying in a thread
         with self.db_service.get_session() as session:
             execution = WorkflowExecution(
                 workflow_id=validated_workflow.id,
@@ -54,11 +55,10 @@ class OrchestratorService:
             session.commit()
             execution_id = execution.id
 
-
         message_data = standard_msg.model_dump()
         workflow_coordinator.apply_async(
             args=[execution_id, workflow_json, message_data],
-            # queue="dummy_queue_staging" # if we want to control which queue receivees the task
+            # queue="dummy_queue_staging" # if we want to control which queue receives the task
         )
 
         return f"Workflow {validated_workflow.id} started with execution ID: {execution_id}"

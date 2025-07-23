@@ -93,8 +93,6 @@ class ChannelProcessor:
             standard_msg = TelexStandardFormatModel.model_validate(message_content)
             standard_msg.channel_id = channel_id
 
-            return_url = data.get("return_url")
-
             # Process message based on whether it's from a user or webhook
             if not standard_msg.user_id:
                 # Webhook message - need to get org_id
@@ -102,13 +100,6 @@ class ChannelProcessor:
                 standard_msg.org_id = org_id
 
             self.orchestrator_service.run_workflow(dummy_workflow, standard_msg)
-
-            # print(standard_msg.org_id, channel_id)
-
-            # Get integrations for this channel
-            # agents = self._fetch_channel_integrations(standard_msg.org_id, channel_id)
-
-            # workflow = self._fetch_channel_workflow(channel_id, standard_msg.org_id)
 
             return "Finished processing channel message"
 

@@ -256,7 +256,7 @@ class MessageSender:
                 raise Exception(
                     f"Status code: {response.status_code}, body: {response.text}"
                 )
-            
+
         except Exception as e:
             self.logger.error(f"Failed to send to Telex channel: {e}")
 
@@ -647,20 +647,41 @@ class ResponseManager:
         reset_existing_content: bool = False,
     ):
         parts = []
+        status_parts = []
 
         if isinstance(response, a2a.Message):
             parts = response.parts
         elif isinstance(response, a2a.Task):
+            if response.status.message:
+                status_parts.extend(response.status.message.parts)
+
             for artifact in response.artifacts:
                 parts.extend(artifact.parts)
 
         return self.extract_media_and_text_parts(
-            parts, standard_msg, reset_existing_content
+            message_parts=parts, standard_msg=standard_msg, status_parts=status_parts, reset_existing_content=reset_existing_content
         )
+
+    def add_part_to_standard_msg(self, standard_msg: TelexStandardFormatModel, part: a2a.Part, italic: bool = False):
+        if part.kind == "text":
+            text = f"<i>{part.text}</i>" if italic else part.text
+            standard_msg.message += f"{text}<br />"
+        elif part.kind == "file":
+            standard_msg.media.append({
+                "id": part.file.name,
+                "file_name": part.file.name,
+                "file_type": part.file.mimeType,
+                "mime_type": part.file.mimeType,
+                "file_link": part.file.uri,
+            })
+
+        return standard_msg
 
     def extract_media_and_text_parts(
         self,
+        *,
         message_parts: List[a2a.Part],
+        status_parts: List[a2a.Part],
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
     ) -> TelexStandardFormatModel:
@@ -675,19 +696,11 @@ class ResponseManager:
 
         standard_msg.message = standard_msg.message.strip()
 
+        for part in status_parts:
+            self.add_part_to_standard_msg(standard_msg, part, italic=True)
+
         for part in message_parts:
-            if part.kind == "text":
-                standard_msg.message += f"{part.text}<br />"
-            elif part.kind == "file":
-                standard_msg.media.append(
-                    {
-                        "id": part.file.name,
-                        "file_name": part.file.name,
-                        "file_type": part.file.mimeType,
-                        "mime_type": part.file.mimeType,
-                        "file_link": part.file.uri,
-                    }
-                )
+            self.add_part_to_standard_msg(standard_msg, part, italic=False)
 
         return standard_msg
 
@@ -738,7 +751,7 @@ class ResponseManager:
                 for artifact in result.artifacts:
                     if artifact.parts:
                         standard_msg = self.extract_media_and_text_parts(
-                            artifact.parts, standard_msg
+                            message_parts=artifact.parts, standard_msg=standard_msg
                         )
 
             task = DMTask(
@@ -759,7 +772,7 @@ class ResponseManager:
         elif isinstance(result, a2a.Message):
             message_parts = result.parts
             standard_msg = self.extract_media_and_text_parts(
-                message_parts, standard_msg
+                message_parts=message_parts, standard_msg=standard_msg
             )
 
             if latest_task:

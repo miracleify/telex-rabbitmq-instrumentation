@@ -332,7 +332,8 @@ class DMProcessor:
                     if a2a_response.result.kind == "message":
                         standard_msg = (
                             self.response_manager.extract_media_and_text_parts(
-                                a2a_response.result.parts, standard_msg
+                                message_parts=a2a_response.result.parts,
+                                standard_msg=standard_msg
                             )
                         )
 

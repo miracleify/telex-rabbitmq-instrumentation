@@ -111,6 +111,7 @@ class TelexStandardFormatModel(BaseModel):
     thread_id: Optional[str] = None
     type: Optional[MessageType] = None
     user_id: Optional[str] = None
+    agent_id: Optional[str] = None
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
     media: Optional[List[Media]] = None

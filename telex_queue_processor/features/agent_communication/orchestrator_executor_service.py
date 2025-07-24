@@ -157,6 +157,7 @@ class OrchestratorExecutorService:
                     reset_existing_content=True,
                 )
 
+            standard_msg.user_id = ""
             standard_msg.agent_id = current_agent.id
             standard_msg.agent_name = current_agent.name
 

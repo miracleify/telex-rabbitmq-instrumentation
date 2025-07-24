@@ -11,9 +11,13 @@ from enum import Enum
 import datetime
 from copy import deepcopy
 from typing import Optional, Tuple, NamedTuple, Any, List, Union
+from dataclasses import dataclass
 from cachetools import TTLCache
 from redis import Redis
 from telex_queue_processor.models.orchestrator import Agent
+from telex_queue_processor.config.structlogging import log
+from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
+from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
 
 from telex_queue_processor.interfaces.general_types import env_type
 from telex_queue_processor.models.integrations import (
@@ -235,6 +239,8 @@ class MessageSender:
                 raise Exception(
                     f"Status code: {response.status_code}, body: {response.text}"
                 )
+            
+            return response.text
 
         except Exception as e:
             self.logger.error(f"Failed to send to Telex channel: {e}")
@@ -571,6 +577,12 @@ class MessageParts(NamedTuple):
     data_parts: list[dict]
 
 
+@dataclass
+class WorkflowUpdate:
+    new_status: Optional[WorkflowExecutionStatus] = None
+    next_step_id: Optional[str] = None
+    trigger_next_step: bool = False
+
 class ResponseManager:
     """Manages response handling for A2A communication"""
 
@@ -659,6 +671,58 @@ class ResponseManager:
         return self.extract_media_and_text_parts(
             message_parts=parts, standard_msg=standard_msg, status_parts=status_parts, reset_existing_content=reset_existing_content
         )
+    
+
+    def get_workflow_update_from_a2a_response(self, *, a2a_response: a2a.SendMessageResponse, workflow_tree: WorkflowTree) -> WorkflowUpdate:
+        """
+        Determines the appropriate workflow update based on an A2A task response.
+
+        Examines the task status and current workflow position to decide whether
+        the workflow should advance, complete, or remain unchanged.
+
+        Returns:
+            WorkflowUpdate: Suggested changes to the workflow execution.
+        """
+        result = a2a_response.result
+        update = WorkflowUpdate()
+
+        if not result or not isinstance(result, a2a.Task):
+            return update
+
+        log.info(
+            "A2A response is a Task",
+            status=a2a_response.result.status.state,
+            is_terminal=a2a_response.result.status.is_terminal,
+        )
+
+        if a2a_response.result.status.is_terminal:
+            if a2a_response.result.status.state == a2a.TaskState.completed:
+                next_agents = workflow_tree.get_next_agents()
+
+                log.info(
+                    "Task completed",
+                    next_agents_count=len(next_agents),
+                    current_agent=workflow_tree.current_agent.id,
+                )
+
+                if len(next_agents) > 0:
+                    update.next_step_id = next_agents[0].id
+                    update.trigger_next_step = True
+                    log.info("Step completed; will trigger next step", next_agent_id=update.next_step_id)
+
+                else:
+                    update.new_status = WorkflowExecutionStatus.completed
+                    log.info("Workflow should be marked completed")
+
+        elif a2a_response.result.status.is_paused:
+            log.info("Task is paused", agent_id=workflow_tree.current_agent.id)
+
+        elif a2a_response.result.status.is_pending:
+            log.info("Task is pending", agent_id=workflow_tree.current_agent.id)
+
+        return update
+
+
 
     def add_part_to_standard_msg(self, standard_msg: TelexStandardFormatModel, part: a2a.Part, italic: bool = False):
         if part.kind == "text":

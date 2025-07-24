@@ -8,7 +8,11 @@ from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.decorators import safe_execution
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
-from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution, WorkflowExecutionStatus
+from telex_queue_processor.models.orchestrator import (
+    Workflow,
+    WorkflowExecution,
+    WorkflowExecutionStatus,
+)
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
@@ -19,6 +23,7 @@ from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_
 class OrchestratorExecutorService:
     def __init__(
         self,
+        *,
         http_client: HttpClient,
         db_service: DatabaseService,
         response_manager: ResponseManager,
@@ -75,18 +80,22 @@ class OrchestratorExecutorService:
             if not workflow_execution:
                 log.warning("No workflow execution found", execution_id=execution_id)
                 raise ValueError(f"No workflow execution found with id {execution_id}")
-            
+
             if workflow_execution.status == WorkflowExecutionStatus.completed:
                 standard_msg.message = "<i>Workflow Execution is complete. Please trigger a new workflow in a different thread</i>"
                 standard_msg.media = []
 
-                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
-            
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
+
             if workflow_execution.status == WorkflowExecutionStatus.failed:
                 standard_msg.message = "<i>Workflow Execution failed. Please trigger a new workflow in a different thread</i>"
                 standard_msg.media = []
 
-                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
 
             workflow_execution.status = WorkflowExecutionStatus.running
             current_step_id = workflow_execution.current_step_id
@@ -140,9 +149,7 @@ class OrchestratorExecutorService:
         )
 
         log.info("Sending message to agent", url=current_agent.url)
-        res = self.http_client.post(
-            current_agent.url, json=send_msg_obj.model_dump()
-        )
+        res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
 
         if res.ok:
             log.info("Agent responded successfully", status_code=res.status_code)
@@ -150,12 +157,57 @@ class OrchestratorExecutorService:
             a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
             if a2a_response.result:
-                log.info("Agent response contains result", result_type=type(a2a_response.result).__name__)
-                standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
-                    response=a2a_response.result,
-                    standard_msg=standard_msg,
-                    reset_existing_content=True,
+                log.info(
+                    "Agent response contains result",
+                    result_type=type(a2a_response.result).__name__,
                 )
+                standard_msg = (
+                    self.response_manager.preload_standard_msg_with_a2a_parts(
+                        response=a2a_response.result,
+                        standard_msg=standard_msg,
+                        reset_existing_content=True,
+                    )
+                )
+
+                workflow_update = (
+                    self.response_manager.get_workflow_update_from_a2a_response(
+                        a2a_response=a2a_response,
+                        workflow_tree=workflow_tree,
+                    )
+                )
+
+                if workflow_update.new_status or workflow_update.next_step_id:
+                    with self.db_service.get_session() as session:
+                        workflow_execution: WorkflowExecution = session.get(
+                            WorkflowExecution, execution_id
+                        )
+
+                        if workflow_update.new_status:
+                            workflow_execution.status = workflow_update.new_status
+
+                        if workflow_update.next_step_id:
+                            workflow_execution.current_step_id = workflow_update.next_step_id
+
+                        session.commit()
+
+
+                if workflow_update.trigger_next_step:
+                    from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+
+                    workflow_coordinator.apply_async(
+                        args=[
+                            execution_id,
+                            workflow.model_dump(by_alias=True),
+                            standard_msg.model_dump(),
+                        ]
+                    )
+
+                if isinstance(a2a_response.result, a2a.Task):
+                    log.info(
+                        "A2A response is a Task",
+                        status=a2a_response.result.status.state,
+                        is_terminal=a2a_response.result.status.is_terminal,
+                    )
 
             standard_msg.user_id = ""
             standard_msg.agent_id = current_agent.id
@@ -165,6 +217,10 @@ class OrchestratorExecutorService:
             log.info("Message sent to Telex channel", agent=current_agent.name)
 
         else:
-            log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
+            log.warning(
+                "Agent request failed",
+                status_code=res.status_code,
+                response_text=res.text,
+            )
 
         return "[Executor]: Completed workflow execution"

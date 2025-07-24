@@ -168,8 +168,6 @@ class WebhookProcessor:
             a2a_response
         )
 
-        trigger_next_step = False
-
         with self.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
                 WorkflowExecution, execution_id
@@ -214,67 +212,31 @@ class WebhookProcessor:
                 a2a_response=a2a_response,
             )
 
-            if a2a_response.result and isinstance(a2a_response.result, a2a.Task):
-                log.info(
-                    "A2A response is a Task",
-                    status=a2a_response.result.status.state,
-                    is_terminal=a2a_response.result.status.is_terminal,
+            workflow_update = (
+                self.response_manager.get_workflow_update_from_a2a_response(
+                    a2a_response=a2a_response,
+                    workflow_tree=workflow_tree,
                 )
+            )
+            
+            if workflow_update.new_status:
+                workflow_execution.status = workflow_update.new_status
 
-                if a2a_response.result.status.is_terminal:
-                    if a2a_response.result.status.state == a2a.TaskState.completed:
-                        next_agents = workflow_tree.get_next_agents()
+            if workflow_update.next_step_id:
+                workflow_execution.current_step_id = workflow_update.next_step_id
 
-                        log.info(
-                            "Task completed",
-                            next_agents_count=len(next_agents),
-                            current_agent=current_agent.id,
-                        )
-
-                        if len(next_agents) > 0:
-                            next_agent_id = next_agents[0].id
-                            workflow_execution.current_step_id = next_agent_id
-
-                            trigger_next_step = True
-                            log.info(
-                                "Task completed; will trigger next step",
-                                next_agent_id=next_agent_id,
-                            )
-
-                        else:
-                            workflow_execution.status = (
-                                WorkflowExecutionStatus.completed
-                            )
-                            log.info(
-                                "Workflow execution completed",
-                                execution_id=execution_id,
-                            )
-
-                elif a2a_response.result.status.is_paused:
-                    log.info("Task is paused", agent_id=current_agent.id)
-
-                elif a2a_response.result.status.is_pending:
-                    log.info("Task is pending", agent_id=current_agent.id)
 
             session.commit()
-
-            if trigger_next_step:
-                workflow_coordinator.apply_async(
-                    args=[
-                        execution_id,
-                        workflow.model_dump(by_alias=True),
-                        standard_msg.model_dump(),
-                    ]
-                )
-                workflow_coordinator.apply_async(
-                    args=[
-                        execution_id,
-                        workflow.model_dump(by_alias=True),
-                        standard_msg.model_dump(),
-                    ],
-                    queue="dummy_queue_staging",
-                )
             log.info("Workflow execution changes committed", execution_id=execution_id)
+
+        if workflow_update.trigger_next_step:
+            workflow_coordinator.apply_async(
+                args=[
+                    execution_id,
+                    workflow.model_dump(by_alias=True),
+                    standard_msg.model_dump(),
+                ]
+            )
 
         result = self.message_sender.send_to_telex_channel_v2(standard_msg)
         log.info("Standard message sent to Telex channel", channel_id=channel_id)

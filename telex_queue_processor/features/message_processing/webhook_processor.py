@@ -25,12 +25,17 @@ from telex_queue_processor.core.helpers import (
 )
 from telex_queue_processor.features.agent_communication.misc import dummy_workflow2
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.models.orchestrator import Workflow, WorkflowExecution, WorkflowExecutionStatus
+from telex_queue_processor.models.orchestrator import (
+    Workflow,
+    WorkflowExecution,
+    WorkflowExecutionStatus,
+)
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
@@ -128,15 +133,23 @@ class WebhookProcessor:
         # for now return the dummy workflow
         print(workflow_id)
         return Workflow(**dummy_workflow2)
-    
 
-    def get_message_object(self, thread_id: str, channel_id: str, workflow_tree: WorkflowTree, a2a_response: Union[a2a.Task, a2a.Message]) -> TelexStandardFormatModel:
+    def get_message_object(
+        self,
+        *,
+        thread_id: str,
+        channel_id: str,
+        org_id: str,
+        workflow_tree: WorkflowTree,
+        a2a_response: Union[a2a.Task, a2a.Message],
+    ) -> TelexStandardFormatModel:
         standard_msg = TelexStandardFormatModel(
             message="",
             thread_id=thread_id,
             channel_id=channel_id,
+            org_id=org_id,
             agent_name=workflow_tree.current_agent.name,
-            agent_id=workflow_tree.current_agent.id
+            agent_id=workflow_tree.current_agent.id,
         )
 
         standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
@@ -151,7 +164,9 @@ class WebhookProcessor:
     ):
         log.info("handle_workflows_response called", execution_id=execution_id)
 
-        a2a_response: a2a.SendMessageResponse = a2a.SendMessageResponse.model_validate(a2a_response)
+        a2a_response: a2a.SendMessageResponse = a2a.SendMessageResponse.model_validate(
+            a2a_response
+        )
 
         trigger_next_step = False
 
@@ -172,6 +187,7 @@ class WebhookProcessor:
             workflow_id = workflow_execution.workflow_id
             thread_id = workflow_execution.thread_id
             channel_id = workflow_execution.channel_id
+            org_id = workflow_execution.org_id
 
             log.info(
                 "Fetched workflow execution",
@@ -190,7 +206,13 @@ class WebhookProcessor:
                 agent_name=current_agent.name,
             )
 
-            standard_msg = self.get_message_object(thread_id, channel_id, workflow_tree, a2a_response)
+            standard_msg = self.get_message_object(
+                thread_id=thread_id,
+                channel_id=channel_id,
+                org_id=org_id,
+                workflow_tree=workflow_tree,
+                a2a_response=a2a_response,
+            )
 
             if a2a_response.result and isinstance(a2a_response.result, a2a.Task):
                 log.info(
@@ -220,7 +242,9 @@ class WebhookProcessor:
                             )
 
                         else:
-                            workflow_execution.status = WorkflowExecutionStatus.completed
+                            workflow_execution.status = (
+                                WorkflowExecutionStatus.completed
+                            )
                             log.info(
                                 "Workflow execution completed",
                                 execution_id=execution_id,
@@ -248,7 +272,7 @@ class WebhookProcessor:
                         workflow.model_dump(by_alias=True),
                         standard_msg.model_dump(),
                     ],
-                    queue="dummy_queue_staging"
+                    queue="dummy_queue_staging",
                 )
             log.info("Workflow execution changes committed", execution_id=execution_id)
 

@@ -221,32 +221,11 @@ class MessageSender:
         standard_msg: TelexStandardFormatModel,
     ) -> None:
         try:
-            send_as_webhook = bool(standard_msg.event_name and standard_msg.status)
             target_url = URLManager.get_return_url(
                 environment=self.config.app_env, url_type=TargetURLType.CHANNEL
             )
 
             standard_msg.type = MessageType.THREAD
-
-            # if not send_as_webhook:
-            #     if not (
-            #         standard_msg.user_id and standard_msg.type == MessageType.THREAD
-            #     ):
-            #         standard_msg.type = MessageType.REGULAR
-
-            #         if isinstance(agent_details, Integration):
-            #             standard_msg.agent_name = (
-            #                 agent_details.bot_profile.name
-            #                 if agent_details
-            #                 else standard_msg.username
-            #             )
-            #         else:
-            #             standard_msg.agent_name = agent_details.name
-
-            #         if standard_msg.reply and standard_msg.thread_id:
-            #             standard_msg.type = MessageType.THREAD
-
-            self.logger.info(f"Sending to telex channel with target url {target_url}")
 
             response = self.http_client.post(
                 url=target_url, data=standard_msg.model_dump_json()

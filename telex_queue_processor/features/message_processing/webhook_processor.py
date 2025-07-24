@@ -136,6 +136,7 @@ class WebhookProcessor:
             thread_id=thread_id,
             channel_id=channel_id,
             agent_name=workflow_tree.current_agent.name,
+            user_id=workflow_tree.current_agent.id
         )
 
         standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(

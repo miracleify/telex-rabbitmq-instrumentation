@@ -58,6 +58,7 @@ class OrchestratorService:
                     workflow_id=validated_workflow.id,
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,
+                    org_id=standard_msg.org_id,
                     current_step_id=workflow_tree.root_agent.id,
                 )
 

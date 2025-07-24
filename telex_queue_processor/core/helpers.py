@@ -621,15 +621,15 @@ class ResponseManager:
 
     def custom_text_for_status(self, task: a2a.Task):
         mapping = {
-            [a2a.TaskState.working]: "Task is currently processing",
-            [a2a.TaskState.submitted]: "Task has been submitted",
-            [a2a.TaskState.input_required]: "Task requires additional input",
-            [a2a.TaskState.completed]: "Task has been completed",
-            [a2a.TaskState.canceled]: "Task was cancelled",
-            [a2a.TaskState.failed]: "Task failed",
-            [a2a.TaskState.rejected]: "Task rejected",
-            [a2a.TaskState.auth_required]: "Task requires additional auth",
-            [a2a.TaskState.unknown]: "Task state is unknown",
+            a2a.TaskState.working: "Task is currently processing",
+            a2a.TaskState.submitted: "Task has been submitted",
+            a2a.TaskState.input_required: "Task requires additional input",
+            a2a.TaskState.completed: "Task has been completed",
+            a2a.TaskState.canceled: "Task was cancelled",
+            a2a.TaskState.failed: "Task failed",
+            a2a.TaskState.rejected: "Task rejected",
+            a2a.TaskState.auth_required: "Task requires additional auth",
+            a2a.TaskState.unknown: "Task state is unknown",
         }
 
         return a2a.TextPart(text=mapping[task.status.state])
@@ -651,7 +651,7 @@ class ResponseManager:
             if response.status.message:
                 status_parts.extend(response.status.message.parts)
             else:
-                status_parts.extend(self.custom_text_for_status(response))
+                status_parts.append(self.custom_text_for_status(response))
 
             for artifact in response.artifacts:
                 parts.extend(artifact.parts)

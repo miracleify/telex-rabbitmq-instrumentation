@@ -624,7 +624,7 @@ class ResponseManager:
             a2a.TaskState.working: "Task is currently processing",
             a2a.TaskState.submitted: "Task has been submitted",
             a2a.TaskState.input_required: "Task requires additional input",
-            a2a.TaskState.completed: "Task has been completed",
+            a2a.TaskState.completed: "Task has completed",
             a2a.TaskState.canceled: "Task was cancelled",
             a2a.TaskState.failed: "Task failed",
             a2a.TaskState.rejected: "Task rejected",

@@ -122,13 +122,13 @@ class MessageService:
 
             route_type = data.get("route_type")
 
-
             if not channel_id:
                 raise MessageProcessingError("No channel id or webhook slug supplied")
-            
-            if route_type == "workflows":
-                return self.webhook_processor.handle_workflows_response(execution_id=channel_id, a2a_response=data.get("message_content"))
 
+            if route_type == "workflows":
+                return self.webhook_processor.handle_workflows_response(
+                    execution_id=channel_id, a2a_response=data.get("message_content")
+                )
 
             is_dm_channel = self.redis_client.sismember(
                 redis_keys.direct_message_channels, channel_id

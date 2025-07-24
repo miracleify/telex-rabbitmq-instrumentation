@@ -96,6 +96,7 @@ class DMProcessor:
 
             # Create standard message format
             standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
+            standard_msg.org_id = org_id
             standard_msg.is_dm = True
 
             # Mark channel as DM channel

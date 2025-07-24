@@ -245,8 +245,8 @@ class WebhookProcessor:
     def process_dm_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
     ) -> str:
+        org_id = self.channel_manager.get_organisation_id_from_channel_id(channel_id)
         return_url = data.get("return_url")
-        org_id = agent_details.org_id
         standard_msg = TelexStandardFormatModel(
             message="",
             channel_id=channel_id,

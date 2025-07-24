@@ -157,7 +157,7 @@ class OrchestratorExecutorService:
                     reset_existing_content=True,
                 )
 
-            standard_msg.user_id = current_agent.id
+            standard_msg.agent_id = current_agent.id
             standard_msg.agent_name = current_agent.name
 
             self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)

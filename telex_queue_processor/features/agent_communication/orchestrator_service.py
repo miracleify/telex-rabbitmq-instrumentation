@@ -13,6 +13,7 @@ from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
@@ -50,7 +51,7 @@ class OrchestratorService:
         # TODO: Modify this when we are replying in a thread
         with self.db_service.get_session() as session:
             get_workflow_by_thread_id = select(WorkflowExecution).where(WorkflowExecution.thread_id == standard_msg.thread_id)
-            workflow_execution = session.exec(get_workflow_by_thread_id)
+            workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
             if not workflow_execution:
                 workflow_execution = WorkflowExecution(

@@ -743,7 +743,7 @@ class ResponseManager:
         self,
         *,
         message_parts: List[a2a.Part],
-        status_parts: List[a2a.Part],
+        status_parts: Optional[List[a2a.Part]] = None,
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
     ) -> TelexStandardFormatModel:
@@ -758,8 +758,9 @@ class ResponseManager:
 
         standard_msg.message = standard_msg.message.strip()
 
-        for part in status_parts:
-            self.add_part_to_standard_msg(standard_msg, part, italic=True)
+        if status_parts:
+            for part in status_parts:
+                self.add_part_to_standard_msg(standard_msg, part, italic=True)
 
         for part in message_parts:
             self.add_part_to_standard_msg(standard_msg, part, italic=False)

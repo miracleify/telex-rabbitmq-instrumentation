@@ -251,7 +251,8 @@ class DMProcessor:
 
             standard_msg.media = []
 
-        is_streaming_agent = agent.capabilities.streaming
+        # For now, let's prefer push notifications
+        is_streaming_agent = False # agent.capabilities.streaming
         rpc_request = None
 
         if is_streaming_agent:

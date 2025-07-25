@@ -97,7 +97,7 @@ dummy_workflow2 = {
             "type": "agent",
             # "url": "http://system-integration.telex.im/pdf-workflow-agents/text-to-speech",
             "url": "https://tailservice.osinachi.me/text-to-speech/",
-            "name": "PPTX Creator",
+            "name": "Text to Speech",
             "responseMode": "webhook",
             "maxRetries": 2,
             "timeout": 300000,

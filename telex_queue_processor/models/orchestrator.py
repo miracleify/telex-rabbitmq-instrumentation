@@ -2,7 +2,7 @@
 @file telex_queue_processor/models/orchestrator.py
 """
 
-from pydantic import BaseModel, Field, AliasChoices
+from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
 from typing import Literal, Any
 
@@ -19,6 +19,8 @@ class ResponseMode(str, Enum):
 
 
 class Connection(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True, )
+
     from_: str = Field(alias="from")
     to: str
     condition: Literal["success", "failure"]
@@ -30,23 +32,22 @@ class Agent(BaseModel):
     url: str
     name: str
     responseMode: ResponseMode
-    maxRetries: int
-    timeout: int
+    maxRetries: Optional[int] = None
+    timeout: Optional[int] = None
     settings: Optional[dict[str, Any]] = None
     credentials: Optional[dict[str, Any]] = None
 
 
 class WorkflowSettings(BaseModel):
-    pass
+    model_config = ConfigDict(extra="allow")
 
 
 class Workflow(BaseModel):
     id: str
     name: str
-    tags: list[str]
-    meta: dict[str, Any]
-    short_description: str
-    long_description: str
+    tags: Optional[list[str]] = list()
+    meta: Optional[dict[str, Any]] = dict()
+    description: Optional[str] = None
     agents: list[Agent]
     connections: list[Connection]
     settings: WorkflowSettings

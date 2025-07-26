@@ -37,15 +37,9 @@ class OrchestratorService:
 
     def run_workflow(
         self,
-        workflow_json: Union[str, dict[str, Any]],
+        validated_workflow: Workflow,
         standard_msg: TelexStandardFormatModel,
     ):
-        validated_workflow = (
-            Workflow.model_validate_json(workflow_json)
-            if type(workflow_json) == "dict"
-            else Workflow.model_validate(workflow_json)
-        )
-
         workflow_tree = WorkflowTree(validated_workflow)
 
         # TODO: Modify this when we are replying in a thread
@@ -69,7 +63,7 @@ class OrchestratorService:
 
         message_data = standard_msg.model_dump()
         workflow_coordinator.apply_async(
-            args=[execution_id, workflow_json, message_data],
+            args=[execution_id, validated_workflow.model_dump(), message_data],
             # queue="dummy_queue_staging" # if we want to control which queue receives the task
         )
 

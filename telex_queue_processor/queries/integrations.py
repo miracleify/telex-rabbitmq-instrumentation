@@ -136,7 +136,7 @@ fetch_agent_details_by_ids = """
     AND oi.integration_id::text IN ({placeholders});
 """
 
-fetch_workflow_by_channel_id = """
+base_fetch_workflow = """
     SELECT 
         w.id,
         w.name,
@@ -151,8 +151,18 @@ fetch_workflow_by_channel_id = """
     INNER JOIN 
         workflows AS w 
         ON cw.workflow_id = w.id
+"""
+
+fetch_workflow_by_channel_id = f"""
+    {base_fetch_workflow}
     WHERE 
         cw.channel_id = %s;
+"""
+
+fetch_workflow_by_id = f"""
+    {base_fetch_workflow}
+    WHERE 
+        w.id = %s;
 """
 
 

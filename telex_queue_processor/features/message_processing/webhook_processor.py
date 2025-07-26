@@ -35,7 +35,7 @@ from telex_queue_processor.features.agent_communication.workflow_tree import (
 )
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
-
+from telex_queue_processor.core.helpers_dir.workflows import WorkflowHelper
 
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
@@ -67,6 +67,8 @@ class WebhookProcessor:
             channel_manager=self.channel_manager,
             message_sender=self.message_sender,
         )
+        self.workflow_helper = WorkflowHelper(db_service=db_service)
+
 
     def process_channel_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
@@ -128,12 +130,6 @@ class WebhookProcessor:
 
         return "Sent return message to Channel thread"
 
-    def get_workflow(self, workflow_id: str) -> Workflow:
-        # when we store workflows in db
-        # for now return the dummy workflow
-        print(workflow_id)
-        return Workflow(**dummy_workflow2)
-
     def get_message_object(
         self,
         *,
@@ -194,7 +190,7 @@ class WebhookProcessor:
                 current_step_id=current_step_id,
             )
 
-            workflow = self.get_workflow(workflow_id)
+            workflow = self.workflow_helper.get_workflow_by_id(workflow_id)
             workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
             current_agent = workflow_tree.current_agent
 

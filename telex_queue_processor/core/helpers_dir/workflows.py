@@ -40,6 +40,9 @@ class WorkflowHelper:
                     return {}
 
                 def response_mode(capabilities: dict[str, Any]):
+                    if not capabilities:
+                        return "webhook"
+                    
                     capabilities = a2a.AgentCapabilities.model_validate(
                         capabilities
                     )

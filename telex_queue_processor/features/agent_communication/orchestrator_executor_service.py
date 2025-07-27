@@ -151,7 +151,7 @@ class OrchestratorExecutorService:
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,
             label="request",
-            execution_id=workflow_execution.id,
+            execution_id=execution_id,
             agent=current_agent,
             data=send_msg_obj
         )
@@ -162,7 +162,7 @@ class OrchestratorExecutorService:
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,
             label="response",
-            execution_id=workflow_execution.id,
+            execution_id=execution_id,
             agent=current_agent,
             data=res.text
         )

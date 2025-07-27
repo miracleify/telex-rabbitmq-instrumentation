@@ -1,6 +1,7 @@
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.http_client import HttpClient
 from pydantic_ai import Agent
+from uuid import uuid4
 from sqlmodel import select
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai.models.gemini import GeminiModel
@@ -49,8 +50,12 @@ class OrchestratorService:
             )
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
+            execution_id = workflow_execution.id
+
             if not workflow_execution:
+                execution_id = str(uuid4())
                 workflow_execution = WorkflowExecution(
+                    id=execution_id,
                     workflow_id=validated_workflow.id,
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,
@@ -59,9 +64,6 @@ class OrchestratorService:
                 )
 
                 session.add(workflow_execution)
-                session.flush()
-
-            execution_id = workflow_execution.id
 
             session.commit()
 

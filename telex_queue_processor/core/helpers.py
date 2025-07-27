@@ -941,10 +941,10 @@ class LoggingManager:
             file.write(
                 f"========== {label.upper()} - ({timestamp}) ==========\n"
             )
-            file.write(f"== Exection: {execution_id} ==\n")
+            file.write(f"== Exection ID: {execution_id} ==\n")
 
             if agent:
-                file.write(f"== {agent.name}- ({agent.id}) ==\n")
+                file.write(f"== {agent.name} - {agent.url} - ({agent.id}) ==\n")
 
             if isinstance(data, str):
                 file.write(data)

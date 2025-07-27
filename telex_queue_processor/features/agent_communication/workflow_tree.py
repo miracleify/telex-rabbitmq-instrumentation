@@ -66,7 +66,7 @@ class WorkflowTree:
 
     def get_next_agents(self, agent_id: Optional[str] = None) -> list[Agent]:
         lookup_id = agent_id or self.current_agent_id
-        if lookup_id and lookup_id in self.agent_map and node.children:
+        if lookup_id and lookup_id in self.agent_map:
             node = self.agent_map[lookup_id]
             return [child.agent for child in node.children]
         else:

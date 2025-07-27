@@ -99,8 +99,6 @@ class ChannelProcessor:
 
             first_workflow = self.workflow_helper.get_workflow_by_channel_id(channel_id)
 
-            print(first_workflow.model_dump_json(indent=4))
-
             self.orchestrator_service.run_workflow(first_workflow, standard_msg)
 
             return "Finished processing channel message"

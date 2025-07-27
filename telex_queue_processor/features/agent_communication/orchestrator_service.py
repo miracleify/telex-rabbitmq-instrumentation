@@ -9,7 +9,7 @@ from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.orchestrator import Workflow
 from typing import Any, Union
 from telex_queue_processor.models.orchestrator import WorkflowExecution
-from telex_queue_processor.core.helpers import ResponseManager
+from telex_queue_processor.core.helpers import ResponseManager, LoggingManager
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
@@ -44,8 +44,12 @@ class OrchestratorService:
 
         # TODO: Modify this when we are replying in a thread
         with self.db_service.get_session() as session:
-            get_workflow_by_thread_id = select(WorkflowExecution).where(WorkflowExecution.thread_id == standard_msg.thread_id)
+            get_workflow_by_thread_id = select(WorkflowExecution).where(
+                WorkflowExecution.thread_id == standard_msg.thread_id
+            )
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
+
+            execution_id = workflow_execution.id
 
             if not workflow_execution:
                 workflow_execution = WorkflowExecution(
@@ -65,6 +69,13 @@ class OrchestratorService:
         workflow_coordinator.apply_async(
             args=[execution_id, validated_workflow.model_dump(), message_data],
             # queue="dummy_queue_staging" # if we want to control which queue receives the task
+        )
+
+        LoggingManager.workflow_log_entry(
+            channel_id=standard_msg.channel_id,
+            label="initiation",
+            execution_id=execution_id,
+            data=validated_workflow
         )
 
         return f"Workflow {validated_workflow.id} running with execution ID: {execution_id}"

@@ -10,13 +10,16 @@ from uuid import uuid4
 from enum import Enum
 import datetime
 from copy import deepcopy
-from typing import Optional, Tuple, NamedTuple, Any, List, Union
+from typing import Optional, Tuple, NamedTuple, Any, List, Union, Literal
 from dataclasses import dataclass
 from cachetools import TTLCache
+from pydantic import BaseModel
 from redis import Redis
 from telex_queue_processor.models.orchestrator import Agent
 from telex_queue_processor.config.structlogging import log
-from telex_queue_processor.features.agent_communication.workflow_tree import WorkflowTree
+from telex_queue_processor.features.agent_communication.workflow_tree import (
+    WorkflowTree,
+)
 from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
 
 from telex_queue_processor.interfaces.general_types import env_type
@@ -29,6 +32,7 @@ from telex_queue_processor.models.integrations import (
     DMTask,
 )
 from telex_queue_processor.core.cryptography.chachapoly import decrypt_api_key
+from telex_queue_processor.models.orchestrator import Agent
 from telex_queue_processor.queries.integrations import (
     fetch_org_id_by_dm_channel_id,
     fetch_agent_details_by_preshared_key,
@@ -239,7 +243,7 @@ class MessageSender:
                 raise Exception(
                     f"Status code: {response.status_code}, body: {response.text}"
                 )
-            
+
             return response.text
 
         except Exception as e:
@@ -583,6 +587,7 @@ class WorkflowUpdate:
     next_step_id: Optional[str] = None
     trigger_next_step: bool = False
 
+
 class ResponseManager:
     """Manages response handling for A2A communication"""
 
@@ -645,9 +650,7 @@ class ResponseManager:
         }
 
         return a2a.TextPart(text=mapping[task.status.state])
-    
-        
-    
+
     def preload_standard_msg_with_a2a_parts(
         self,
         response: Union[a2a.Message, a2a.Task],
@@ -669,11 +672,15 @@ class ResponseManager:
                 parts.extend(artifact.parts)
 
         return self.extract_media_and_text_parts(
-            message_parts=parts, standard_msg=standard_msg, status_parts=status_parts, reset_existing_content=reset_existing_content
+            message_parts=parts,
+            standard_msg=standard_msg,
+            status_parts=status_parts,
+            reset_existing_content=reset_existing_content,
         )
-    
 
-    def get_workflow_update_from_a2a_response(self, *, a2a_response: a2a.SendMessageResponse, workflow_tree: WorkflowTree) -> WorkflowUpdate:
+    def get_workflow_update_from_a2a_response(
+        self, *, a2a_response: a2a.SendMessageResponse, workflow_tree: WorkflowTree
+    ) -> WorkflowUpdate:
         """
         Determines the appropriate workflow update based on an A2A task response.
 
@@ -708,7 +715,10 @@ class ResponseManager:
                 if len(next_agents) > 0:
                     update.next_step_id = next_agents[0].id
                     update.trigger_next_step = True
-                    log.info("Step completed; will trigger next step", next_agent_id=update.next_step_id)
+                    log.info(
+                        "Step completed; will trigger next step",
+                        next_agent_id=update.next_step_id,
+                    )
 
                 else:
                     update.new_status = WorkflowExecutionStatus.completed
@@ -722,20 +732,25 @@ class ResponseManager:
 
         return update
 
-
-
-    def add_part_to_standard_msg(self, standard_msg: TelexStandardFormatModel, part: a2a.Part, italic: bool = False):
+    def add_part_to_standard_msg(
+        self,
+        standard_msg: TelexStandardFormatModel,
+        part: a2a.Part,
+        italic: bool = False,
+    ):
         if part.kind == "text":
             text = f"<i>{part.text}</i>" if italic else part.text
             standard_msg.message += f"{text}<br />"
         elif part.kind == "file":
-            standard_msg.media.append({
-                "id": part.file.name,
-                "file_name": part.file.name,
-                "file_type": part.file.mimeType,
-                "mime_type": part.file.mimeType,
-                "file_link": part.file.uri,
-            })
+            standard_msg.media.append(
+                {
+                    "id": part.file.name,
+                    "file_name": part.file.name,
+                    "file_type": part.file.mimeType,
+                    "mime_type": part.file.mimeType,
+                    "file_link": part.file.uri,
+                }
+            )
 
         return standard_msg
 
@@ -890,6 +905,41 @@ class LoggingManager:
             file.write(f"========== {label} ({timestamp}) ==========\n")
             if isinstance(data, str):
                 file.write(data)
+            else:
+                file.write(json.dumps(data, indent=2, ensure_ascii=False))
+            file.write("\n\n")
+
+    @staticmethod
+    def workflow_log_entry(
+        channel_id: str,
+        execution_id: str,
+        label: Literal["initiation", "request", "response"],
+        agent: Optional[Agent] = None,
+        data: Optional[Any] = None,
+    ):
+        """
+        Create log entry for workflow
+        """
+
+        base_log_path = "logs/workflow-logs"
+        os.makedirs(base_log_path, exist_ok=True)
+        log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
+
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        with open(log_file_path, "a+", encoding="utf-8") as file:
+            file.write(
+                f"========== {label.upper()} - ({timestamp}) ==========\n"
+            )
+            file.write(f"== Exection: {execution_id} ==\n")
+
+            if agent:
+                file.write(f"== {agent.name}- ({agent.id}) ==\n")
+
+            if isinstance(data, str):
+                file.write(data)
+            elif isinstance(data, BaseModel):
+                file.write(data.model_dump_json(indent=4))
             else:
                 file.write(json.dumps(data, indent=2, ensure_ascii=False))
             file.write("\n\n")

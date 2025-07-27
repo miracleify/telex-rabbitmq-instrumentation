@@ -3,7 +3,7 @@ from typing import Any
 from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.core.helpers import ResponseManager, URLManager
+from telex_queue_processor.core.helpers import ResponseManager, URLManager, LoggingManager
 from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.decorators import safe_execution
 import telex_queue_processor.models.a2a as a2a
@@ -148,8 +148,24 @@ class OrchestratorExecutorService:
             )
         )
 
+        LoggingManager.workflow_log_entry(
+            channel_id=standard_msg.channel_id,
+            label="request",
+            execution_id=workflow_execution.id,
+            agent=current_agent,
+            data=send_msg_obj
+        )
+
         log.info("Sending message to agent", url=current_agent.url)
         res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
+
+        LoggingManager.workflow_log_entry(
+            channel_id=standard_msg.channel_id,
+            label="response",
+            execution_id=workflow_execution.id,
+            agent=current_agent,
+            data=res.text
+        )
 
         if res.ok:
             log.info("Agent responded successfully", status_code=res.status_code)

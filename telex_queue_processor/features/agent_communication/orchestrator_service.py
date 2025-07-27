@@ -59,9 +59,10 @@ class OrchestratorService:
                 )
 
                 session.add(workflow_execution)
-                session.commit()
 
             execution_id = workflow_execution.id
+            
+            session.commit()
 
         message_data = standard_msg.model_dump()
         workflow_coordinator.apply_async(

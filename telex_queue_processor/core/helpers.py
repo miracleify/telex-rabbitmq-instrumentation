@@ -671,8 +671,8 @@ class ResponseManager:
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
     ):
+        status_parts = []
         parts = []
-        
 
         if isinstance(response, a2a.Message):
             parts = response.parts

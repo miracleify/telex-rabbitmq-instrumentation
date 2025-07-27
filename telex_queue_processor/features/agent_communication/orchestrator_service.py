@@ -49,8 +49,6 @@ class OrchestratorService:
             )
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
-            execution_id = workflow_execution.id
-
             if not workflow_execution:
                 workflow_execution = WorkflowExecution(
                     workflow_id=validated_workflow.id,

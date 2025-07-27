@@ -50,12 +50,10 @@ class OrchestratorService:
             )
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
-            execution_id = workflow_execution.id
-
             if not workflow_execution:
-                execution_id = str(uuid4())
+                # execution_id = str(uuid4())
                 workflow_execution = WorkflowExecution(
-                    id=execution_id,
+                    # id=execution_id,
                     workflow_id=validated_workflow.id,
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,
@@ -66,6 +64,8 @@ class OrchestratorService:
                 session.add(workflow_execution)
 
             session.commit()
+
+            execution_id = workflow_execution.id
 
         message_data = standard_msg.model_dump()
         workflow_coordinator.apply_async(

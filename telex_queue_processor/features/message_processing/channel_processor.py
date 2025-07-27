@@ -10,6 +10,7 @@ from telex_queue_processor.shared.exceptions import (
     MessageProcessingError,
     ChannelNotFoundError,
 )
+from bs4 import BeautifulSoup
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     Integration,
@@ -90,6 +91,9 @@ class ChannelProcessor:
             message_content = data.get("message_content", {})
             standard_msg = TelexStandardFormatModel.model_validate(message_content)
             standard_msg.channel_id = channel_id
+
+            soup = BeautifulSoup(standard_msg.message, "html.parser")
+            standard_msg.message = soup.get_text()
 
             # Process message based on whether it's from a user or webhook
             if not standard_msg.user_id:

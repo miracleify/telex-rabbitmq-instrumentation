@@ -167,7 +167,7 @@ class OrchestratorExecutorService:
 
             LoggingManager.workflow_log_entry(
                 channel_id=standard_msg.channel_id,
-                label="response",
+                label="immediate response",
                 execution_id=execution_id,
                 agent=current_agent,
                 data=a2a_response

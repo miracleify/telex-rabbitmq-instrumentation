@@ -638,7 +638,7 @@ class ResponseManager:
 
     def custom_text_for_status(self, task: a2a.Task):
         mapping = {
-            a2a.TaskState.working: "Task is currently processing",
+            a2a.TaskState.working: "Task is being worked on",
             a2a.TaskState.submitted: "Task has been submitted",
             a2a.TaskState.input_required: "Task requires additional input",
             a2a.TaskState.completed: "Task has completed",
@@ -923,7 +923,7 @@ class LoggingManager:
     def workflow_log_entry(
         channel_id: str,
         execution_id: str,
-        label: Literal["initiation", "request", "response"],
+        label: Literal["initiation", "request", "immediate response", "webhook response"],
         agent: Optional[Agent] = None,
         data: Optional[Any] = None,
     ):

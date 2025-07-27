@@ -37,6 +37,7 @@ from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
 from telex_queue_processor.core.helpers_dir.workflows import WorkflowHelper
 
+
 class WebhookProcessor:
     """Processes webhook messages from external integrations"""
 
@@ -68,7 +69,6 @@ class WebhookProcessor:
             message_sender=self.message_sender,
         )
         self.workflow_helper = WorkflowHelper(db_service=db_service)
-
 
     def process_channel_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
@@ -194,6 +194,14 @@ class WebhookProcessor:
             workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
             current_agent = workflow_tree.current_agent
 
+            LoggingManager.workflow_log_entry(
+                channel_id=channel_id,
+                agent=current_agent,
+                data=a2a_response,
+                label="webhook response",
+                execution_id=execution_id,
+            )
+
             log.info(
                 "Current agent",
                 agent_id=current_agent.id,
@@ -214,13 +222,12 @@ class WebhookProcessor:
                     workflow_tree=workflow_tree,
                 )
             )
-            
+
             if workflow_update.new_status:
                 workflow_execution.status = workflow_update.new_status
 
             if workflow_update.next_step_id:
                 workflow_execution.current_step_id = workflow_update.next_step_id
-
 
             session.commit()
             log.info("Workflow execution changes committed", execution_id=execution_id)

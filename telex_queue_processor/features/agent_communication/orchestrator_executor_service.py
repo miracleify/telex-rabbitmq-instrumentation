@@ -159,19 +159,20 @@ class OrchestratorExecutorService:
         log.info("Sending message to agent", url=current_agent.url)
         res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
 
-        LoggingManager.workflow_log_entry(
-            channel_id=standard_msg.channel_id,
-            label="response",
-            execution_id=execution_id,
-            agent=current_agent,
-            data=res.text
-        )
 
         if res.ok:
             log.info("Agent responded successfully", status_code=res.status_code)
 
             a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
+            LoggingManager.workflow_log_entry(
+                channel_id=standard_msg.channel_id,
+                label="response",
+                execution_id=execution_id,
+                agent=current_agent,
+                data=a2a_response
+            )
+            
             if a2a_response.result:
                 log.info(
                     "Agent response contains result",

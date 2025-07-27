@@ -650,6 +650,20 @@ class ResponseManager:
         }
 
         return a2a.TextPart(text=mapping[task.status.state])
+    
+    def _extract_status_parts(self, task: a2a.Task) -> list:
+        """Extract status parts from a task."""
+        if task.status.message:
+            return task.status.message.parts
+        return [self.custom_text_for_status(task)]
+
+    def _extract_artifact_parts(self, task: a2a.Task) -> list:
+        """Extract parts from all artifacts in a task."""
+        parts = []
+        if task.artifacts:
+            for artifact in task.artifacts:
+                parts.extend(artifact.parts)
+        return parts
 
     def preload_standard_msg_with_a2a_parts(
         self,
@@ -658,18 +672,14 @@ class ResponseManager:
         reset_existing_content: bool = False,
     ):
         parts = []
-        status_parts = []
+        
 
         if isinstance(response, a2a.Message):
             parts = response.parts
         elif isinstance(response, a2a.Task):
-            if response.status.message:
-                status_parts.extend(response.status.message.parts)
-            else:
-                status_parts.append(self.custom_text_for_status(response))
-
-            for artifact in response.artifacts:
-                parts.extend(artifact.parts)
+            status_parts = self._extract_status_parts(response)
+            artifact_parts = self._extract_artifact_parts(response)
+            parts.extend(artifact_parts)
 
         return self.extract_media_and_text_parts(
             message_parts=parts,

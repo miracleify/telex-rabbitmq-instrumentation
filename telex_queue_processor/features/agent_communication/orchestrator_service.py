@@ -51,9 +51,7 @@ class OrchestratorService:
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
             if not workflow_execution:
-                # execution_id = str(uuid4())
                 workflow_execution = WorkflowExecution(
-                    # id=execution_id,
                     workflow_id=validated_workflow.id,
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,

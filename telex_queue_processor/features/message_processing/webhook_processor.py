@@ -223,6 +223,8 @@ class WebhookProcessor:
                 )
             )
 
+            workflow_execution.a2a_task_id = workflow_update.current_task_id
+
             if workflow_update.new_status:
                 workflow_execution.status = workflow_update.new_status
 

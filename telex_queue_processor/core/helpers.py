@@ -586,6 +586,7 @@ class WorkflowUpdate:
     new_status: Optional[WorkflowExecutionStatus] = None
     next_step_id: Optional[str] = None
     trigger_next_step: bool = False
+    current_task_id: Optional[str] = None
 
 
 class ResponseManager:
@@ -712,7 +713,11 @@ class ResponseManager:
             is_terminal=a2a_response.result.status.is_terminal,
         )
 
+        update.current_task_id = a2a_response.result.id
+
         if a2a_response.result.status.is_terminal:
+            update.current_task_id = None # if terminal, task id won't matter anymore
+
             if a2a_response.result.status.state == a2a.TaskState.completed:
                 next_agents = workflow_tree.get_next_agents()
 

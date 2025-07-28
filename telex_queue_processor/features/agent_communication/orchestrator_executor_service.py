@@ -99,6 +99,7 @@ class OrchestratorExecutorService:
 
             workflow_execution.status = WorkflowExecutionStatus.running
             current_step_id = workflow_execution.current_step_id
+            task_id = workflow_execution.a2a_task_id
             log.info("Loaded workflow execution", current_step_id=current_step_id)
 
             session.commit()
@@ -119,6 +120,7 @@ class OrchestratorExecutorService:
         a2a_msg = a2a.Message(
             role="user",
             messageId=standard_msg.id or uuid4().hex,
+            taskId=task_id,
             parts=parts,
         )
 
@@ -193,20 +195,22 @@ class OrchestratorExecutorService:
                     )
                 )
 
-                if workflow_update.new_status or workflow_update.next_step_id:
-                    with self.db_service.get_session() as session:
-                        workflow_execution: WorkflowExecution = session.get(
-                            WorkflowExecution, execution_id
-                        )
+                log.info("workflow update", workflow_update=workflow_update)
 
-                        if workflow_update.new_status:
-                            workflow_execution.status = workflow_update.new_status
+                with self.db_service.get_session() as session:
+                    workflow_execution: WorkflowExecution = session.get(
+                        WorkflowExecution, execution_id
+                    )
 
-                        if workflow_update.next_step_id:
-                            workflow_execution.current_step_id = workflow_update.next_step_id
+                    workflow_execution.a2a_task_id = workflow_update.current_task_id
 
-                        session.commit()
+                    if workflow_update.new_status:
+                        workflow_execution.status = workflow_update.new_status
 
+                    if workflow_update.next_step_id:
+                        workflow_execution.current_step_id = workflow_update.next_step_id
+
+                    session.commit()
 
                 if workflow_update.trigger_next_step:
                     from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
@@ -217,13 +221,6 @@ class OrchestratorExecutorService:
                             workflow.model_dump(by_alias=True),
                             standard_msg.model_dump(),
                         ]
-                    )
-
-                if isinstance(a2a_response.result, a2a.Task):
-                    log.info(
-                        "A2A response is a Task",
-                        status=a2a_response.result.status.state,
-                        is_terminal=a2a_response.result.status.is_terminal,
                     )
 
             standard_msg.user_id = ""

@@ -13,6 +13,7 @@ from telex_queue_processor.shared.exceptions import (
     MessageProcessingError,
     AgentNotFoundError,
 )
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     DMTask,
@@ -266,6 +267,7 @@ class DMProcessor:
                 params=a2a.MessageSendParams(message=message),
             )
 
+        log.info("Agent capabilities", agent_capailities=agent.capabilities)
         # Handle push notifications if supported
         if agent.capabilities and agent.capabilities.pushNotifications:
             return self._handle_push_notification_agent(

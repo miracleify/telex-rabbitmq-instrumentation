@@ -223,6 +223,31 @@ class MessageSender:
             self.logger.error(f"Failed to send to telex channel: {e}")
         finally:
             return None
+        
+    def send_to_telex_channel_as_webhook(
+        self,
+        standard_msg: TelexStandardFormatModel
+    ):
+        """
+        Send message to Telex channel
+
+        Args:
+            standard_msg: Standard message format
+            agent_details: Integration details for agent
+        """
+        try:
+            target_url = URLManager.get_return_url(
+                environment=self.config.app_env, url_type=TargetURLType.WEBHOOK
+            )
+
+            res = self.http_client.post(target_url, data=standard_msg.model_dump_json())
+            if not res.ok:
+                raise Exception(f"status code: {res.status_code}, body {res.text}")
+
+        except Exception as e:
+            self.logger.error(f"Failed to send to telex channel: {e}")
+        finally:
+            return None
 
     def send_to_telex_channel_v2(
         self,

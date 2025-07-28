@@ -15,6 +15,7 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     Integration,
 )
+from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.redis import redis_keys
@@ -52,6 +53,9 @@ class ChannelProcessor:
         self.db_service = db_service
         self.config = config
         self.logger = logger
+        self.response_manager = ResponseManager(
+            redis_client=redis_client, config=config, db_service=db_service
+        )
         self.sequential_processing_service = sequential_processing_service
         self.parallel_processing_service = parallel_processing_service
         self.orchestrator_service = orchestrator_service
@@ -100,6 +104,10 @@ class ChannelProcessor:
                 # Webhook message - need to get org_id
                 org_id = self._get_org_id_for_webhook(channel_id)
                 standard_msg.org_id = org_id
+
+            if data.get("route_type") == "webhooks":
+                username = data.get("username")
+                self.response_manager.message_sender.send_to_telex_channel_as_webhook(standard_msg=standard_msg)
 
             first_workflow = self.workflow_helper.get_workflow_by_channel_id(channel_id)
 

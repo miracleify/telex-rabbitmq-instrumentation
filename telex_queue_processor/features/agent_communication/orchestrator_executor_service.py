@@ -195,6 +195,8 @@ class OrchestratorExecutorService:
                     )
                 )
 
+                log.info("workflow update", workflow_update=workflow_update)
+
                 with self.db_service.get_session() as session:
                     workflow_execution: WorkflowExecution = session.get(
                         WorkflowExecution, execution_id

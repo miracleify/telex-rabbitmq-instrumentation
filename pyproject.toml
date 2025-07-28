@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "a2a-sdk>=0.2.4",
+    "alembic>=1.16.4",
     "amqp==5.3.1",
     "annotated-types==0.7.0",
     "astroid==3.3.9",

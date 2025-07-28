@@ -91,6 +91,11 @@ class WorkflowExecution(SQLModel, table=True):
         default=None
     )
 
+    a2a_task_id: Optional[str] = SQLModelField(
+        default=None,
+        index=True
+    )
+
     context: dict[str, Any] = SQLModelField(
         default_factory=dict,
         sa_column=Column(JSON)

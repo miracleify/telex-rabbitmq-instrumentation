@@ -22,6 +22,7 @@ jobs:
             git reset --hard
             git pull origin staging
             uv sync
+            make alembic_upgrade
             chmod +x execute.sh
             sudo systemctl restart telex_queue_processor_staging.service
           '

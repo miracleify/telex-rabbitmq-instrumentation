@@ -47,6 +47,7 @@ class OrchestratorServiceContainer:
             self._response_manager = ResponseManager(
                 redis_client=self.get_redis_client(),
                 db_service=self.get_database_service(),
+                config=self.config
             )
         return self._response_manager
 

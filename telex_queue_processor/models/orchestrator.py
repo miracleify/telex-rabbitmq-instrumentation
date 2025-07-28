@@ -2,7 +2,7 @@
 @file telex_queue_processor/models/orchestrator.py
 """
 
-from pydantic import BaseModel, Field, AliasChoices
+from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
 from typing import Literal, Any
 
@@ -12,14 +12,16 @@ from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
 
-class ResponseMode(Enum):
+class ResponseMode(str, Enum):
     streaming = "streaming"
     webhook = "webhook"
     polling = "polling"
 
 
 class Connection(BaseModel):
-    from_: str = Field(validation_alias=AliasChoices('from'))
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True, )
+
+    from_: str = Field(alias="from")
     to: str
     condition: Literal["success", "failure"]
 
@@ -30,23 +32,22 @@ class Agent(BaseModel):
     url: str
     name: str
     responseMode: ResponseMode
-    maxRetries: int
-    timeout: int
+    maxRetries: Optional[int] = None
+    timeout: Optional[int] = None
     settings: Optional[dict[str, Any]] = None
     credentials: Optional[dict[str, Any]] = None
 
 
 class WorkflowSettings(BaseModel):
-    pass
+    model_config = ConfigDict(extra="allow")
 
 
 class Workflow(BaseModel):
     id: str
     name: str
-    tags: list[str]
-    meta: dict[str, Any]
-    short_description: str
-    long_description: str
+    tags: Optional[list[str]] = list()
+    meta: Optional[dict[str, Any]] = dict()
+    description: Optional[str] = None
     agents: list[Agent]
     connections: list[Connection]
     settings: WorkflowSettings
@@ -76,8 +77,11 @@ class WorkflowExecution(SQLModel, table=True):
 
     workflow_id: str = SQLModelField(
         index=True,
-        unique=True
     )
+
+    channel_id: str = SQLModelField()
+    thread_id: str = SQLModelField()
+    org_id: str = SQLModelField()
 
     status: WorkflowExecutionStatus = SQLModelField(
         default=WorkflowExecutionStatus.pending
@@ -85,6 +89,11 @@ class WorkflowExecution(SQLModel, table=True):
 
     current_step_id: Optional[str] = SQLModelField(
         default=None
+    )
+
+    a2a_task_id: Optional[str] = SQLModelField(
+        default=None,
+        index=True
     )
 
     context: dict[str, Any] = SQLModelField(

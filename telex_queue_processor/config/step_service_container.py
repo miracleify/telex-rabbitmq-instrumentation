@@ -45,6 +45,7 @@ class StepServiceContainer:
         if self._response_manager is None:
             self._response_manager = ResponseManager(
                 redis_client=self.get_redis_client(),
+                config=self.config,
                 db_service=self.get_database_service(),
             )
         return self._response_manager

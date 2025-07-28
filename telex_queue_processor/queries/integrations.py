@@ -123,6 +123,48 @@ fetch_api_key = """
         dmc.channel_id = %s;
 """
 
+fetch_api_key_from_agent_id = """
+    SELECT pre_shared_key as api_key from organisation_integrations where integration_id=%s;
+"""
+
+fetch_agent_details_by_ids = """
+    SELECT oi.integration_id AS id, oi.app_name as name, oi.app_url as url, oi.capabilities, oi.skills, oi.pre_shared_key, cis.setting_entry as settings
+    FROM "organisation_integrations" AS oi
+    LEFT JOIN "custom_integrations_settings" AS cis
+        ON oi.integration_id = cis.integration_id
+    WHERE oi.is_active = TRUE
+    AND oi.integration_id::text IN ({placeholders});
+"""
+
+base_fetch_workflow = """
+    SELECT 
+        w.id,
+        w.name,
+        w.description,
+        w.tags,
+        w.meta,
+        w.flow_connections as connections,
+        w.settings,
+        w.agents
+    FROM 
+        channel_workflows AS cw
+    INNER JOIN 
+        workflows AS w 
+        ON cw.workflow_id = w.id
+"""
+
+fetch_workflow_by_channel_id = f"""
+    {base_fetch_workflow}
+    WHERE 
+        cw.channel_id = %s;
+"""
+
+fetch_workflow_by_id = f"""
+    {base_fetch_workflow}
+    WHERE 
+        w.id = %s;
+"""
+
 
 fetch_organisation_id_by_channel_id = "select organisation_id from channels where id=%s"
 fetch_org_id_by_dm_channel_id = "select org_id from dm_channels where channel_id=%s"

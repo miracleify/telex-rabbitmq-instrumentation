@@ -13,6 +13,7 @@ from telex_queue_processor.shared.exceptions import (
     MessageProcessingError,
     AgentNotFoundError,
 )
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     DMTask,
@@ -31,6 +32,7 @@ from telex_queue_processor.core.helpers import (
     ResponseManager,
     ChannelManager,
     LoggingManager,
+    URLManager
 )
 
 
@@ -53,7 +55,9 @@ class DMProcessor:
         self.logger = logger
 
         self.integration_manager = integration_manager
-        self.message_sender = MessageSender(http_client=http_client, logger=logger)
+        self.message_sender = MessageSender(
+            http_client=http_client, config=config, logger=logger
+        )
         self.task_manager = TaskManager(
             redis_client=redis_client,
             channel_manager=channel_manager,
@@ -65,7 +69,7 @@ class DMProcessor:
             message_sender=self.message_sender,
         )
         self.response_manager = ResponseManager(
-            redis_client=redis_client, db_service=db_service
+            redis_client=redis_client, db_service=db_service, config=self.config
         )
         self.db_service = db_service
 
@@ -93,6 +97,7 @@ class DMProcessor:
 
             # Create standard message format
             standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
+            standard_msg.org_id = org_id
             standard_msg.is_dm = True
 
             # Mark channel as DM channel
@@ -230,7 +235,7 @@ class DMProcessor:
             metadata={
                 "telex_user_id": standard_msg.user_id,
                 "telex_channel_id": standard_msg.channel_id,
-                "org_id": standard_msg.org_id
+                "org_id": standard_msg.org_id,
             },
         )
 
@@ -240,14 +245,15 @@ class DMProcessor:
                     file=a2a.FileContent(
                         uri=str(media.file_link),
                         mimeType=media.mime_type,
-                        name=media.file_name
+                        name=media.file_name,
                     )
                 )
                 message.parts.append(file_part)
 
             standard_msg.media = []
 
-        is_streaming_agent = agent.capabilities.streaming
+        # For now, let's prefer push notifications
+        is_streaming_agent = False # agent.capabilities.streaming
         rpc_request = None
 
         if is_streaming_agent:
@@ -261,6 +267,7 @@ class DMProcessor:
                 params=a2a.MessageSendParams(message=message),
             )
 
+        log.info("Agent capabilities", agent_capailities=agent.capabilities)
         # Handle push notifications if supported
         if agent.capabilities and agent.capabilities.pushNotifications:
             return self._handle_push_notification_agent(
@@ -295,7 +302,6 @@ class DMProcessor:
             org_id,
         )
 
-
     def _handle_streaming_agent(
         self,
         agent: Integration,
@@ -322,15 +328,22 @@ class DMProcessor:
                 if line and line.strip() == "data: [DONE]":
                     break
                 if line and line.startswith("data:"):
-                    json_data = line[len("data: "):]
-                    a2a_response = a2a.SendMessageResponse.model_validate_json(json_data)
+                    json_data = line[len("data: ") :]
+                    a2a_response = a2a.SendMessageResponse.model_validate_json(
+                        json_data
+                    )
 
-                    if a2a_response.result.kind == 'message':
-                        standard_msg = self.response_manager.extract_media_and_text_parts(a2a_response.result.parts, standard_msg)
-            
-            self.message_sender.send_to_dm_channel(return_url, standard_msg)
+                    if a2a_response.result.kind == "message":
+                        standard_msg = (
+                            self.response_manager.extract_media_and_text_parts(
+                                message_parts=a2a_response.result.parts,
+                                standard_msg=standard_msg
+                            )
+                        )
+
+            self.message_sender.send_to_dm_channel(standard_msg)
         logger.error("No valid data received from stream")
-    
+
     def _handle_push_notification_agent(
         self,
         agent,
@@ -344,8 +357,7 @@ class DMProcessor:
     ) -> str:
         """Handle agent with push notification support"""
         # Configure push notifications
-        environment = "ping.staging" if self.config.app_env == "staging" else "ping"
-        url = f"https://{environment}.telex.im/v1/a2a/return/{channel_id}"
+        url = URLManager.get_webhook_url(self.config.app_env, channel_id)
 
         # Get API key
         api_key_obj = self.db_service.fetch_single_row(
@@ -368,7 +380,6 @@ class DMProcessor:
         rpc_request.params.configuration = configuration
 
         LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
-
 
         # Send request
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
@@ -444,6 +455,6 @@ class DMProcessor:
             )
 
         # Send response
-        # self.message_sender.send_to_dm_channel(return_url, standard_msg)
+        # self.message_sender.send_to_dm_channel(standard_msg)
 
         return "Finished direct message processing"

@@ -23,18 +23,19 @@ PID_DIR="/tmp/telex_queue_processor/${APP_ENV}"
 mkdir -p "$PID_DIR"
 
 WORKERS=(
-    "main_queue:$MAIN_QUEUE_CONCURRENCY:$MAIN_QUEUE"
-    "processed_intervals:$PROCESSED_INTERVALS_QUEUE_CONCURRENCY:$PROCESSED_INTERVALS_QUEUE"
-    "direct_message:$DIRECT_MESSAGE_QUEUE_CONCURRENCY:$DIRECT_MESSAGE_QUEUE"
+    "main_queue:$MAIN_QUEUE_MODULE:$MAIN_QUEUE_CONCURRENCY:$MAIN_QUEUE"
+    "processed_intervals:$PROCESSED_INTERVALS_QUEUE_MODULE:$PROCESSED_INTERVALS_QUEUE_CONCURRENCY:$PROCESSED_INTERVALS_QUEUE"
+    "direct_message:$DIRECT_MESSAGE_QUEUE_MODULE:$DIRECT_MESSAGE_QUEUE_CONCURRENCY:$DIRECT_MESSAGE_QUEUE"
+    "workflow:$WORKFLOW_QUEUE_MODULE:$WORKFLOW_QUEUE_CONCURRENCY:$DIRECT_MESSAGE_QUEUE"
 )
 
 start_celery() {
     cd telex_queue_processor
 
     for worker in "${WORKERS[@]}"; do
-        IFS=":" read -r name concurrency queue <<< "$worker"
+        IFS=":" read -r name module concurrency queue <<< "$worker"
         echo "Starting $name Celery worker..."
-        setsid celery -A main worker -P eventlet -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
+        setsid celery -A $module worker -P eventlet -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
         PID=$!
         echo $PID > "$PID_DIR/celery_${name}_worker.pid"
         echo "Celery $name worker PID: $PID"

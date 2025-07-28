@@ -159,3 +159,27 @@ class DatabaseService:
         except Exception as e:
             logger.error(f"Fetch rows failed: {e}")
             return ([], 0) if return_count else []
+
+    def fetch_rows_for_multiple_ids(
+        self,
+        base_query: str,
+        ids: List[str],
+        model_class: Optional[Type[QueryResult]] = None,
+    ) -> List[Union[QueryResult, Dict[str, Any]]]:
+        if not ids:
+            return []
+
+        placeholders = ', '.join(['%s'] * len(ids))
+        final_query = base_query.format(placeholders=placeholders)
+
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(final_query, tuple(ids))
+                    rows = cur.fetchall()
+                    if model_class:
+                        return [model_class(**row) for row in rows]
+                    return rows
+        except Exception as e:
+            logger.error(f"Fetch rows for multiple IDs failed: {e}")
+            return []

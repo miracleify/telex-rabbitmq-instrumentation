@@ -1,14 +1,29 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
-
+from typing import Any
+from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.core.helpers import ResponseManager
+from telex_queue_processor.core.helpers import ResponseManager, URLManager, LoggingManager
 from telex_queue_processor.services.http_client import HttpClient
+from telex_queue_processor.config.decorators import safe_execution
+import telex_queue_processor.models.a2a as a2a
+from telex_queue_processor.models.integrations import TelexStandardFormatModel
+from telex_queue_processor.models.orchestrator import (
+    Workflow,
+    WorkflowExecution,
+    WorkflowExecutionStatus,
+)
+from telex_queue_processor.features.agent_communication.workflow_tree import (
+    WorkflowTree,
+)
+from telex_queue_processor.config.structlogging import log
+from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 
 
 class OrchestratorExecutorService:
     def __init__(
         self,
+        *,
         http_client: HttpClient,
         db_service: DatabaseService,
         response_manager: ResponseManager,
@@ -21,3 +36,205 @@ class OrchestratorExecutorService:
         self.config = config
         self.logger = logger
 
+    def extract_to_a2a_parts(
+        self, standard_msg: TelexStandardFormatModel
+    ) -> list[a2a.Part]:
+        text_parts = [
+            a2a.TextPart(text=standard_msg.message),
+        ]
+
+        file_parts = []
+
+        if not standard_msg.media:
+            standard_msg.media = []
+
+        for part in standard_msg.media:
+            file_part = a2a.FilePart(
+                file=a2a.FileContent(
+                    uri=str(part.file_link),
+                    name=part.file_name,
+                    mimeType=part.file_type,
+                )
+            )
+            file_parts.append(file_part)
+
+        return text_parts + file_parts
+
+    @safe_execution
+    def execute_workflow_step(
+        self, execution_id: str, workflow: dict[str, Any], standard_msg: dict[str, Any]
+    ) -> str:
+        log.info("execute_workflow_step called", execution_id=execution_id)
+
+        workflow: Workflow = Workflow.model_validate(workflow)
+        standard_msg: TelexStandardFormatModel = (
+            TelexStandardFormatModel.model_validate(standard_msg)
+        )
+
+        log.info("Parsed workflow and standard_msg", workflow_id=workflow.id)
+
+        with self.db_service.get_session() as session:
+            workflow_execution: WorkflowExecution = session.get(
+                WorkflowExecution, execution_id
+            )
+            if not workflow_execution:
+                log.warning("No workflow execution found", execution_id=execution_id)
+                raise ValueError(f"No workflow execution found with id {execution_id}")
+
+            if workflow_execution.status == WorkflowExecutionStatus.completed:
+                standard_msg.message = "<i>Workflow Execution is complete. Please trigger a new workflow in a different thread</i>"
+                standard_msg.media = []
+
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
+
+            if workflow_execution.status == WorkflowExecutionStatus.failed:
+                standard_msg.message = "<i>Workflow Execution failed. Please trigger a new workflow in a different thread</i>"
+                standard_msg.media = []
+
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
+
+            workflow_execution.status = WorkflowExecutionStatus.running
+            current_step_id = workflow_execution.current_step_id
+            task_id = workflow_execution.a2a_task_id
+            log.info("Loaded workflow execution", current_step_id=current_step_id)
+
+            session.commit()
+
+        workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
+        current_agent = workflow_tree.current_agent
+
+        log.info(
+            "Current agent resolved",
+            agent_id=current_agent.id,
+            agent_name=current_agent.name,
+            agent_url=current_agent.url,
+        )
+
+        parts = self.extract_to_a2a_parts(standard_msg)
+        log.info("Extracted message parts", parts_count=len(parts))
+
+        a2a_msg = a2a.Message(
+            role="user",
+            messageId=standard_msg.id or uuid4().hex,
+            taskId=task_id,
+            parts=parts,
+        )
+
+        webhook_url = URLManager.get_workflow_webhook_url(
+            self.config.app_env, execution_id
+        )
+        log.info("Constructed webhook URL", webhook_url=webhook_url)
+
+        api_key_fetch = self.db_service.fetch_single_row(
+            fetch_api_key_from_agent_id, params=(current_agent.id,)
+        )
+        log.info("Fetched API key for agent", agent_id=current_agent.id)
+
+        send_msg_obj = a2a.SendMessageRequest(
+            params=a2a.MessageSendParams(
+                message=a2a_msg,
+                configuration=a2a.MessageSendConfiguration(
+                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                    pushNotificationConfig=a2a.PushNotificationConfig(
+                        url=webhook_url,
+                        authentication=a2a.PushNotificationAuthenticationInfo(
+                            credentials=api_key_fetch["api_key"],
+                            schemes=["TelexApiKey"],
+                        ),
+                    ),
+                ),
+            )
+        )
+
+        LoggingManager.workflow_log_entry(
+            channel_id=standard_msg.channel_id,
+            label="request",
+            execution_id=execution_id,
+            agent=current_agent,
+            data=send_msg_obj
+        )
+
+        log.info("Sending message to agent", url=current_agent.url)
+        res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
+
+
+        if res.ok:
+            log.info("Agent responded successfully", status_code=res.status_code)
+
+            a2a_response = a2a.SendMessageResponse.model_validate(res.json())
+
+            LoggingManager.workflow_log_entry(
+                channel_id=standard_msg.channel_id,
+                label="immediate response",
+                execution_id=execution_id,
+                agent=current_agent,
+                data=a2a_response
+            )
+            
+            if a2a_response.result:
+                log.info(
+                    "Agent response contains result",
+                    result_type=type(a2a_response.result).__name__,
+                )
+                standard_msg = (
+                    self.response_manager.preload_standard_msg_with_a2a_parts(
+                        response=a2a_response.result,
+                        standard_msg=standard_msg,
+                        reset_existing_content=True,
+                    )
+                )
+
+                workflow_update = (
+                    self.response_manager.get_workflow_update_from_a2a_response(
+                        a2a_response=a2a_response,
+                        workflow_tree=workflow_tree,
+                    )
+                )
+
+                log.info("workflow update", workflow_update=workflow_update)
+
+                with self.db_service.get_session() as session:
+                    workflow_execution: WorkflowExecution = session.get(
+                        WorkflowExecution, execution_id
+                    )
+
+                    workflow_execution.a2a_task_id = workflow_update.current_task_id
+
+                    if workflow_update.new_status:
+                        workflow_execution.status = workflow_update.new_status
+
+                    if workflow_update.next_step_id:
+                        workflow_execution.current_step_id = workflow_update.next_step_id
+
+                    session.commit()
+
+                if workflow_update.trigger_next_step:
+                    from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+
+                    workflow_coordinator.apply_async(
+                        args=[
+                            execution_id,
+                            workflow.model_dump(by_alias=True),
+                            standard_msg.model_dump(),
+                        ]
+                    )
+
+            standard_msg.user_id = ""
+            standard_msg.agent_id = current_agent.id
+            standard_msg.agent_name = current_agent.name
+
+            self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+            log.info("Message sent to Telex channel", agent=current_agent.name)
+
+        else:
+            log.warning(
+                "Agent request failed",
+                status_code=res.status_code,
+                response_text=res.text,
+            )
+
+        return "[Executor]: Completed workflow execution"

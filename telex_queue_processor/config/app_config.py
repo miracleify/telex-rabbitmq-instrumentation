@@ -7,6 +7,7 @@ from typing import Optional
 from dataclasses import dataclass
 from dotenv import load_dotenv
 from pathlib import Path
+from telex_queue_processor.interfaces.general_types import env_type
 
 @dataclass
 class AppConfig:
@@ -30,7 +31,7 @@ class AppConfig:
         self.main_queue: str = self.env_vars["MAIN_QUEUE"]
 
         # Application Environment
-        self.app_env: str = self.env_vars["APP_ENV"]
+        self.app_env: env_type = self.env_vars["APP_ENV"]
 
         # Database Configuration
         self.database_hostname: str = self.env_vars["DB_HOSTNAME"]

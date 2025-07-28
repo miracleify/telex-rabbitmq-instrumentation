@@ -241,6 +241,8 @@ class MessageSender:
             )
 
             res = self.http_client.post(target_url, data=standard_msg.model_dump_json())
+
+            print(res.text)
             if not res.ok:
                 raise Exception(f"status code: {res.status_code}, body {res.text}")
 
@@ -301,7 +303,7 @@ class URLManager:
         """
         base_url = URLManager._get_base_url(environment)
 
-        if url_type == TargetURLType.CHANNEL:
+        if url_type == TargetURLType.CHANNEL or url_type == TargetURLType.WEBHOOK:
             return f"{base_url}/api/v1/channels/backend-queue"
         elif url_type == TargetURLType.DM:
             return f"{base_url}/api/v1/dms/bot-dm-response"

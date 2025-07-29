@@ -178,17 +178,11 @@ class DMProcessor:
 
         log.info("params for single agent fetch are", params=params)
 
-        agent_details = self.db_service.fetch_single_row(
+        return self.db_service.fetch_single_row(
             query=query,
             model_class=Integration,
             params=params,
         )
-
-        if agent_details:
-            return self.integration_manager.complete_integration_fetch(
-                integration=agent_details
-            )
-        return None
 
     def _process_message_text(
         self,
@@ -359,7 +353,7 @@ class DMProcessor:
     ) -> str:
         """Handle agent with push notification support"""
         # Configure push notifications
-        url = URLManager.get_webhook_url(self.config.app_env, channel_id)
+        push_notification_url = URLManager.get_webhook_url(self.config.app_env, channel_id)
 
         # Get API key
         api_key_obj = self.db_service.fetch_single_row(
@@ -372,7 +366,7 @@ class DMProcessor:
             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
             historyLength=1,
             pushNotificationConfig=a2a.PushNotificationConfig(
-                url=url,
+                url=push_notification_url,
                 authentication=a2a.PushNotificationAuthenticationInfo(
                     credentials=api_key, schemes=["TelexApiKey"]
                 ),

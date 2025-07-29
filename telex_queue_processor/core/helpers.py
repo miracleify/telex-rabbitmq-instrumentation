@@ -147,9 +147,6 @@ class IntegrationManager:
             params=(api_key,),
         )
 
-        if agent_details:
-            agent_details = self.complete_integration_fetch(agent_details)
-
         return agent_details
 
 

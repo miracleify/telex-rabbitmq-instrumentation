@@ -106,7 +106,6 @@ class ChannelProcessor:
                 standard_msg.org_id = org_id
 
             if data.get("route_type") == "webhooks":
-                standard_msg.username = data.get("username")
                 return self.response_manager.message_sender.send_to_telex_channel_as_webhook(standard_msg=standard_msg)
 
             first_workflow = self.workflow_helper.get_workflow_by_channel_id(channel_id)

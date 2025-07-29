@@ -236,8 +236,8 @@ class MessageSender:
             agent_details: Integration details for agent
         """
         try:
-            target_url = URLManager.get_return_url(
-                environment=self.config.app_env, url_type=TargetURLType.WEBHOOK
+            target_url = URLManager.get_classic_webhook_url(
+                environment=self.config.app_env, channel_id=standard_msg.channel_id
             )
 
             res = self.http_client.post(target_url, data=standard_msg.model_dump_json())
@@ -309,6 +309,11 @@ class URLManager:
             return f"{base_url}/api/v1/dms/bot-dm-response"
 
         raise ValueError(f"Unsupported URL type: {url_type}")
+
+    def get_classic_webhook_url(environment: env_type, channel_id: str) -> str:
+        base_url = URLManager._get_base_url(environment)
+        return f"{base_url}/v1/webhooks/{channel_id}/return"
+        
 
     def get_webhook_url(environment: env_type, channel_id: str) -> str:
         """

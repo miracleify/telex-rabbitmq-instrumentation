@@ -94,7 +94,7 @@ fetch_agent_details = """
 """
 
 fetch_agent_details_by_agent_and_org_id = """
-    SELECT oi.integration_id AS id, json_url, setting_entry, oi.org_id
+    SELECT oi.integration_id AS id, json_url, setting_entry, oi.org_id, oi.app_url as base_url, oi.capabilities 
     FROM "organisation_integrations" AS oi 
     LEFT JOIN "custom_integrations_settings" AS cis 
         ON oi.integration_id=cis.integration_id 

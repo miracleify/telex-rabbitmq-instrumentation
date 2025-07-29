@@ -176,6 +176,8 @@ class DMProcessor:
         )
         params = (agent_id, org_id) if org_id else (agent_id,)
 
+        log.info("params for single agent fetch are", params=params)
+
         agent_details = self.db_service.fetch_single_row(
             query=query,
             model_class=Integration,

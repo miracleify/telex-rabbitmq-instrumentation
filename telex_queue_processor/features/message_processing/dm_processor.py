@@ -375,14 +375,14 @@ class DMProcessor:
         )
         rpc_request.params.configuration = configuration
 
-        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
+        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump(), agent)
 
         # Send request
         res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
         LoggingManager.agent_log_entry(
-            channel_id, "IMMEDIATE RESPONSE", a2a_response.model_dump()
+            channel_id, "IMMEDIATE RESPONSE", a2a_response.model_dump(), agent
         )
 
         if hasattr(a2a_response, "result") and a2a_response.result:

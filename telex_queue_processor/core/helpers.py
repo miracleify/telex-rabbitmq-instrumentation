@@ -923,8 +923,7 @@ class ResponseManager:
         if latest_task:
             self.channel_manager.add_task_to_channel(latest_task)
 
-        if return_url:
-            self.message_sender.send_to_dm_channel(standard_msg)
+        self.message_sender.send_to_dm_channel(standard_msg)
 
 
 class LoggingManager:

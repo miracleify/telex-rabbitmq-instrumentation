@@ -931,7 +931,7 @@ class LoggingManager:
     """Manages agent logging operations"""
 
     @staticmethod
-    def agent_log_entry(channel_id: str, label: str, data: Any):
+    def agent_log_entry(channel_id: str, label: str, data: Any, agent: Optional[Integration] = None):
         """
         Create log entry for agent operations
 
@@ -947,6 +947,9 @@ class LoggingManager:
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with open(log_file_path, "a+", encoding="utf-8") as file:
             file.write(f"========== {label} ({timestamp}) ==========\n")
+            if agent:
+                file.write(agent.base_url)
+                
             if isinstance(data, str):
                 file.write(data)
             else:

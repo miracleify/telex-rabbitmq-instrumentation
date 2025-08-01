@@ -2,6 +2,7 @@ from typing import Any
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.models.orchestrator import Workflow, Agent, Connection, WorkflowSettings
 import telex_queue_processor.models.a2a as a2a
+from telex_queue_processor.config.structlogging import log
 import telex_queue_processor.queries.integrations as queries
 from psycopg2.extras import RealDictCursor
 
@@ -24,70 +25,74 @@ class WorkflowHelper:
         return self._get_complete_workflow(base_workflow)
 
     def _get_complete_workflow(self, base_workflow: RealDictCursor) -> Workflow:
-        if base_workflow:
-            agents = base_workflow.get("agents")
-            if len(agents) < 2:
-                raise RuntimeError(
-                    "There should be more than one agent in the workflow"
-                )
+        log.info("Base workflow", base_workflow=base_workflow0)
+        if not base_workflow:
+            raise ValueError("Base workflow not found")
 
-            agent_details = self.db_service.fetch_rows_for_multiple_ids(
-                base_query=queries.fetch_agent_details_by_ids, ids=agents
+        
+        agents = base_workflow.get("agents")
+        if len(agents) < 2:
+            raise RuntimeError(
+                "There should be more than one agent in the workflow"
             )
 
-            def convert_to_agent_format(agent_detail: dict[str, Any]):
-                if not agent_detail:
-                    return {}
+        agent_details = self.db_service.fetch_rows_for_multiple_ids(
+            base_query=queries.fetch_agent_details_by_ids, ids=agents
+        )
 
-                def response_mode(capabilities: dict[str, Any]):
-                    if not capabilities:
-                        return "webhook"
-                    
-                    capabilities = a2a.AgentCapabilities.model_validate(
-                        capabilities
-                    )
+        def convert_to_agent_format(agent_detail: dict[str, Any]):
+            if not agent_detail:
+                return {}
 
-                    if capabilities.pushNotifications:
-                        return "webhook"
-                    elif capabilities.streaming:
-                        return "streaming"
-
+            def response_mode(capabilities: dict[str, Any]):
+                if not capabilities:
                     return "webhook"
-
-                return Agent(
-                    id=agent_detail.get("id"),
-                    name=agent_detail.get("name"),
-                    type="agent",
-                    url=agent_detail.get("url"),
-                    responseMode=response_mode(agent_detail.get("capabilities")),
-                    settings={},
+                
+                capabilities = a2a.AgentCapabilities.model_validate(
+                    capabilities
                 )
 
-            base_workflow["agents"] = [
-                convert_to_agent_format(agent_detail)
-                for agent_detail in agent_details
-            ]
+                if capabilities.pushNotifications:
+                    return "webhook"
+                elif capabilities.streaming:
+                    return "streaming"
 
-            def get_connections(agents: list[Agent]):
-                connections = []
-                if not agents: return connections
+                return "webhook"
 
-                for i in range(1, len(agents)):
-                    prev_agent = agents[i - 1]
-                    current_agent = agents[i]
+            return Agent(
+                id=agent_detail.get("id"),
+                name=agent_detail.get("name"),
+                type="agent",
+                url=agent_detail.get("url"),
+                responseMode=response_mode(agent_detail.get("capabilities")),
+                settings={},
+            )
 
-                    connections.append(
-                        Connection(
-                            from_=prev_agent.id,
-                            to=current_agent.id,
-                            condition="success",
-                        )
+        base_workflow["agents"] = [
+            convert_to_agent_format(agent_detail)
+            for agent_detail in agent_details
+        ]
+
+        def get_connections(agents: list[Agent]):
+            connections = []
+            if not agents: return connections
+
+            for i in range(1, len(agents)):
+                prev_agent = agents[i - 1]
+                current_agent = agents[i]
+
+                connections.append(
+                    Connection(
+                        from_=prev_agent.id,
+                        to=current_agent.id,
+                        condition="success",
                     )
+                )
 
-                return connections
+            return connections
 
-            base_workflow["connections"] = get_connections(base_workflow.get("agents"))
-            base_workflow["settings"] = WorkflowSettings()
+        base_workflow["connections"] = get_connections(base_workflow.get("agents"))
+        base_workflow["settings"] = WorkflowSettings()
 
-        return Workflow(**base_workflow)
-    
+    return Workflow(**base_workflow)
+

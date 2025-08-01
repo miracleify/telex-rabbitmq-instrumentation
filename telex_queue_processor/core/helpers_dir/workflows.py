@@ -94,5 +94,4 @@ class WorkflowHelper:
         base_workflow["connections"] = get_connections(base_workflow.get("agents"))
         base_workflow["settings"] = WorkflowSettings()
 
-    return Workflow(**base_workflow)
-
+        return Workflow(**base_workflow)

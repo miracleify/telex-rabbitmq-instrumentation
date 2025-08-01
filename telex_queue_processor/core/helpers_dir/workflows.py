@@ -25,7 +25,7 @@ class WorkflowHelper:
         return self._get_complete_workflow(base_workflow)
 
     def _get_complete_workflow(self, base_workflow: RealDictCursor) -> Workflow:
-        log.info("Base workflow", base_workflow=base_workflow0)
+        log.info("Base workflow", base_workflow=base_workflow)
         if not base_workflow:
             raise ValueError("Base workflow not found")
 

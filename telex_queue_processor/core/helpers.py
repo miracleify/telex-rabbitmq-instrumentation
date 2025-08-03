@@ -848,6 +848,8 @@ class ResponseManager:
 
             standard_msg.state = task_state
 
+            standard_msg = self.preload_standard_msg_with_a2a_parts(result, standard_msg)
+
             if debug_mode:
                 standard_msg.message += (
                     f"<div><i>Current task state: {task_state}</i></div>"
@@ -868,13 +870,6 @@ class ResponseManager:
                         else False
                     ),
                 ).model_dump_json()
-
-            if result.artifacts:
-                for artifact in result.artifacts:
-                    if artifact.parts:
-                        standard_msg = self.extract_media_and_text_parts(
-                            message_parts=artifact.parts, standard_msg=standard_msg
-                        )
 
             task = DMTask(
                 task_id=task_id,

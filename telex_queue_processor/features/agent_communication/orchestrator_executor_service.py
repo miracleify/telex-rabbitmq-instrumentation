@@ -130,6 +130,11 @@ class OrchestratorExecutorService:
             messageId=standard_msg.id or uuid4().hex,
             taskId=task_id,
             parts=parts,
+            metadata={
+                "telex_user_id": standard_msg.user_id,
+                "telex_channel_id": standard_msg.channel_id,
+                "org_id": standard_msg.org_id,
+            },
         )
 
         webhook_url = URLManager.get_workflow_webhook_url(
@@ -154,6 +159,7 @@ class OrchestratorExecutorService:
                             schemes=["TelexApiKey"],
                         ),
                     ),
+                    blocking=False,
                 ),
             )
         )
@@ -252,5 +258,3 @@ class OrchestratorExecutorService:
 
     def fetch_next_execution(self):
         rows_to_be_queued = self.db_service.fetch_rows(queue_pending_scheduled_tasks)
-
-        

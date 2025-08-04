@@ -10,6 +10,7 @@ from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.services.http_client import HttpClient
+from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.config.logger import logger
 
@@ -82,6 +83,15 @@ class ServiceContainer:
             self._database_service = DatabaseService(self.config)
         return self._database_service
     
+    @lru_cache()
+    def get_pika_service(self) -> PikaService:
+        """
+        Get PikaService instance
+        """
+        if self._pika_service is None:
+            self._pika_service = PikaService(self.config)
+        return self._pika_service
+
     def get_current_time(self) -> datetime:
         """
         Get current datetime (useful for testing)

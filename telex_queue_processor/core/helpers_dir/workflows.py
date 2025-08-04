@@ -31,9 +31,9 @@ class WorkflowHelper:
 
         
         agents = base_workflow.get("agents")
-        if len(agents) < 2:
+        if len(agents) < 1:
             raise RuntimeError(
-                "There should be more than one agent in the workflow"
+                "There should be one or more agents in the workflow"
             )
 
         agent_details = self.db_service.fetch_rows_for_multiple_ids(

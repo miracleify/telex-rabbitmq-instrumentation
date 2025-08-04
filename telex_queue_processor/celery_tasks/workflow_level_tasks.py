@@ -38,3 +38,10 @@ def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: Tel
         logger.error(f"Error in workflow_coordinator task: {e}")
         raise
 
+
+
+@app.task(name="telex_queue_processor.fetch_scheduled_tasks")
+@safe_execution
+def fetch_scheduled_tasks():
+    executor_service = container.get_orchestrator_executor_service()
+    executor_service.fetch_next_execution()

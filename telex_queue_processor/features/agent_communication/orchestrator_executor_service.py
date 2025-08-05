@@ -3,7 +3,11 @@ from typing import Any
 from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
-from telex_queue_processor.core.helpers import ResponseManager, URLManager, LoggingManager
+from telex_queue_processor.core.helpers import (
+    ResponseManager,
+    URLManager,
+    LoggingManager,
+)
 from telex_queue_processor.services.http_client import HttpClient
 from telex_queue_processor.config.decorators import safe_execution
 import telex_queue_processor.models.a2a as a2a
@@ -16,8 +20,10 @@ from telex_queue_processor.models.orchestrator import (
 from telex_queue_processor.features.agent_communication.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
+from telex_queue_processor.queries.workflows import queue_pending_scheduled_tasks
 
 
 class OrchestratorExecutorService:
@@ -27,6 +33,7 @@ class OrchestratorExecutorService:
         http_client: HttpClient,
         db_service: DatabaseService,
         response_manager: ResponseManager,
+        pika_service: PikaService,
         config: AppConfig,
         logger,
     ):
@@ -34,6 +41,7 @@ class OrchestratorExecutorService:
         self.db_service = db_service
         self.response_manager = response_manager
         self.config = config
+        self.pika_service = pika_service
         self.logger = logger
 
     def extract_to_a2a_parts(
@@ -122,6 +130,11 @@ class OrchestratorExecutorService:
             messageId=standard_msg.id or uuid4().hex,
             taskId=task_id,
             parts=parts,
+            metadata={
+                "telex_user_id": standard_msg.user_id,
+                "telex_channel_id": standard_msg.channel_id,
+                "org_id": standard_msg.org_id,
+            },
         )
 
         webhook_url = URLManager.get_workflow_webhook_url(
@@ -146,6 +159,7 @@ class OrchestratorExecutorService:
                             schemes=["TelexApiKey"],
                         ),
                     ),
+                    blocking=False,
                 ),
             )
         )
@@ -155,12 +169,11 @@ class OrchestratorExecutorService:
             label="request",
             execution_id=execution_id,
             agent=current_agent,
-            data=send_msg_obj
+            data=send_msg_obj,
         )
 
         log.info("Sending message to agent", url=current_agent.url)
         res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
-
 
         if res.ok:
             log.info("Agent responded successfully", status_code=res.status_code)
@@ -172,9 +185,9 @@ class OrchestratorExecutorService:
                 label="immediate response",
                 execution_id=execution_id,
                 agent=current_agent,
-                data=a2a_response
+                data=a2a_response,
             )
-            
+
             if a2a_response.result:
                 log.info(
                     "Agent response contains result",
@@ -208,12 +221,16 @@ class OrchestratorExecutorService:
                         workflow_execution.status = workflow_update.new_status
 
                     if workflow_update.next_step_id:
-                        workflow_execution.current_step_id = workflow_update.next_step_id
+                        workflow_execution.current_step_id = (
+                            workflow_update.next_step_id
+                        )
 
                     session.commit()
 
                 if workflow_update.trigger_next_step:
-                    from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
+                    from telex_queue_processor.celery_tasks.workflow_level_tasks import (
+                        workflow_coordinator,
+                    )
 
                     workflow_coordinator.apply_async(
                         args=[
@@ -238,3 +255,6 @@ class OrchestratorExecutorService:
             )
 
         return "[Executor]: Completed workflow execution"
+
+    def fetch_next_execution(self):
+        rows_to_be_queued = self.db_service.fetch_rows(queue_pending_scheduled_tasks)

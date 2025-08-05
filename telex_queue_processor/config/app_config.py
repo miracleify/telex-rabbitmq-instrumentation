@@ -47,6 +47,9 @@ class AppConfig:
         self.redis_port: str = self.env_vars["REDIS_PORT"]
         self.redis_db: str = self.env_vars["REDIS_DB"]
 
+        # RabbitMQ Config
+        self.celery_broker_url = self.env_vars["CELERY_BROKER_URL"]
+
         # Concurrency Settings
         self.main_queue_concurrency: str = self.env_vars["MAIN_QUEUE_CONCURRENCY"]
         self.processed_intervals_queue: str = self.env_vars["PROCESSED_INTERVALS_QUEUE"]

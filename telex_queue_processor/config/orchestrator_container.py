@@ -11,6 +11,7 @@ from telex_queue_processor.config.logger import logger
 
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.http_client import HttpClient
+from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.features.agent_communication.orchestrator_executor_service import OrchestratorExecutorService
@@ -23,6 +24,7 @@ class OrchestratorServiceContainer:
         self._redis_client = None
         self._database_service = None
         self._response_manager = None
+        self._pika_service = None
         self._orchestrator_executor_service = None
 
     @lru_cache(maxsize=1)
@@ -42,6 +44,16 @@ class OrchestratorServiceContainer:
             self._database_service = DatabaseService(self.config)
         return self._database_service
 
+    @lru_cache()
+    def get_pika_service(self) -> PikaService:
+        """
+        Get PikaService instance
+        """
+        if self._pika_service is None:
+            self._pika_service = PikaService(self.config)
+        return self._pika_service
+
+
     def get_response_manager(self) -> ResponseManager:
         if self._response_manager is None:
             self._response_manager = ResponseManager(
@@ -60,6 +72,7 @@ class OrchestratorServiceContainer:
                 http_client=self.get_http_client(),
                 db_service=self.get_database_service(),
                 response_manager=self.get_response_manager(),
+                pika_service=self.get_pika_service(),
                 config=self.config,
                 logger=logger
             )

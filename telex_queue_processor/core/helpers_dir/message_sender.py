@@ -34,7 +34,7 @@ class MessageSender:
             )
 
             self.logger.info(
-                f"Sending to dm channel with target url {target_url} and json {standard_msg.model_dump_json()}"
+                f"Sending to dm channel with target url {target_url}"
             )
             res = self.http_client.post(target_url, data=standard_msg.model_dump_json())
             if not res.ok:

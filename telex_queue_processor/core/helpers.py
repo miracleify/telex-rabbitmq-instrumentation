@@ -171,7 +171,7 @@ class MessageSender:
             )
 
             self.logger.info(
-                f"Sending to dm channel with target url {target_url} and json {standard_msg.model_dump_json()}"
+                f"Sending to dm channel with target url {target_url}"
             )
             res = self.http_client.post(target_url, data=standard_msg.model_dump_json())
             if not res.ok:
@@ -942,7 +942,7 @@ class LoggingManager:
         with open(log_file_path, "a+", encoding="utf-8") as file:
             file.write(f"========== {label} ({timestamp}) ==========\n")
             if agent:
-                file.write(agent.base_url)
+                file.write(f"{agent.base_url}\n")
                 
             if isinstance(data, str):
                 file.write(data)

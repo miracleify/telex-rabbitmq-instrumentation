@@ -63,14 +63,10 @@ def handle_new_message(data: Dict[str, Any]) -> str:
     Returns:
         Success message
     """
-    try:
-        message_service = container.get_message_service()
-        result = message_service.process_new_message(data)
-        logger.info(f"Handle new message completed for channel: {data.get('channel_id')}")
-        return result
-    except Exception as e:
-        logger.error(f"Error in handle_new_message task: {e}")
-        raise
+    message_service = container.get_message_service()
+    result = message_service.process_new_message(data)
+    logger.info(f"Handle new message completed for channel: {data.get('channel_id')}")
+    return result
 
 
 @app.task(name="telex_queue_processor.handle_direct_message")
@@ -85,15 +81,10 @@ def handle_direct_message(data: Dict[str, Any]) -> str:
     Returns:
         Success message
     """
-    try:
-        message_service = container.get_message_service()
-        result = message_service.process_direct_message(data)
-        logger.info(f"Handle direct message completed for channel: {data.get('channel_id')}")
-        return result
-    except Exception as e:
-        logger.error(f"Error in handle_direct_message task: {e}")
-        raise
-
+    message_service = container.get_message_service()
+    result = message_service.process_direct_message(data)
+    logger.info(f"Handle direct message completed for channel: {data.get('channel_id')}")
+    return result
 
 @app.task(name="telex_queue_processor.handle_processed_intervals_message")
 @safe_execution
@@ -107,14 +98,10 @@ def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     Returns:
         Success message
     """
-    try:
-        message_service = container.get_message_service()
-        result = message_service.process_intervals_message(data)
-        logger.info(f"Handle processed intervals message completed for channel: {data.get('channel_id')}")
-        return result
-    except Exception as e:
-        logger.error(f"Error in handle_processed_intervals_message task: {e}")
-        raise
+    message_service = container.get_message_service()
+    result = message_service.process_intervals_message(data)
+    logger.info(f"Handle processed intervals message completed for channel: {data.get('channel_id')}")
+    return result
 
 
 @app.task(name="telex_queue_processor.poll_pending_tasks")
@@ -126,14 +113,10 @@ def poll_pending_tasks() -> str:
     Returns:
         Success message
     """
-    try:
-        task_service = container.get_task_service()
-        result = task_service.poll_and_update_pending_tasks()
-        logger.info(f"Poll pending tasks completed")
-        return result
-    except Exception as e:
-        logger.error(f"Error in poll_pending_tasks task: {e}")
-        raise
+    task_service = container.get_task_service()
+    result = task_service.poll_and_update_pending_tasks()
+    logger.info(f"Poll pending tasks completed")
+    return result
 
 
 @app.task(name="telex_queue_processor.health_check")

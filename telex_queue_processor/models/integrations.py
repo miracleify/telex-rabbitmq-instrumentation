@@ -1,6 +1,6 @@
 from datetime import datetime
-from pydantic import BaseModel, field_validator, model_validator
-from typing import Optional, Union, List, Any, Dict
+from pydantic import BaseModel, field_validator, model_validator, computed_field
+from typing import Optional, Union, List, Any, Dict, Literal
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
 
@@ -100,6 +100,10 @@ class Media(BaseModel):
     mime_type: str
     file_link: str
 
+class Mention(BaseModel):
+    id: str
+    type: Literal["user", "agent"]
+
 class TelexStandardFormatModel(BaseModel):
     message: str
     id: Optional[str] = None
@@ -115,10 +119,16 @@ class TelexStandardFormatModel(BaseModel):
     reply: Optional[bool] = False
     agent_name: Optional[str] = None
     media: Optional[List[Media]] = None
-    mentions: Optional[List[Dict[str, Any]]] = None
+    mentions: Optional[list[Mention]] = None
     is_dm: Optional[bool] = False
 
     state: Optional[TaskState] = None
+
+    @computed_field
+    @property
+    def has_agent_mention(self) -> bool:
+        # TODO: change from "user" to "agent" as soon as you can
+        any(m.type == "user" for m in (self.mentions or []))
 
     @field_validator("type", mode="before")
     @classmethod

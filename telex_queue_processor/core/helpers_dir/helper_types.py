@@ -1,0 +1,104 @@
+"""
+Helper types and enums for integration and message processing
+"""
+
+from enum import Enum
+from typing import NamedTuple, Optional
+from dataclasses import dataclass
+import telex_queue_processor.models.a2a as a2a
+from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
+from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration, DMTask
+
+class TargetURLType(Enum):
+    DM = "dm"
+    CHANNEL = "channel"
+    WEBHOOK = "webhook"
+
+
+class MessageParts(NamedTuple):
+    joined_text: str
+    text_parts: list[str]
+    file_parts: list[a2a.FileContent]
+    data_parts: list[dict]
+
+
+@dataclass
+class WorkflowUpdate:
+    new_status: Optional[WorkflowExecutionStatus] = None
+    next_step_id: Optional[str] = None
+    trigger_next_step: bool = False
+    current_task_id: Optional[str] = None
+
+@dataclass
+class BaseContext:
+    standard_msg: TelexStandardFormatModel
+    tasks_key: str
+    return_url: str
+    latest_task: Optional[DMTask] = None
+    agent: Optional[Integration] = None
+    debug_mode: int = 0
+
+
+@dataclass(kw_only=True)
+class DMContext(BaseContext):
+    channel_id: str
+    agent_id: str
+    org_id: Optional[str]
+    dm_meta_key: str
+    task_id: Optional[str] = None
+    context_id: Optional[str] = None
+    message_text: str = ""
+
+@dataclass(kw_only=True)
+class ResponseContext(BaseContext):
+    a2a_response: a2a.SendMessageResponse
+    channel_id: str
+    org_id: str
+    is_dm_conversation: bool = True
+    supports_push_notifications: Optional[bool] = None
+
+    @classmethod
+    def from_dm(cls, dm: DMContext, *, a2a_response: a2a.SendMessageResponse):
+        return cls(
+            channel_id=dm.channel_id,
+            org_id=dm.org_id,
+            standard_msg=dm.standard_msg,
+            tasks_key=dm.tasks_key,
+            return_url=dm.return_url,
+            latest_task=dm.latest_task,
+            agent=dm.agent,
+            debug_mode=dm.debug_mode,
+            is_dm_conversation=True,
+            supports_push_notifications=None,  # or derive from dm if available
+            a2a_response=a2a_response,
+        )
+    
+@dataclass
+class DebugContext:
+    """Context for debug command processing"""
+    message_text: str
+    debug_mode: int
+    dm_meta_key: str
+    standard_msg: TelexStandardFormatModel
+    latest_task: Optional[DMTask]
+    tasks_key: str
+    return_url: str
+
+    @classmethod
+    def from_dm(cls, dm: DMContext) -> "DebugContext":
+        return cls(
+            message_text=dm.message_text,
+            debug_mode=dm.debug_mode,
+            dm_meta_key=dm.dm_meta_key,
+            standard_msg=dm.standard_msg,
+            latest_task=dm.latest_task,
+            tasks_key=dm.tasks_key,
+            return_url=dm.return_url,
+        )
+
+@dataclass
+class AgentRequestContext:
+    """Context for agent communication"""
+    agent: Integration
+    rpc_request: a2a.SendMessageRequest
+    is_streaming: bool = False

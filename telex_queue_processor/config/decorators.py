@@ -1,5 +1,4 @@
 import functools
-import json
 from pydantic import ValidationError
 from telex_queue_processor.config.logger import logger
 

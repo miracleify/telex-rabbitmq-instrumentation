@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.models.orchestrator import Workflow, Agent, Connection, WorkflowSettings
 import telex_queue_processor.models.a2a as a2a
@@ -10,17 +10,21 @@ class WorkflowHelper:
     def __init__(self, db_service: DatabaseService):
         self.db_service = db_service
 
-    def get_workflow_by_channel_id(self, channel_id: str) -> Workflow:
+    def get_workflow_by_channel_id(self, channel_id: str) -> Optional[Workflow]:
         base_workflow = self.db_service.fetch_single_row(
             queries.fetch_workflow_by_channel_id, params=(channel_id,)
         )
 
+        if not base_workflow: return None
+
         return self._get_complete_workflow(base_workflow)
 
-    def get_workflow_by_id(self, workflow_id: str) -> Workflow:
+    def get_workflow_by_id(self, workflow_id: str) -> Optional[Workflow]:
         base_workflow = self.db_service.fetch_single_row(
             queries.fetch_workflow_by_id, params=(workflow_id,)
         )
+
+        if not base_workflow: return None
 
         return self._get_complete_workflow(base_workflow)
 

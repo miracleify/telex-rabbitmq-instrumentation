@@ -107,16 +107,24 @@ class ChannelProcessor:
 
             if data.get("route_type") == "webhooks":
                 return self.response_manager.message_sender.send_to_telex_channel_as_webhook(standard_msg=standard_msg)
+            
+            # if standard_msg.has_agent_mention:
+            #     self.handle_message_with_mentions(standard_msg)
 
             first_workflow = self.workflow_helper.get_workflow_by_channel_id(channel_id)
 
-            self.orchestrator_service.run_workflow(first_workflow, standard_msg)
+            if first_workflow:
+                self.orchestrator_service.run_workflow(first_workflow, standard_msg)
 
             return "Finished processing channel message"
 
         except Exception as e:
             log.error("Error processing channel message", error_msg=str(e))
             raise MessageProcessingError(f"Failed to process channel message: {str(e)}")
+        
+    def handle_message_with_mentions(self, standard_msg: TelexStandardFormatModel):
+        pass
+        
 
     def _get_org_id_for_webhook(self, channel_id: str) -> str:
         """Get organization ID for webhook messages"""

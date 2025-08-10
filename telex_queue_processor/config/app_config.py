@@ -42,6 +42,9 @@ class AppConfig:
 
         self.workflows_db_url: str = self.env_vars["WORKFLOWS_DB_URL"]
 
+        self.gemini_model: str = self.env_vars["GEMINI_MODEL"]
+        self.gemini_api_key: str = self.env_vars["GEMINI_API_KEY"]
+
         # Redis Configuration
         self.redis_url: Optional[str] = self.env_vars.get("REDIS_URL", "127.0.0.1")
         self.redis_port: str = self.env_vars["REDIS_PORT"]
@@ -143,7 +146,9 @@ class AppConfig:
             "DB_USERNAME": os.getenv("DB_USERNAME"),
             "DB_PASSWORD": os.getenv("DB_PASSWORD"),
             "DB_PORT": os.getenv("DB_PORT"),
-            "WORKFLOWS_DB_URL": os.getenv("WORKFLOWS_DB_URL")
+            "WORKFLOWS_DB_URL": os.getenv("WORKFLOWS_DB_URL"),
+            "GEMINI_API_KEY": os.getenv("GEMINI_API_KEY"),
+            "GEMINI_MODEL": os.getenv("GEMINI_MODEL")
         }
 
         missing_vars = [key for key, value in required_vars.items() if value is None]

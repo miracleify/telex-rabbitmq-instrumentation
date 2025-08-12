@@ -59,3 +59,8 @@ class LLMService:
                 )
 
         return message_history
+
+    def attach_system_prompt(self, conversation_history, system_prompt: str):
+        conversation_history.insert(0, ModelRequest(parts=[SystemPromptPart(content=system_prompt)]))
+
+        return conversation_history

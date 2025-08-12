@@ -122,12 +122,13 @@ class DMProcessor:
 
         conversation = self.llm_service.elastic_output_to_pydantic_format(last_n_msgs)
         message_history = self.llm_service.create_message_history(conversation)
+        history_with_system_prompt = self.llm_service.attach_system_prompt(message_history, dm_context.agent.system_prompt)
 
         agent = PydanticAgent(
             self.llm_service.general_model,
             system_prompt=dm_context.agent.system_prompt
         )
-        res = agent.run_sync(dm_context.message_text, message_history=message_history)
+        res = agent.run_sync(dm_context.message_text, message_history=history_with_system_prompt)
 
         return res.output
 

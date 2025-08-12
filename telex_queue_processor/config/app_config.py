@@ -40,6 +40,9 @@ class AppConfig:
         self.database_username: str = self.env_vars["DB_USERNAME"]
         self.database_password: str = self.env_vars["DB_PASSWORD"]
 
+        self.elastic_search_url: str = self.env_vars["ES_URL"]
+        self.elastic_search_api_key = self.env_vars["ES_API_KEY"]
+
         self.workflows_db_url: str = self.env_vars["WORKFLOWS_DB_URL"]
 
         self.gemini_model: str = self.env_vars["GEMINI_MODEL"]
@@ -148,7 +151,9 @@ class AppConfig:
             "DB_PORT": os.getenv("DB_PORT"),
             "WORKFLOWS_DB_URL": os.getenv("WORKFLOWS_DB_URL"),
             "GEMINI_API_KEY": os.getenv("GEMINI_API_KEY"),
-            "GEMINI_MODEL": os.getenv("GEMINI_MODEL")
+            "GEMINI_MODEL": os.getenv("GEMINI_MODEL"),
+            "ES_URL": os.getenv("ES_URL"),
+            "ES_API_KEY": os.getenv("ES_API_KEY"),
         }
 
         missing_vars = [key for key, value in required_vars.items() if value is None]

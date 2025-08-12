@@ -21,6 +21,7 @@ from telex_queue_processor.core.helpers import IntegrationManager, ChannelManage
 from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
 from telex_queue_processor.services.parallel_processing import ParallelProcessing
 from telex_queue_processor.services.sequential_processing import SequentialProcessing
+from telex_queue_processor.services.llm_service import LLMService
 
 class ServiceContainer:
     """
@@ -50,6 +51,7 @@ class ServiceContainer:
         self._sequential_processing_service = None
         self._parallel_processing_service = None
         self._orchestrator_service = None
+        self._llm_service = None
     
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -100,6 +102,14 @@ class ServiceContainer:
             Current datetime
         """
         return datetime.now()
+    
+    def get_llm_service(self) -> LLMService:
+        """
+        Get the LLM Service
+        """
+        if self._llm_service is None:
+            self._llm_service = LLMService(config=self.config)
+        return self._llm_service
     
     def get_integration_service(self):
         """
@@ -182,6 +192,7 @@ class ServiceContainer:
                 http_client=self.get_http_client(),
                 response_manager=self.get_response_manager_service(),
                 orchestrator_service=self.get_orchestrator_service(),
+                llm_service=self.get_llm_service(),
                 channel_manager=self.get_channel_manager(),
                 config=self.config,
                 logger=logger,

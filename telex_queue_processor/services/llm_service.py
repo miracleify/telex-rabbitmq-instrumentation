@@ -1,0 +1,61 @@
+from typing import Any
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.providers.google import GoogleProvider
+
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+    SystemPromptPart,
+)
+
+from telex_queue_processor.config.app_config import AppConfig
+
+
+class LLMService:
+    def __init__(self, *, config: AppConfig):
+        self.config = config
+
+    @property
+    def general_model(self) -> GoogleModel:
+        return GoogleModel(
+            self.config.gemini_model,
+            provider=GoogleProvider(api_key=self.config.gemini_api_key),
+        )
+
+    def elastic_output_to_pydantic_format(self, elastic_output: dict[str, Any]):
+        final = []
+
+        for out in elastic_output:
+            source = out.get("_source")
+
+            content = source.get("message")
+            if source.get("user_type") == "bot":
+                final.append({"content": content, "part_kind": "text"})
+            elif source.get("user_type") == "user":
+                final.append({"content": content, "part_kind": "user-prompt"})
+
+        return final
+
+    def create_message_history(self, json_history):
+        message_history = []
+
+        for part in json_history:
+            part_kind = part.get("part_kind")
+            content = part.get("content")
+
+            if part_kind == "system-prompt":
+                message_history.append(
+                    ModelRequest(parts=[SystemPromptPart(content=content)])
+                )
+            elif part_kind == "user-prompt":
+                message_history.append(
+                    ModelRequest(parts=[UserPromptPart(content=content)])
+                )
+            elif part_kind == "text":
+                message_history.append(
+                    ModelResponse(parts=[TextPart(content=content)])
+                )
+
+        return message_history

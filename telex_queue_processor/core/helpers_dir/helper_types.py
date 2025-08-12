@@ -7,7 +7,7 @@ from typing import NamedTuple, Optional
 from dataclasses import dataclass
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
-from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration, DMTask
+from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration, DMTask, TelexAgent
 
 class TargetURLType(Enum):
     DM = "dm"
@@ -35,9 +35,22 @@ class BaseContext:
     tasks_key: str
     return_url: str
     latest_task: Optional[DMTask] = None
-    agent: Optional[Integration] = None
+    agent: Optional[TelexAgent] = None
     debug_mode: int = 0
 
+@dataclass
+class ExistingTaskProcessingResult:
+    task_id: Optional[str] = None
+    latest_task: Optional[str] = None
+    should_return_early: bool = False
+    early_return_message: Optional[str] = None
+
+@dataclass(kw_only=True)
+class HandleDebugCommandReturn:
+    remaining_message: str = ""
+    new_debug_mode: int
+    should_return_early: bool
+    early_return_message: Optional[str] = None
 
 @dataclass(kw_only=True)
 class DMContext(BaseContext):
@@ -48,6 +61,10 @@ class DMContext(BaseContext):
     task_id: Optional[str] = None
     context_id: Optional[str] = None
     message_text: str = ""
+
+    def set_message(self, message_text: str):
+        self.standard_msg.message = message_text
+        self.message_text = message_text
 
 @dataclass(kw_only=True)
 class ResponseContext(BaseContext):

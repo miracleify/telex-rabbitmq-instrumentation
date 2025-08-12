@@ -1,6 +1,6 @@
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from typing import Optional, List, Any, Dict, Tuple, Type, Union, Generator
+from typing import Optional, List, Any, Dict, Tuple, Type, Union, Generator, Literal
 from contextlib import contextmanager
 import time
 
@@ -8,6 +8,8 @@ from telex_queue_processor.config.logger import logger
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.database import QueryResult
 from sqlmodel import create_engine, Session, SQLModel
+from elasticsearch8 import Elasticsearch
+
 
 class DatabaseService:
     """
@@ -19,11 +21,16 @@ class DatabaseService:
             self.config = config
             self.engine = create_engine(config.workflows_db_url)
             SQLModel.metadata.create_all(self.engine)
+
+            self.elastic_search = Elasticsearch(
+                hosts=[self.config.elastic_search_url],
+                api_key=self.config.elastic_search_api_key,
+            )
+
             logger.info("✅ DatabaseService initialized with AppConfig.")
         except Exception as e:
             logger.error(f"❌ Error initializing DatabaseService: {e}")
             raise RuntimeError(f"Invalid DB configuration: {e}")
-        
 
     @contextmanager
     def get_session(self) -> Generator[Session, None, None]:
@@ -76,7 +83,7 @@ class DatabaseService:
                     time.sleep(delay_seconds)
                 else:
                     return False
-                
+
         return False
 
     def create_tables(self, ddl_statements: List[str]) -> None:
@@ -169,7 +176,7 @@ class DatabaseService:
         if not ids:
             return []
 
-        placeholders = ', '.join(['%s'] * len(ids))
+        placeholders = ", ".join(["%s"] * len(ids))
         final_query = base_query.format(placeholders=placeholders)
 
         try:
@@ -183,3 +190,31 @@ class DatabaseService:
         except Exception as e:
             logger.error(f"Fetch rows for multiple IDs failed: {e}")
             return []
+
+    def get_last_n_messages(
+        self,
+        *,
+        channel_id: str,
+        source_type: Literal["messages", "threads"],
+        limit=20,
+        order="asc",
+    ):
+        if source_type == "messages":
+            index = "messages"
+            sort_field = "created_at"
+        elif source_type == "threads":
+            index = "threads"
+            sort_field = "last_reply"
+        else:
+            raise ValueError(f"Unknown type: {source_type}")
+
+        resp = self.elastic_search.search(
+            index=index,
+            body={
+                "size": limit,
+                "query": {"term": {"channels_id.keyword": channel_id}},
+                "sort": [{sort_field: {"order": order}}],
+            },
+        )
+        return resp["hits"]["hits"]
+

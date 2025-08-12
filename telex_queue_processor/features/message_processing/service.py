@@ -22,6 +22,7 @@ from telex_queue_processor.core.helpers import IntegrationManager, ChannelManage
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
     OrchestratorService,
 )
+from telex_queue_processor.services.llm_service import LLMService
 
 
 class MessageService:
@@ -29,11 +30,13 @@ class MessageService:
 
     def __init__(
         self,
+        *,
         redis_client: Redis,
         integration_manager: IntegrationManager,
         db_service: DatabaseService,
         orchestrator_service: OrchestratorService,
         response_manager: ResponseManager,
+        llm_service: LLMService,
         http_client,
         channel_manager: ChannelManager,
         config,
@@ -46,13 +49,14 @@ class MessageService:
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
-            redis_client,
-            db_service,
-            http_client,
-            channel_manager,
-            integration_manager,
-            config,
-            logger,
+            redis_client=redis_client,
+            db_service=db_service,
+            http_client=http_client,
+            channel_manager=channel_manager,
+            llm_service=llm_service,
+            integration_manager=integration_manager,
+            config=config,
+            logger=logger,
         )
         self.channel_processor = ChannelProcessor(
             redis_client=redis_client,

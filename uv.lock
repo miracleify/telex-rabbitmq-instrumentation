@@ -398,6 +398,33 @@ wheels = [
 ]
 
 [[package]]
+name = "elastic-transport"
+version = "8.17.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "certifi" },
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6a/54/d498a766ac8fa475f931da85a154666cc81a70f8eb4a780bc8e4e934e9ac/elastic_transport-8.17.1.tar.gz", hash = "sha256:5edef32ac864dca8e2f0a613ef63491ee8d6b8cfb52881fa7313ba9290cac6d2", size = 73425 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cf/cd/b71d5bc74cde7fc6fd9b2ff9389890f45d9762cbbbf81dc5e51fd7588c4a/elastic_transport-8.17.1-py3-none-any.whl", hash = "sha256:192718f498f1d10c5e9aa8b9cf32aed405e469a7f0e9d6a8923431dbb2c59fb8", size = 64969 },
+]
+
+[[package]]
+name = "elasticsearch8"
+version = "8.19.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "elastic-transport" },
+    { name = "python-dateutil" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1c/07/96bf210c76a9ac6e23ed59388e53fc3e31f5596d93966e4239061edcb88f/elasticsearch8-8.19.0.tar.gz", hash = "sha256:ec3e0ce22c3e7763a4db5b705315ff3ca0f1b42ebef9b3e2718235f23ac7958d", size = 777641 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/1c/db09e7b9918246e9faf24c956867b0c5b37560c36483d5bf81e34b96084e/elasticsearch8-8.19.0-py3-none-any.whl", hash = "sha256:b0a5b2c2ad3e4d874b9c727bcd8d55f9af741f0ed2763f52f44940d81a3f17f2", size = 927264 },
+]
+
+[[package]]
 name = "eval-type-backport"
 version = "0.2.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1692,6 +1719,7 @@ dependencies = [
     { name = "cronsim" },
     { name = "dill" },
     { name = "dnspython" },
+    { name = "elasticsearch8" },
     { name = "eventlet" },
     { name = "flower" },
     { name = "greenlet" },
@@ -1754,6 +1782,7 @@ requires-dist = [
     { name = "cronsim", specifier = "==2.6" },
     { name = "dill", specifier = "==0.3.9" },
     { name = "dnspython", specifier = "==2.7.0" },
+    { name = "elasticsearch8", specifier = ">=8.19.0" },
     { name = "eventlet", specifier = "==0.39.0" },
     { name = "flower", specifier = "==2.0.1" },
     { name = "greenlet", specifier = "==3.1.1" },

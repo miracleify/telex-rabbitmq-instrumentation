@@ -4,13 +4,11 @@ Task processing and state handling utilities
 
 from typing import Tuple, Optional
 from redis import Redis
-from telex_queue_processor.models.integrations import (
-    TelexStandardFormatModel,
-    DMTask,
-)
+from telex_queue_processor.models.integrations import DMTask
 import telex_queue_processor.models.a2a as a2a
 from .channel_manager import ChannelManager
 from .message_sender import MessageSender
+from .helper_types import DMContext, ExistingTaskProcessingResult
 
 
 class TaskManager:
@@ -27,8 +25,8 @@ class TaskManager:
         self.channel_manager = channel_manager
 
     def process_existing_tasks(
-        self, tasks_key: str, return_url: str, standard_msg: TelexStandardFormatModel
-    ) -> Tuple[Optional[str], Optional[DMTask], bool, Optional[str]]:
+        self, dm_context: DMContext
+    ) -> ExistingTaskProcessingResult:
         """
         Process existing tasks from Redis queue and handle task state transitions.
 
@@ -40,25 +38,32 @@ class TaskManager:
         Returns:
             tuple: (task_id, latest_task, should_return_early, early_return_message)
         """
-        latest_task = DMTask.model_validate_json(self.redis_client.lpop(tasks_key))
+        if not self.redis_client.exists(dm_context.tasks_key):
+            return ExistingTaskProcessingResult()
+
+        latest_task = DMTask.model_validate_json(
+            self.redis_client.lpop(dm_context.tasks_key)
+        )
 
         if latest_task.is_in_paused_state:
             task_id = latest_task.task_id
-            return task_id, latest_task, False, None
+            return ExistingTaskProcessingResult(
+                task_id=task_id, latest_task=latest_task
+            )
         elif latest_task.is_in_blocking_state:
             self.channel_manager.add_task_to_channel(latest_task)
-            standard_msg.state = latest_task.state
-            standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
-            self.message_sender.send_to_dm_channel(standard_msg)
-            return (
-                None,
-                None,
-                True,
-                f"Task is in blocking state: {latest_task.state.value}",
+            dm_context.standard_msg.state = latest_task.state
+            dm_context.standard_msg.message = f"<p style='color:orange'>Previous task is still {latest_task.state.value}. Please wait for it to complete before sending a new message.</p>"
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
+            return ExistingTaskProcessingResult(
+                should_return_early=True,
+                early_return_message=f"Task is in blocking state: {latest_task.state.value}",
             )
+
         elif latest_task.state in a2a.terminal_task_state:
             self.channel_manager.add_task_to_channel(latest_task)
-            return None, None, False, None
+            return ExistingTaskProcessingResult()
         else:
             self.channel_manager.add_task_to_channel(latest_task)
-            return None, None, False, None
+            return ExistingTaskProcessingResult()

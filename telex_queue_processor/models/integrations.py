@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, field_validator, model_validator, computed_field
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator, computed_field
 from typing import Optional, Union, List, Any, Dict, Literal
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
@@ -21,6 +21,16 @@ class OrganisationChannel(BaseModel):
     organisation_id: str
     channel_id: str
 
+class TelexAgent(BaseModel):
+    id: str
+    name: str
+    system_prompt: Optional[str] = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    def model_post_init(self, _):
+        if not self.system_prompt:
+            self.system_prompt = f"Your name is {self.name}. You are a helpful assistant."
 
 class Integration(QueryResult):
     id: str

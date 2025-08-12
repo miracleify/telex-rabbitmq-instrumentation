@@ -8,6 +8,8 @@ from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple
 
+from pydantic_ai import Agent as PydanticAgent
+
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import (
     MessageProcessingError,
@@ -18,7 +20,9 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
     DMTask,
     Integration,
+    TelexAgent,
 )
+from telex_queue_processor.core.helpers_dir.helper_types import DMContext
 from telex_queue_processor.models import a2a
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.redis import redis_keys
@@ -27,13 +31,15 @@ import telex_queue_processor.queries.integrations as queries
 from telex_queue_processor.core.helpers import (
     IntegrationManager,
     MessageSender,
-    TaskManager,
-    DebugManager,
-    ResponseManager,
     ChannelManager,
     LoggingManager,
-    URLManager
+    URLManager,
 )
+from telex_queue_processor.services.llm_service import LLMService
+
+from telex_queue_processor.core.helpers_dir.task_manager import TaskManager
+from telex_queue_processor.core.helpers_dir.debug_manager import DebugManager
+from telex_queue_processor.core.helpers_dir.response_manager import ResponseManager
 
 
 class DMProcessor:
@@ -41,10 +47,12 @@ class DMProcessor:
 
     def __init__(
         self,
+        *,
         redis_client: Redis,
         db_service: DatabaseService,
         http_client: HttpClient,
         channel_manager: ChannelManager,
+        llm_service: LLMService,
         integration_manager: IntegrationManager,
         config,
         logger,
@@ -53,6 +61,8 @@ class DMProcessor:
         self.http_client = http_client
         self.config = config
         self.logger = logger
+
+        self.llm_service = llm_service
 
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(
@@ -69,7 +79,7 @@ class DMProcessor:
             message_sender=self.message_sender,
         )
         self.response_manager = ResponseManager(
-            redis_client=redis_client, db_service=db_service, config=self.config
+            redis_client=redis_client, db_service=db_service, config=self.config, logger=logger
         )
         self.db_service = db_service
 
@@ -84,159 +94,129 @@ class DMProcessor:
             Success message
         """
         try:
-            # Extract basic data
-            channel_id = data.get("channel_id")
-            return_url = data.get("return_url")
-            agent_id = data.get("agent_id")
-            org_id = data.get("org_id")
+            dm_context = self._create_dm_context(data)
+            self._set_as_dm_channel(dm_context)
 
-            if not channel_id or not agent_id:
-                raise MessageProcessingError(
-                    "Missing required fields: channel_id or agent_id"
-                )
+            existing_tasks_result = self.task_manager.process_existing_tasks(dm_context)
 
-            # Create standard message format
-            standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
-            standard_msg.org_id = org_id
-            standard_msg.is_dm = True
+            if existing_tasks_result.should_return_early:
+                return existing_tasks_result.early_return_message
 
-            # Mark channel as DM channel
-            self.redis_client.sadd(redis_keys.direct_message_channels, channel_id)
-            # Set up Redis keys
-            tasks_key = redis_keys.channel_tasks_prefix + channel_id
-            dm_meta_key = redis_keys.channel_meta_prefix + channel_id
+            self._attach_agent_to_context(dm_context)
 
-            # Process existing tasks if any
-            task_id, latest_task, should_return_early, early_return_message = (
-                self._handle_existing_tasks(tasks_key, return_url, standard_msg)
-            )
+            debug_return = self.debug_manager.handle_debug_mode(dm_context)
+            if debug_return.should_return_early:
+                return debug_return.early_return_message
 
-            if should_return_early:
-                return early_return_message
+            chat_completion = self._handle_chat_completion(dm_context)
+            dm_context.set_message(chat_completion)
 
-            # Get debug mode
-            debug_mode = 0
-            if self.redis_client.exists(dm_meta_key):
-                debug_mode = int(
-                    self.redis_client.hget(dm_meta_key, redis_keys.debug_mode)
-                )
-            print("debug mode", debug_mode)
-            # Fetch agent details
-            agent = self._fetch_agent_details(agent_id, org_id)
-            if not agent:
-                raise AgentNotFoundError(f"No agent found for agent_id: {agent_id}")
-
-            # Process message text and handle debug commands
-            message_text, debug_mode, should_return_early = self._process_message_text(
-                standard_msg,
-                debug_mode,
-                dm_meta_key,
-                latest_task,
-                tasks_key,
-                return_url,
-            )
-
-            if should_return_early:
-                return f"Turned {'on' if debug_mode else 'off'} debug mode"
-
-            # Send message to agent
-            return self._send_message_to_agent(
-                agent,
-                message_text,
-                channel_id,
-                task_id,
-                standard_msg,
-                tasks_key,
-                debug_mode,
-                return_url,
-                org_id,
-            )
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
-    def _handle_existing_tasks(
-        self, tasks_key: str, return_url: str, standard_msg: TelexStandardFormatModel
-    ) -> Tuple[Optional[str], Optional[DMTask], bool, Optional[str]]:
-        """Handle existing tasks in the queue"""
-        if not self.redis_client.exists(tasks_key):
-            return None, None, False, None
+    def _handle_chat_completion(self, dm_context: DMContext):
+        last_n_msgs = self.db_service.get_last_n_messages(channel_id=dm_context.channel_id, source_type="threads", limit=20)
 
-        return self.task_manager.process_existing_tasks(
-            tasks_key, return_url, standard_msg
+        conversation = self.llm_service.elastic_output_to_pydantic_format(last_n_msgs)
+        message_history = self.llm_service.create_message_history(conversation)
+        history_with_system_prompt = self.llm_service.attach_system_prompt(message_history, dm_context.agent.system_prompt)
+
+        agent = PydanticAgent(
+            self.llm_service.general_model,
+            system_prompt=dm_context.agent.system_prompt
+        )
+        res = agent.run_sync(dm_context.message_text, message_history=history_with_system_prompt)
+
+        return res.output
+
+    def _set_as_dm_channel(self, dm_context: DMContext):
+        self.redis_client.sadd(
+            redis_keys.direct_message_channels, dm_context.channel_id
         )
 
-    def _fetch_agent_details(self, agent_id: str, org_id: Optional[str]):
+    def _attach_agent_to_context(self, context: DMContext):
         """Fetch agent details from database"""
-        query = (
-            queries.fetch_agent_details_by_agent_and_org_id
-            if org_id
-            else queries.fetch_agent_details
-        )
-        params = (agent_id, org_id) if org_id else (agent_id,)
+        query =queries.fetch_telex_agent_by_agent_and_org_id
+        
+        params = (context.agent_id, context.org_id)
 
-        log.info("params for single agent fetch are", params=params)
-
-        return self.db_service.fetch_single_row(
+        context.agent = self.db_service.fetch_single_row(
             query=query,
-            model_class=Integration,
+            model_class=TelexAgent,
             params=params,
         )
 
-    def _process_message_text(
-        self,
-        standard_msg: TelexStandardFormatModel,
-        debug_mode: int,
-        dm_meta_key: str,
-        latest_task: Optional[DMTask],
-        tasks_key: str,
-        return_url: str,
-    ) -> Tuple[str, int, bool]:
-        """Process message text and handle debug commands"""
+        if not context.agent:
+            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
+
+    def _create_dm_context(self, data: Dict[str, Any]) -> DMContext:
+        """Create DM context from incoming data"""
+        channel_id = data.get("channel_id")
+        agent_id = data.get("agent_id")
+        org_id = data.get("org_id")
+        return_url = data.get("return_url")
+
+        if not channel_id or not agent_id:
+            raise MessageProcessingError(
+                "Missing required fields: channel_id or agent_id"
+            )
+
+        # Create standard message format
+        standard_msg = TelexStandardFormatModel(**data.get("message_content", {}))
+        standard_msg.org_id = org_id
+        standard_msg.is_dm = True
+
         soup = BeautifulSoup(standard_msg.message, "html.parser")
         message_text = soup.get_text()
         standard_msg.message = ""
 
-        return self.debug_manager.handle_debug_command(
-            message_text,
-            debug_mode,
-            dm_meta_key,
-            standard_msg,
-            latest_task,
-            tasks_key,
-            return_url,
+        return DMContext(
+            message_text=message_text,
+            channel_id=channel_id,
+            agent_id=agent_id,
+            org_id=org_id,
+            return_url=return_url,
+            standard_msg=standard_msg,
+            tasks_key=redis_keys.channel_tasks_prefix + channel_id,
+            dm_meta_key=redis_keys.channel_meta_prefix + channel_id,
         )
 
-    def _send_message_to_agent(
-        self,
-        agent: Integration,
-        message_text: str,
-        channel_id: str,
-        task_id: Optional[str],
-        standard_msg: TelexStandardFormatModel,
-        tasks_key: str,
-        debug_mode: int,
-        return_url: str,
-        org_id: str,
-    ) -> str:
+    def _create_rpc_request(self, agent: Integration, message: a2a.Message):
+        is_streaming_agent = agent.capabilities.streaming
+        is_streaming_agent = False  # for now prefer streaming
+
+        if is_streaming_agent:
+            return a2a.StreamMessageRequest(
+                id=uuid4().hex,
+                params=a2a.MessageSendParams(message=message),
+            )
+
+        return a2a.SendMessageRequest(
+            id=uuid4().hex,
+            params=a2a.MessageSendParams(message=message),
+        )
+
+    def _send_a2a_message_to_agent(self, dm_context: DMContext) -> str:
         """Send message to agent and handle response"""
         # Create A2A message
         message = a2a.Message(
             role="user",
-            parts=[a2a.TextPart(text=message_text)],
+            parts=[a2a.TextPart(text=dm_context.message_text)],
             messageId=uuid4().hex,
-            contextId=channel_id,
-            taskId=task_id,
+            contextId=dm_context.channel_id,
+            taskId=dm_context.task_id,
             metadata={
-                "telex_user_id": standard_msg.user_id,
-                "telex_channel_id": standard_msg.channel_id,
-                "org_id": standard_msg.org_id,
+                "telex_user_id": dm_context.standard_msg.user_id,
+                "telex_channel_id": dm_context.standard_msg.channel_id,
+                "org_id": dm_context.standard_msg.org_id,
             },
         )
 
-        if len(standard_msg.media) > 0:
-            for media in standard_msg.media:
+        if len(dm_context.standard_msg.media) > 0:
+            for media in dm_context.standard_msg.media:
                 file_part = a2a.FilePart(
                     file=a2a.FileContent(
                         uri=str(media.file_link),
@@ -246,73 +226,34 @@ class DMProcessor:
                 )
                 message.parts.append(file_part)
 
-            standard_msg.media = []
+            dm_context.standard_msg.media = []
 
-        # For now, let's prefer push notifications
-        is_streaming_agent = False # agent.capabilities.streaming
-        rpc_request = None
+        agent = dm_context.agent
+        rpc_request = self._create_rpc_request(agent, message)
 
-        if is_streaming_agent:
-            rpc_request = a2a.StreamMessageRequest(
-                id=uuid4().hex,
-                params=a2a.MessageSendParams(message=message),
-            )
-        else:
-            rpc_request = a2a.SendMessageRequest(
-                id=uuid4().hex,
-                params=a2a.MessageSendParams(message=message),
+        if not agent.capabilities:
+            return self._handle_blocking_agent(
+                dm_context=dm_context, rpc_request=rpc_request
             )
 
-        log.info("Agent capabilities", agent_capailities=agent.capabilities)
-        # Handle push notifications if supported
-        if agent.capabilities and agent.capabilities.pushNotifications:
+        if agent.capabilities.pushNotifications:
             return self._handle_push_notification_agent(
-                agent,
-                rpc_request,
-                channel_id,
-                standard_msg,
-                tasks_key,
-                debug_mode,
-                return_url,
-                org_id,
+                dm_context=dm_context, rpc_request=rpc_request
             )
-        if agent.capabilities and agent.capabilities.streaming:
+        elif agent.capabilities.streaming:
             return self._handle_streaming_agent(
-                agent,
-                rpc_request,
-                channel_id,
-                standard_msg,
-                tasks_key,
-                debug_mode,
-                return_url,
-                org_id,
+                dm_context=dm_context, rpc_request=rpc_request
             )
-        return self._handle_blocking_agent(
-            agent,
-            rpc_request,
-            channel_id,
-            standard_msg,
-            tasks_key,
-            debug_mode,
-            return_url,
-            org_id,
-        )
 
     def _handle_streaming_agent(
-        self,
-        agent: Integration,
-        rpc_request: a2a.SendMessageRequest,
-        channel_id: str,
-        standard_msg: TelexStandardFormatModel,
-        tasks_key: str,
-        debug_mode: int,
-        return_url: str,
-        org_id: str,
+        self, dm_context: DMContext, rpc_request: a2a.SendMessageRequest
     ) -> str:
-        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
+        LoggingManager.agent_log_entry(
+            dm_context.channel_id, "REQUEST", rpc_request.model_dump()
+        )
 
         with self.http_client.post(
-            agent.base_url, json=rpc_request.model_dump(), stream=True
+            dm_context.agent.base_url, json=rpc_request.model_dump(), stream=True
         ) as res:
             content_type = res.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
@@ -333,7 +274,7 @@ class DMProcessor:
                         standard_msg = (
                             self.response_manager.extract_media_and_text_parts(
                                 message_parts=a2a_response.result.parts,
-                                standard_msg=standard_msg
+                                standard_msg=standard_msg,
                             )
                         )
 
@@ -341,23 +282,19 @@ class DMProcessor:
         logger.error("No valid data received from stream")
 
     def _handle_push_notification_agent(
-        self,
-        agent,
-        rpc_request: a2a.SendMessageRequest,
-        channel_id: str,
-        standard_msg: TelexStandardFormatModel,
-        tasks_key: str,
-        debug_mode: int,
-        return_url: str,
-        org_id: str,
+        self, dm_context: DMContext, rpc_request: a2a.SendMessageRequest
     ) -> str:
         """Handle agent with push notification support"""
         # Configure push notifications
-        push_notification_url = URLManager.get_webhook_url(self.config.app_env, channel_id)
+        push_notification_url = URLManager.get_webhook_url(
+            self.config.app_env, dm_context.channel_id
+        )
 
         # Get API key
         api_key_obj = self.db_service.fetch_single_row(
-            query=queries.fetch_api_key, model_class=None, params=(channel_id,)
+            query=queries.fetch_api_key,
+            model_class=None,
+            params=(dm_context.channel_id,),
         )
         api_key = api_key_obj.get("agent_api_key") if api_key_obj else None
 
@@ -375,79 +312,66 @@ class DMProcessor:
         )
         rpc_request.params.configuration = configuration
 
-        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump(), agent)
+        LoggingManager.agent_log_entry(
+            dm_context.channel_id, "REQUEST", rpc_request.model_dump(), dm_context.agent
+        )
 
         # Send request
-        res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
+        res = self.http_client.post(
+            dm_context.agent.base_url, json=rpc_request.model_dump()
+        )
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
         LoggingManager.agent_log_entry(
-            channel_id, "IMMEDIATE RESPONSE", a2a_response.model_dump(), agent
+            dm_context.channel_id,
+            "IMMEDIATE RESPONSE",
+            a2a_response.model_dump(),
+            dm_context.agent,
         )
 
         if hasattr(a2a_response, "result") and a2a_response.result:
-            self.response_manager.handle_send_message_success_response(
-                a2a_response,
-                standard_msg,
-                None,
-                tasks_key,
-                debug_mode,
-                agent,
-                return_url,
-                channel_id,
-                org_id,
-                True,
-            )
+            self.response_manager.handle_send_message_success_response(dm_context)
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             self.response_manager.handle_send_message_error_response(
-                a2a_response, standard_msg, None, tasks_key
+                dm_context, a2a_response
             )
 
         return "Finished sending message, expecting push notification response"
 
     def _handle_blocking_agent(
-        self,
-        agent: Integration,
-        rpc_request: a2a.SendMessageRequest,
-        channel_id: str,
-        standard_msg: TelexStandardFormatModel,
-        tasks_key: str,
-        debug_mode: int,
-        return_url: str,
-        org_id: str,
+        self, dm_context: DMContext, rpc_request: a2a.SendMessageRequest
     ) -> str:
         """Handle agent without push notification support (blocking)"""
         # Send request
-        LoggingManager.agent_log_entry(channel_id, "REQUEST", rpc_request.model_dump())
-        res = self.http_client.post(agent.base_url, json=rpc_request.model_dump())
+        LoggingManager.agent_log_entry(
+            dm_context.channel_id, "REQUEST", rpc_request.model_dump()
+        )
+        res = self.http_client.post(
+            dm_context.agent.base_url, json=rpc_request.model_dump()
+        )
 
         # Log response
         try:
             response_data = res.json()
         except ValueError:
             response_data = res.text
-        LoggingManager.agent_log_entry(channel_id, "IMMEDIATE RESPONSE", response_data)
+        LoggingManager.agent_log_entry(
+            dm_context.channel_id, "IMMEDIATE RESPONSE", response_data
+        )
 
         # Parse response
         a2a_response = a2a.SendMessageResponse.model_validate_json(res.text)
 
         if hasattr(a2a_response, "result") and a2a_response.result:
             self.response_manager.handle_send_message_success_response(
+                dm_context,
                 a2a_response,
-                standard_msg,
-                None,
-                tasks_key,
-                debug_mode,
-                agent,
-                return_url,
-                channel_id,
-                org_id,
             )
 
         if hasattr(a2a_response, "error") and a2a_response.error:
             self.response_manager.handle_send_message_error_response(
-                a2a_response, standard_msg, None, tasks_key, return_url
+                dm_context, a2a_response
             )
 
         # Send response

@@ -31,8 +31,8 @@ class TelexAgent(BaseModel):
 
     def model_post_init(self, _):
         if not self.system_prompt:
-            description = f"You can do: {self.description}. " if self.description else ""
-            self.system_prompt = f"Your name is {self.name}. {description} You are a helpful assistant."
+            description = f"You can do: {self.description}. " if self.description else "You are a helpful assistant."
+            self.system_prompt = f"Your name is {self.name}. {description}"
 
 class Integration(QueryResult):
     id: str

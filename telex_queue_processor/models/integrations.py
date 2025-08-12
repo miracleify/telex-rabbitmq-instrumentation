@@ -24,13 +24,15 @@ class OrganisationChannel(BaseModel):
 class TelexAgent(BaseModel):
     id: str
     name: str
+    description: Optional[str] = None
     system_prompt: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
     def model_post_init(self, _):
         if not self.system_prompt:
-            self.system_prompt = f"Your name is {self.name}. You are a helpful assistant."
+            description = f"You can do: {self.description}. " if self.description else ""
+            self.system_prompt = f"Your name is {self.name}. {description} You are a helpful assistant."
 
 class Integration(QueryResult):
     id: str

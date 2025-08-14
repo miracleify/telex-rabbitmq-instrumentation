@@ -10,7 +10,7 @@ from telex_queue_processor.models.integrations import (
     DMTask,
 )
 import telex_queue_processor.models.a2a as a2a
-from telex_queue_processor.features.agent_communication.workflow_tree import (
+from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus

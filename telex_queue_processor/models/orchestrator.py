@@ -2,15 +2,25 @@
 @file telex_queue_processor/models/orchestrator.py
 """
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from enum import Enum
-from typing import Literal, Any
+from typing import Literal, Any, Union
 
-from sqlmodel import Session, SQLModel, Column, Field as SQLModelField, JSON, DateTime, Text
+from sqlmodel import (
+    Session,
+    SQLModel,
+    Column,
+    Field as SQLModelField,
+    JSON,
+    DateTime,
+    Text,
+)
 from typing import Optional, Any
 from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
+from telex_queue_processor.config.app_config import config
+
 
 class ResponseMode(str, Enum):
     streaming = "streaming"
@@ -18,12 +28,19 @@ class ResponseMode(str, Enum):
     polling = "polling"
 
 
-class Connection(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True, )
+class ConnectionObject(BaseModel):
+    node: str
+    type: str = "main"
+    index: int = 0
 
-    from_: str = Field(alias="from")
-    to: str
-    condition: Literal["success", "failure"]
+
+class Connection(BaseModel):
+    main: list[list[ConnectionObject]]
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        serialize_by_alias=True,
+    )
 
 
 class Agent(BaseModel):
@@ -39,18 +56,92 @@ class Agent(BaseModel):
 
 
 class WorkflowSettings(BaseModel):
+    executionOrder: str = "v1"
+
     model_config = ConfigDict(extra="allow")
+
+
+class BaseParamsModel(BaseModel):
+    options: dict[str, Any] = dict()
+    model_config = ConfigDict(extra="allow")
+
+
+class LangchainOpenAIModelId(BaseModel):
+    value: str
+    mode: Optional[str]
+
+
+class LangchainOpenAIMessage(BaseModel):
+    content: str
+    role: Optional[str] = None
+
+
+class LangchainOpenAIMessages(BaseModel):
+    values: list[LangchainOpenAIMessage]
+
+    @model_validator(mode="after")
+    def remove_templated_messages(self) -> "LangchainOpenAIMessages":
+        self.values = [
+            m
+            for m in self.values
+            if not (
+                isinstance(m.content, str)
+                and m.content.strip().startswith("={{")
+                and "$json.message.content" in m.content
+            )
+        ]
+        return self
+
+
+class LangchainOpenAIParams(BaseParamsModel):
+    modelId: LangchainOpenAIModelId
+    messages: LangchainOpenAIMessages
+
+
+WorkflowNodeParameters = Union[LangchainOpenAIParams, BaseParamsModel]
+
+
+class WorkflowNode(BaseModel):
+    id: str
+    name: str
+    webhookId: Optional[str] = None
+    type: str
+    url: Optional[str] = None
+    typeVersion: float
+    parameters: WorkflowNodeParameters
+    children: Optional[list["WorkflowNode"]] = list()
+    a2a_id: Optional[str] = None
+
+    is_trigger_node: bool = False
+    is_n8n_llm_node: bool = False
+
+    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
+
+    def model_post_init(self, _):
+        if self.type in self._trigger_nodes:
+            self.is_trigger_node = True
+
+        if self.type == "@n8n/n8n-nodes-langchain.chatTrigger":
+            self.url = "https://agents.telex.im/telex-ai"
+
+            if config.is_staging:
+                self.a2a_id = ""
+            elif config.is_production:
+                self.a2a_id = ""
+        elif self.type == "@n8n/n8n-nodes-langchain.openAi":
+            self.is_n8n_llm_node = True
 
 
 class Workflow(BaseModel):
     id: str
     name: str
+    nodes: list[WorkflowNode]
+    connections: dict[str, Connection]
+    settings: WorkflowSettings
+    active: bool = False
     tags: Optional[list[str]] = list()
     meta: Optional[dict[str, Any]] = dict()
     description: Optional[str] = None
-    agents: list[Agent]
-    connections: list[Connection]
-    settings: WorkflowSettings
 
 
 class WorkflowExecutionStatus(str, Enum):
@@ -70,10 +161,7 @@ class StepExecutionStatus(str, Enum):
 class WorkflowExecution(SQLModel, table=True):
     __tablename__ = "workflow_executions"
 
-    id: str = SQLModelField(
-        default_factory=lambda: str(uuid4()),
-        primary_key=True
-    )
+    id: str = SQLModelField(default_factory=lambda: str(uuid4()), primary_key=True)
 
     workflow_id: str = SQLModelField(
         index=True,
@@ -87,76 +175,53 @@ class WorkflowExecution(SQLModel, table=True):
         default=WorkflowExecutionStatus.pending
     )
 
-    current_step_id: Optional[str] = SQLModelField(
-        default=None
-    )
+    current_step_id: Optional[str] = SQLModelField(default=None)
 
-    a2a_task_id: Optional[str] = SQLModelField(
-        default=None,
-        index=True
-    )
+    a2a_task_id: Optional[str] = SQLModelField(default=None, index=True)
 
     context: dict[str, Any] = SQLModelField(
-        default_factory=dict,
-        sa_column=Column(JSON)
+        default_factory=dict, sa_column=Column(JSON)
     )
 
     created_at: datetime = SQLModelField(
-        default_factory=lambda: datetime.now(timezone.utc),
-        sa_column=Column(DateTime)
+        default_factory=lambda: datetime.now(timezone.utc), sa_column=Column(DateTime)
     )
 
     completed_at: Optional[datetime] = SQLModelField(
-        default=None,
-        sa_column=Column(DateTime)
+        default=None, sa_column=Column(DateTime)
     )
 
-    error_message: Optional[str] = SQLModelField(
-        default=None,
-        sa_column=Column(Text)
-    )
+    error_message: Optional[str] = SQLModelField(default=None, sa_column=Column(Text))
 
 
 class StepExecution(SQLModel, table=True):
     __tablename__ = "step_executions"
 
-    id: str = SQLModelField(
-        default_factory=lambda: str(uuid4()),
-        primary_key=True
-    )
+    id: str = SQLModelField(default_factory=lambda: str(uuid4()), primary_key=True)
 
     workflow_execution_id: str = SQLModelField(
-        foreign_key="workflow_executions.id",
-        index=True
+        foreign_key="workflow_executions.id", index=True
     )
 
     agent_id: str = SQLModelField(index=True)
 
-    a2a_task_id: Optional[str] = SQLModelField(
-        default=None,
-        index=True
-    )
+    a2a_task_id: Optional[str] = SQLModelField(default=None, index=True)
 
     status: StepExecutionStatus = SQLModelField(default=StepExecutionStatus.pending)
 
     retry_count: int = SQLModelField(default=0)
 
     output_data: Optional[dict[str, Any]] = SQLModelField(
-        default=None,
-        sa_column=Column(JSON)
+        default=None, sa_column=Column(JSON)
     )
 
     created_at: datetime = SQLModelField(
-        default_factory=datetime.now(timezone.utc),
-        sa_column=Column(DateTime)
+        default_factory=datetime.now(timezone.utc), sa_column=Column(DateTime)
     )
 
     completed_at: Optional[datetime] = SQLModelField(
-        default=None,
-        sa_column=Column(DateTime)
+        default=None, sa_column=Column(DateTime)
     )
 
-    error_message: Optional[str] = SQLModelField(
-        default=None,
-        sa_column=Column(Text)
-    )
+    error_message: Optional[str] = SQLModelField(default=None, sa_column=Column(Text))
+

@@ -1,0 +1,86 @@
+from typing import Optional
+from telex_queue_processor.models.orchestrator import Workflow, Agent, WorkflowNode, Connection
+
+class AgentNode:
+    def __init__(self, agent: Agent):
+        self.agent = agent
+        self.children: list["AgentNode"] = []
+
+    @property
+    def id(self) -> str:
+        return self.agent.id
+
+    def add_child(self, child: "AgentNode"):
+        self.children.append(child)
+
+
+class WorkflowTree:
+    def __init__(self, workflow: Workflow, current_node_name: Optional[str] = None):
+        self.current_node_name = current_node_name
+        self.workflow = Workflow.model_validate(workflow)
+        self.roots: list[WorkflowNode] = []
+        self._build_tree()
+
+    def _build_tree(self):
+        for node in self.workflow.nodes:
+            if node.is_trigger_node:
+                tree = self._walk_tree(node)
+                self.roots.append(tree)
+
+    def _walk_tree(self, root_node: WorkflowNode):
+        name = root_node.name
+        connection: Connection = self.workflow.connections.get(name)
+
+        if connection:
+            try:
+                main_1st_elem = connection.main[0][0]
+                next_node_name = main_1st_elem.node
+
+                root_node.children = [node for node in self.workflow.nodes if node.name == next_node_name]
+
+                for node in root_node.children:
+                    self._walk_tree(node)
+
+                return root_node
+
+            except IndexError:
+                print('cannot go further in iteration')
+
+    @property
+    def current_node(self) -> WorkflowNode:
+        return next(
+            (node for node in self.workflow.nodes if node.name == self.current_node_name), 
+            None
+        )
+    
+    @property
+    def root_node(self) -> WorkflowNode:
+        """Returns the single root agent."""
+        return self.roots[0]
+
+        
+    def _recursive_print(self, node: WorkflowNode, level=0) -> list[str]:
+        padding = "" if level == 0 else "\n" + " " * level
+        lines = [padding, node.name]
+        for child_node in node.children:
+            lines.extend(self._recursive_print(child_node, level+1))
+        return lines
+        
+    @property
+    def tree_represetation(self):
+        repr = []
+        for root in self.roots:
+            repr.extend(self._recursive_print(root))
+
+        return "".join(repr)
+
+    def __str__(self):
+        return self.tree_represetation
+
+if __name__ == "__main__":
+    from telex_queue_processor.features.agent_communication.misc import n8n_native_format
+    from telex_queue_processor.models.orchestrator import Workflow
+
+    workflow = Workflow(**n8n_native_format)
+    workflow_tree = WorkflowTree(workflow)
+ 

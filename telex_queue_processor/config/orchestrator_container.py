@@ -15,7 +15,7 @@ from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.features.agent_communication.orchestrator_executor_service import OrchestratorExecutorService
-
+from telex_queue_processor.services.llm_service import LLMService
 
 class OrchestratorServiceContainer:
     def __init__(self, config: AppConfig):
@@ -26,6 +26,7 @@ class OrchestratorServiceContainer:
         self._response_manager = None
         self._pika_service = None
         self._orchestrator_executor_service = None
+        self._llm_service = None
 
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -66,11 +67,20 @@ class OrchestratorServiceContainer:
     def get_current_time(self) -> datetime:
         return datetime.now()
     
+    def get_llm_service(self) -> LLMService:
+        """
+        Get the LLM Service
+        """
+        if self._llm_service is None:
+            self._llm_service = LLMService(config=self.config)
+        return self._llm_service
+    
     def get_orchestrator_executor_service(self) -> OrchestratorExecutorService:
         if self._orchestrator_executor_service is None:
             self._orchestrator_executor_service = OrchestratorExecutorService(
                 http_client=self.get_http_client(),
                 db_service=self.get_database_service(),
+                llm_service=self.get_llm_service(),
                 response_manager=self.get_response_manager(),
                 pika_service=self.get_pika_service(),
                 config=self.config,

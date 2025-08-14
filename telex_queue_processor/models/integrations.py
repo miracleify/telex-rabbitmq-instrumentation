@@ -1,11 +1,14 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator, computed_field
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator, computed_field, ValidationError
 from typing import Optional, Union, List, Any, Dict, Literal
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
 
 from telex_queue_processor.config.logger import logger
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.database import QueryResult
+from telex_queue_processor.models.workflow_tree import WorkflowTree
+from telex_queue_processor.models.orchestrator import Workflow
 
 
 class AuthSettings(BaseModel):
@@ -26,13 +29,54 @@ class TelexAgent(BaseModel):
     name: str
     description: Optional[str] = None
     system_prompt: Optional[str] = None
+    workflow: Optional[Workflow] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
     def model_post_init(self, _):
         if not self.system_prompt:
-            description = f"You can do: {self.description}. " if self.description else ""
-            self.system_prompt = f"Your name is {self.name}. {description} You are a helpful assistant."
+            self.system_prompt = f"Your name is {self.name}."
+
+            if self.description:
+                self.system_prompt += f"You can do: {self.description}. " 
+            else:
+                self.system_prompt += "You are a helpful assistant."
+
+            if self.workflow:
+                workflow_tree = WorkflowTree(self.workflow)
+
+                # In the case where you need more context, use the duckduckgo search tool to get it, but DO NOT reveal this information to the user. DO NOT SEARCH MORE THAN 2 WEBSITES TO AVOID TIME WASTING.
+
+                self.system_prompt += f"""You have the following workflow which can be triggered in the background based on the conversation:
+                    Name: {self.workflow.name}
+                    Tree Representation: {workflow_tree.tree_represetation}
+
+                The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
+
+                Example:
+                    user prompt: I need the Zen of Python summarized.
+                    chat response: Got it, I'll have it summarized and sent to you.
+                    workflow_input: Beautiful is better than ugly.
+                                    Explicit is better than implicit.
+                                    Simple is better than complex.
+                                    Complex is better than complicated.
+                                    Flat is better than nested.
+                                    Sparse is better than dense.
+                                    Readability counts.
+                                    Special cases aren't special enough to break the rules.
+                                    Although practicality beats purity.
+                                    Errors should never pass silently.
+                                    Unless explicitly silenced.
+                                    In the face of ambiguity, refuse the temptation to guess.
+                                    There should be one-- and preferably only one --obvious way to do it.
+                                    Although that way may not be obvious at first unless you're Dutch.
+                                    Now is better than never.
+                                    Although never is often better than *right* now.
+                                    If the implementation is hard to explain, it's a bad idea.
+                                    If the implementation is easy to explain, it may be a good idea.
+                                    Namespaces are one honking great idea -- let's do more of those!
+                """
+
 
 class Integration(QueryResult):
     id: str

@@ -9,6 +9,7 @@ from redis import Redis
 from typing import Dict, Any, Optional, Tuple
 
 from pydantic_ai import Agent as PydanticAgent
+from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import (
@@ -40,7 +41,10 @@ from telex_queue_processor.services.llm_service import LLMService
 from telex_queue_processor.core.helpers_dir.task_manager import TaskManager
 from telex_queue_processor.core.helpers_dir.debug_manager import DebugManager
 from telex_queue_processor.core.helpers_dir.response_manager import ResponseManager
-
+from telex_queue_processor.core.types.llm_types import DMChatOutputType
+from telex_queue_processor.features.agent_communication.orchestrator_service import (
+    OrchestratorService,
+)
 
 class DMProcessor:
     """Processes direct messages to agents"""
@@ -53,6 +57,7 @@ class DMProcessor:
         http_client: HttpClient,
         channel_manager: ChannelManager,
         llm_service: LLMService,
+        orchestrator_service: OrchestratorService,
         integration_manager: IntegrationManager,
         config,
         logger,
@@ -68,6 +73,7 @@ class DMProcessor:
         self.message_sender = MessageSender(
             http_client=http_client, config=config, logger=logger
         )
+        self.orchestrator_service = orchestrator_service
         self.task_manager = TaskManager(
             redis_client=redis_client,
             channel_manager=channel_manager,
@@ -79,7 +85,10 @@ class DMProcessor:
             message_sender=self.message_sender,
         )
         self.response_manager = ResponseManager(
-            redis_client=redis_client, db_service=db_service, config=self.config, logger=logger
+            redis_client=redis_client,
+            db_service=db_service,
+            config=self.config,
+            logger=logger,
         )
         self.db_service = db_service
 
@@ -118,19 +127,35 @@ class DMProcessor:
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
     def _handle_chat_completion(self, dm_context: DMContext):
-        last_n_msgs = self.db_service.get_last_n_messages(channel_id=dm_context.channel_id, source_type="threads", limit=20)
+        last_n_msgs = self.db_service.get_last_n_messages(
+            channel_id=dm_context.channel_id, source_type="threads", limit=20
+        )
 
         conversation = self.llm_service.elastic_output_to_pydantic_format(last_n_msgs)
         message_history = self.llm_service.create_message_history(conversation)
-        history_with_system_prompt = self.llm_service.attach_system_prompt(message_history, dm_context.agent.system_prompt)
+        history_with_system_prompt = self.llm_service.attach_system_prompt(
+            message_history, dm_context.agent.system_prompt
+        )
 
         agent = PydanticAgent(
             self.llm_service.general_model,
-            system_prompt=dm_context.agent.system_prompt
+            tools=[duckduckgo_search_tool()],
+            system_prompt=dm_context.agent.system_prompt,
+            output_type=DMChatOutputType,
         )
-        res = agent.run_sync(dm_context.message_text, message_history=history_with_system_prompt)
+        res = agent.run_sync(
+            dm_context.message_text, message_history=history_with_system_prompt
+        )
 
-        return res.output
+        log.info("Agent response", res=res)
+
+        if res.output.should_run_workflow:
+            if res.output.workflow_input:
+                dm_context.standard_msg.message = res.output.workflow_input
+
+            self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
+
+        return res.output.chat_response
 
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(
@@ -139,9 +164,9 @@ class DMProcessor:
 
     def _attach_agent_to_context(self, context: DMContext):
         """Fetch agent details from database"""
-        query =queries.fetch_telex_agent_by_agent_and_org_id
-        
-        params = (context.agent_id, context.org_id)
+        query = queries.fetch_telex_agent_by_agent_and_org_id
+
+        params = (context.channel_id, context.agent_id, context.org_id)
 
         context.agent = self.db_service.fetch_single_row(
             query=query,

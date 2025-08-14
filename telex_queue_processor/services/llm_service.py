@@ -1,4 +1,5 @@
 from typing import Any
+from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
 
@@ -10,6 +11,8 @@ from pydantic_ai.messages import (
     SystemPromptPart,
 )
 
+from telex_queue_processor.models.orchestrator import LangchainOpenAIMessage
+from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.config.app_config import AppConfig
 
 
@@ -64,3 +67,23 @@ class LLMService:
         conversation_history.insert(0, ModelRequest(parts=[SystemPromptPart(content=system_prompt)]))
 
         return conversation_history
+    
+    def message_model(self, *, model: str, existing_messages: list[LangchainOpenAIMessage], message: str):
+
+        system_prompt = ""
+
+        first_existing_msg = LangchainOpenAIMessage(role="system", content="You are a helpful assistant")
+
+        try:
+            first_existing_msg = existing_messages[0]
+        except IndexError:
+            pass
+
+        if first_existing_msg.role == "system":
+            system_prompt = first_existing_msg.content
+
+        agent = PydanticAgent(self.general_model, system_prompt=system_prompt)
+
+        result = agent.run_sync(message)
+
+        return result.output

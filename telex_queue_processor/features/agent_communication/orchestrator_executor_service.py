@@ -17,13 +17,14 @@ from telex_queue_processor.models.orchestrator import (
     WorkflowExecution,
     WorkflowExecutionStatus,
 )
-from telex_queue_processor.features.agent_communication.workflow_tree import (
+from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 from telex_queue_processor.queries.workflows import queue_pending_scheduled_tasks
+from telex_queue_processor.services.llm_service import LLMService
 
 
 class OrchestratorExecutorService:
@@ -33,6 +34,7 @@ class OrchestratorExecutorService:
         http_client: HttpClient,
         db_service: DatabaseService,
         response_manager: ResponseManager,
+        llm_service: LLMService,
         pika_service: PikaService,
         config: AppConfig,
         logger,
@@ -41,6 +43,7 @@ class OrchestratorExecutorService:
         self.db_service = db_service
         self.response_manager = response_manager
         self.config = config
+        self.llm_service = llm_service
         self.pika_service = pika_service
         self.logger = logger
 
@@ -112,15 +115,47 @@ class OrchestratorExecutorService:
 
             session.commit()
 
-        workflow_tree = WorkflowTree(workflow, current_agent_id=current_step_id)
-        current_agent = workflow_tree.current_agent
+        workflow_tree = WorkflowTree(workflow, current_node_name=current_step_id)
+        current_node = workflow_tree.current_node
 
         log.info(
-            "Current agent resolved",
-            agent_id=current_agent.id,
-            agent_name=current_agent.name,
-            agent_url=current_agent.url,
+            "Current node resolved",
+            node_id=current_node.id,
+            node_name=current_node.name,
+            node_url=current_node.url,
         )
+
+        llm_output = ""
+
+        while True:
+            if not current_node.is_n8n_llm_node:
+                if current_node.children:
+                    current_node = current_node.children[0]
+                else:
+                    break
+            else:
+                model = current_node.parameters.modelId.value
+                existing_messages = current_node.parameters.messages.values
+
+                llm_output = self.llm_service.message_model(
+                    model=model,
+                    existing_messages=existing_messages,
+                    message=llm_output if llm_output else standard_msg.message,
+                )
+
+                if not current_node.children:
+                    break
+
+                current_node = current_node.children[0]
+
+        if llm_output:
+            standard_msg.message = llm_output
+            self.response_manager.message_sender.send_to_dm_channel(standard_msg)
+
+
+    def legacy_workflow_step_execution(
+        self, task_id, execution_id, current_node, workflow, workflow_tree
+    ):
 
         parts = self.extract_to_a2a_parts(standard_msg)
         log.info("Extracted message parts", parts_count=len(parts))
@@ -143,9 +178,9 @@ class OrchestratorExecutorService:
         log.info("Constructed webhook URL", webhook_url=webhook_url)
 
         api_key_fetch = self.db_service.fetch_single_row(
-            fetch_api_key_from_agent_id, params=(current_agent.id,)
+            fetch_api_key_from_agent_id, params=(current_node.id,)
         )
-        log.info("Fetched API key for agent", agent_id=current_agent.id)
+        log.info("Fetched API key for agent", agent_id=current_node.id)
 
         send_msg_obj = a2a.SendMessageRequest(
             params=a2a.MessageSendParams(
@@ -168,12 +203,12 @@ class OrchestratorExecutorService:
             channel_id=standard_msg.channel_id,
             label="request",
             execution_id=execution_id,
-            agent=current_agent,
+            agent=current_node,
             data=send_msg_obj,
         )
 
-        log.info("Sending message to agent", url=current_agent.url)
-        res = self.http_client.post(current_agent.url, json=send_msg_obj.model_dump())
+        log.info("Sending message to agent", url=current_node.url)
+        res = self.http_client.post(current_node.url, json=send_msg_obj.model_dump())
 
         if res.ok:
             log.info("Agent responded successfully", status_code=res.status_code)
@@ -184,7 +219,7 @@ class OrchestratorExecutorService:
                 channel_id=standard_msg.channel_id,
                 label="immediate response",
                 execution_id=execution_id,
-                agent=current_agent,
+                agent=current_node,
                 data=a2a_response,
             )
 
@@ -241,11 +276,11 @@ class OrchestratorExecutorService:
                     )
 
             standard_msg.user_id = ""
-            standard_msg.agent_id = current_agent.id
-            standard_msg.agent_name = current_agent.name
+            standard_msg.agent_id = current_node.id
+            standard_msg.agent_name = current_node.name
 
             self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
-            log.info("Message sent to Telex channel", agent=current_agent.name)
+            log.info("Message sent to Telex channel", agent=current_node.name)
 
         else:
             log.warning(

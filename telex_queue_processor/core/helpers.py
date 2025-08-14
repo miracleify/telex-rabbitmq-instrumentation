@@ -17,12 +17,12 @@ from pydantic import BaseModel
 from redis import Redis
 from telex_queue_processor.models.orchestrator import Agent
 from telex_queue_processor.config.structlogging import log
-from telex_queue_processor.features.agent_communication.workflow_tree import (
+from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
 
-from telex_queue_processor.interfaces.general_types import env_type
+from telex_queue_processor.core.types.general_types import env_type
 from telex_queue_processor.models.integrations import (
     Integration,
     AuthSettings,

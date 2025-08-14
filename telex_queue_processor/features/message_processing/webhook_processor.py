@@ -30,7 +30,7 @@ from telex_queue_processor.models.orchestrator import (
     WorkflowExecution,
     WorkflowExecutionStatus,
 )
-from telex_queue_processor.features.agent_communication.workflow_tree import (
+from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.core.database import DatabaseService

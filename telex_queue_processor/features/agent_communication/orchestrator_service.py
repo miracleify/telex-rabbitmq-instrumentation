@@ -15,7 +15,7 @@ from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
 from telex_queue_processor.config.structlogging import log
-from telex_queue_processor.features.agent_communication.workflow_tree import (
+from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
@@ -56,7 +56,7 @@ class OrchestratorService:
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,
                     org_id=standard_msg.org_id,
-                    current_step_id=workflow_tree.root_agent.id,
+                    current_step_id=workflow_tree.root_node.name,
                 )
 
                 session.add(workflow_execution)

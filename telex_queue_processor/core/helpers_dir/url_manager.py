@@ -2,7 +2,7 @@
 URL management and construction utilities
 """
 
-from telex_queue_processor.interfaces.general_types import env_type
+from telex_queue_processor.core.types.general_types import env_type
 from .helper_types import TargetURLType
 
 

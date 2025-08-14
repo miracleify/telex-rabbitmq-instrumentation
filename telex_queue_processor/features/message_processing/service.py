@@ -54,6 +54,7 @@ class MessageService:
             http_client=http_client,
             channel_manager=channel_manager,
             llm_service=llm_service,
+            orchestrator_service=orchestrator_service,
             integration_manager=integration_manager,
             config=config,
             logger=logger,

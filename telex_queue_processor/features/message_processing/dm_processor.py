@@ -10,6 +10,7 @@ from typing import Dict, Any, Optional, Tuple
 from greenletio import await_
 from asgiref.sync import async_to_sync
 
+from telex_queue_processor.services.async_service import run_async
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
@@ -179,11 +180,11 @@ class DMProcessor:
         )
 
 
-        async_to_sync(self._stream_agent_response(
+        run_async(self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,
-        ))()
+        ))
 
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(

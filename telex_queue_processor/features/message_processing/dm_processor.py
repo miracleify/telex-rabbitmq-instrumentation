@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple
 from greenletio import await_
+from asgiref.sync import async_to_sync
 
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
@@ -130,7 +131,6 @@ class DMProcessor:
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
         
 
-    @await_    
     async def _stream_agent_response(
         self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
     ):
@@ -179,11 +179,11 @@ class DMProcessor:
         )
 
 
-        self._stream_agent_response(
+        async_to_sync(self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,
-        )
+        ))()
 
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(

@@ -176,6 +176,6 @@ async def main():
     # async with service.session(channel):
     #     await service.send_message("I hate you babe", channel)
 
-if __name__ == "__main__":
-    import asyncio
-    asyncio.run(main())
+# if __name__ == "__main__":
+#     import asyncio
+#     asyncio.run(main())

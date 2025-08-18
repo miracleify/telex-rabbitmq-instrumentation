@@ -3,7 +3,6 @@ Direct Message Processor
 Handles processing of direct messages to agents
 """
 
-import asyncio
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis

@@ -1,12 +1,10 @@
-import threading
 import asyncio
 
 def run_async(coro):
-    result = None
-    def runner():
-        nonlocal result
-        result = asyncio.run(coro)
-    t = threading.Thread(target=runner)
-    t.start()
-    t.join()
-    return result
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio.set_event_loop(loop)
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+        asyncio.set_event_loop(None)

@@ -8,6 +8,7 @@ from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple
+from greenletio import await_
 
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
@@ -129,9 +130,8 @@ class DMProcessor:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
         
-    async def _handle_centrifugo_stream(self):
-        pass
 
+    @await_    
     async def _stream_agent_response(
         self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
     ):
@@ -179,12 +179,11 @@ class DMProcessor:
             # output_type=DMChatOutputType,
         )
 
-        asyncio.run(
-            self._stream_agent_response(
-                agent=agent,
-                dm_context=dm_context,
-                message_history=history_with_system_prompt,
-            )
+
+        self._stream_agent_response(
+            agent=agent,
+            dm_context=dm_context,
+            message_history=history_with_system_prompt,
         )
 
     def _set_as_dm_channel(self, dm_context: DMContext):

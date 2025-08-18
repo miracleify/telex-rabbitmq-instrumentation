@@ -761,6 +761,18 @@ wheels = [
 ]
 
 [[package]]
+name = "greenletio"
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "greenlet" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7e/be/bab6b8bacbc0ed8089deb38bc6dc947a67f7ca5be009dd5bbf4333e1a782/greenletio-0.11.0.tar.gz", hash = "sha256:5751773f859ee7c5a8745569af04b27532e2b8bdb170eb224193bebc32f38136", size = 29448 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/19/13/abbe5bf28eac052c17b6f1dbcd0daf5b6ce26e8f862ef6eacff636b7b77d/greenletio-0.11.0-py3-none-any.whl", hash = "sha256:314f6ac301aacca1c94f8d9ec9d509d98381643e7949cb33af9a14bfa0417b2e", size = 15193 },
+]
+
+[[package]]
 name = "griffe"
 version = "1.7.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2117,6 +2129,7 @@ dependencies = [
     { name = "eventlet" },
     { name = "flower" },
     { name = "greenlet" },
+    { name = "greenletio" },
     { name = "httpx" },
     { name = "humanize" },
     { name = "idna" },
@@ -2185,6 +2198,7 @@ requires-dist = [
     { name = "eventlet", specifier = "==0.39.0" },
     { name = "flower", specifier = "==2.0.1" },
     { name = "greenlet", specifier = "==3.1.1" },
+    { name = "greenletio", specifier = ">=0.11.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "humanize", specifier = "==4.12.1" },
     { name = "idna", specifier = "==3.10" },

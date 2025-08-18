@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Union
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
@@ -11,6 +11,7 @@ from pydantic_ai.messages import (
     SystemPromptPart,
 )
 
+from telex_queue_processor.core.types.llm_types import HistoryList
 from telex_queue_processor.models.orchestrator import LangchainOpenAIMessage
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.config.app_config import AppConfig
@@ -41,7 +42,7 @@ class LLMService:
 
         return final
 
-    def create_message_history(self, json_history):
+    def create_message_history(self, json_history) -> HistoryList:
         message_history = []
 
         for part in json_history:
@@ -63,7 +64,7 @@ class LLMService:
 
         return message_history
 
-    def attach_system_prompt(self, conversation_history, system_prompt: str):
+    def attach_system_prompt(self, conversation_history, system_prompt: str) -> HistoryList:
         conversation_history.insert(0, ModelRequest(parts=[SystemPromptPart(content=system_prompt)]))
 
         return conversation_history

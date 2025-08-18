@@ -22,6 +22,13 @@ class AppConfig(BaseSettings):
     database_password: str = Field(alias="DB_PASSWORD")
     workflows_db_url: str = Field(alias="WORKFLOWS_DB_URL")
 
+    # Centrifugo
+    centrifuge_url: str
+    centrifuge_api_key: str
+    centrifuge_ws_url: str = Field(alias="CENTRIFUGE_WEBSOCKET_URL") 
+    centrifuge_hmac_secret: str
+    centrifuge_generic_user_id: str = "bot-123"
+
     # Elasticsearch
     elastic_search_url: str = Field(alias="ES_URL")
     elastic_search_api_key: str = Field(alias="ES_API_KEY")

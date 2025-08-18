@@ -30,6 +30,7 @@ class TelexAgent(BaseModel):
     description: Optional[str] = None
     system_prompt: Optional[str] = None
     workflow: Optional[Workflow] = None
+    avatar_url: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -170,6 +171,7 @@ class TelexStandardFormatModel(BaseModel):
     org_id: Optional[str] = None
     thread_id: Optional[str] = None
     type: Optional[MessageType] = None
+    avatar_url: Optional[str] = None
     user_id: Optional[str] = None
     agent_id: Optional[str] = None
     reply: Optional[bool] = False

@@ -22,6 +22,7 @@ from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.helpers import ChannelManager
 from telex_queue_processor.services.sequential_processing import SequentialProcessing
 from telex_queue_processor.services.parallel_processing import ParallelProcessing
+from telex_queue_processor.services.centrifuge_service import CentrifugeService
 import telex_queue_processor.queries.integrations as queries
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.services.http_client import HttpClient
@@ -42,6 +43,7 @@ class ChannelProcessor:
         redis_client: Redis,
         db_service: DatabaseService,
         http_client: HttpClient,
+        centrifuge_service: CentrifugeService,
         sequential_processing_service: SequentialProcessing = None,
         parallel_processing_service: ParallelProcessing = None,
         orchestrator_service: OrchestratorService,
@@ -52,6 +54,7 @@ class ChannelProcessor:
         self.http_client = http_client
         self.db_service = db_service
         self.config = config
+        centrifuge_service=centrifuge_service,
         self.logger = logger
         self.response_manager = ResponseManager(
             redis_client=redis_client, config=config, db_service=db_service

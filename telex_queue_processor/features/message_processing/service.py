@@ -17,6 +17,7 @@ from telex_queue_processor.features.message_processing.webhook_processor import 
     WebhookProcessor,
 )
 from telex_queue_processor.services.redis import redis_keys
+from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
@@ -35,6 +36,7 @@ class MessageService:
         integration_manager: IntegrationManager,
         db_service: DatabaseService,
         orchestrator_service: OrchestratorService,
+        centrifuge_service: CentrifugeService,
         response_manager: ResponseManager,
         llm_service: LLMService,
         http_client,
@@ -46,6 +48,7 @@ class MessageService:
         self.http_client = http_client
         self.config = config
         self.logger = logger
+        self.centrifuge_service = centrifuge_service
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
@@ -53,6 +56,7 @@ class MessageService:
             db_service=db_service,
             http_client=http_client,
             channel_manager=channel_manager,
+            centrifuge_service=self.centrifuge_service,
             llm_service=llm_service,
             orchestrator_service=orchestrator_service,
             integration_manager=integration_manager,
@@ -63,6 +67,7 @@ class MessageService:
             redis_client=redis_client,
             http_client=http_client,
             db_service=db_service,
+            centrifuge_service=self.centrifuge_service,
             orchestrator_service=orchestrator_service,
             config=config,
             logger=logger,

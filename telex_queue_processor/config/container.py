@@ -22,6 +22,7 @@ from telex_queue_processor.features.agent_communication.orchestrator_service imp
 from telex_queue_processor.services.parallel_processing import ParallelProcessing
 from telex_queue_processor.services.sequential_processing import SequentialProcessing
 from telex_queue_processor.services.llm_service import LLMService
+from telex_queue_processor.services.centrifuge_service import CentrifugeService
 
 class ServiceContainer:
     """
@@ -52,6 +53,7 @@ class ServiceContainer:
         self._parallel_processing_service = None
         self._orchestrator_service = None
         self._llm_service = None
+        self._centrifuge_service = None
     
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -93,6 +95,15 @@ class ServiceContainer:
         if self._pika_service is None:
             self._pika_service = PikaService(self.config)
         return self._pika_service
+    
+    @lru_cache()
+    def get_centrifuge_service(self) -> CentrifugeService:
+        """
+        Get the centrifuge service
+        """
+        if self._centrifuge_service is None:
+            self._centrifuge_service = CentrifugeService(self.config)
+        return self._centrifuge_service
 
     def get_current_time(self) -> datetime:
         """
@@ -190,6 +201,7 @@ class ServiceContainer:
                 integration_manager=self.get_integration_manager(),
                 db_service=self.get_database_service(),
                 http_client=self.get_http_client(),
+                centrifuge_service=self.get_centrifuge_service(),
                 response_manager=self.get_response_manager_service(),
                 orchestrator_service=self.get_orchestrator_service(),
                 llm_service=self.get_llm_service(),

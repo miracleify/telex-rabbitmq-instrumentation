@@ -66,6 +66,9 @@ class DMContext(BaseContext):
         self.standard_msg.message = message_text
         self.message_text = message_text
 
+    def append_message(self, text: str):
+        self.standard_msg.message += text
+
 @dataclass(kw_only=True)
 class ResponseContext(BaseContext):
     a2a_response: a2a.SendMessageResponse

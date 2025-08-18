@@ -12,6 +12,7 @@ from centrifuge import (
     ConnectingContext,
     DisconnectedContext,
     ErrorContext,
+    Subscription,
     ServerSubscribedContext,
     ServerSubscribingContext,
     ServerUnsubscribedContext,
@@ -65,7 +66,7 @@ class CentrifugeService:
             use_protobuf=False,
             events=ClientEventLoggerHandler(),
         )
-        self.subscriptions: dict[str, any] = {} 
+        self.subscriptions: dict[str, Subscription] = {} 
 
     def _make_token(self, payload: dict) -> str:
         return jwt.encode(
@@ -106,7 +107,7 @@ class CentrifugeService:
         finally:
             await self.disconnect()
 
-    async def send_message(self, standard_msg: TelexStandardFormatModel):
+    async def send_dm_message(self, standard_msg: TelexStandardFormatModel):
         """Send a message using the current subscription."""
         sub = self.subscriptions.get(standard_msg.channel_id)
         if not sub:
@@ -114,12 +115,12 @@ class CentrifugeService:
 
         data = {
             "channel_id": standard_msg.channel_id,
-            "full_name": standard_msg.username,
-            "username": standard_msg.username,
+            "full_name": standard_msg.agent_name,
+            "username": standard_msg.agent_name,
             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "updated_at": "",
             "email": "agent",
-            "avatar_url": "https://media.telex.im/telexstagingbucket/public/file-uploads/a813d16c0b70651dac4916391fde797dee612336cf24a5e226a611d285383a11.png",
+            "avatar_url": standard_msg.avatar_url,
             "type": "message",
             "message": standard_msg.message,
             "thread_id": standard_msg.thread_id,
@@ -169,7 +170,7 @@ async def main():
     standard_msg = TelexStandardFormatModel(**data)
 
     await service.connect(channel)
-    await service.send_message(standard_msg)
+    await service.send_dm_message(standard_msg)
     await service.disconnect()
 
     # async with service.session(channel):

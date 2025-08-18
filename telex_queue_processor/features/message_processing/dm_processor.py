@@ -123,10 +123,7 @@ class DMProcessor:
             if debug_return.should_return_early:
                 return debug_return.early_return_message
 
-            chat_completion = self._handle_chat_completion(dm_context)
-            # dm_context.set_message(chat_completion)
-
-            # self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+            self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
@@ -146,12 +143,15 @@ class DMProcessor:
         )
 
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
-            await self.centrifuge_service.connect()
+            await self.centrifuge_service.connect(dm_context.channel_id)
 
-            async for stream_response in response.stream():
-                final_output = DMChatOutputType.model_validate(stream_response)
-                dm_context.set_message(final_output.chat_response)
-                self.centrifuge_service.send_message(dm_context.standard_msg)
+            async for stream_response in response.stream_text(delta=True):
+                # final_output = DMChatOutputType.model_validate(stream_response)
+                # dm_context.set_message(final_output.chat_response)
+                dm_context.set_message(stream_response)
+                await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
+
+            # print(response.new_messages())
 
             await self.centrifuge_service.disconnect()
 
@@ -174,9 +174,9 @@ class DMProcessor:
 
         agent = PydanticAgent(
             self.llm_service.general_model,
-            tools=[duckduckgo_search_tool()],
+            # tools=[duckduckgo_search_tool()],
             system_prompt=dm_context.agent.system_prompt,
-            output_type=DMChatOutputType,
+            # output_type=DMChatOutputType,
         )
 
         asyncio.run(
@@ -206,6 +206,9 @@ class DMProcessor:
 
         if not context.agent:
             raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
+        
+        context.standard_msg.agent_name = context.agent.name
+        context.standard_msg.avatar_url = context.agent.avatar_url
 
     def _create_dm_context(self, data: Dict[str, Any]) -> DMContext:
         """Create DM context from incoming data"""

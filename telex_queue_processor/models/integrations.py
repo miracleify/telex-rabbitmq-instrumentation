@@ -52,8 +52,10 @@ class TelexAgent(BaseModel):
                     Name: {self.workflow.name}
                     Tree Representation: {workflow_tree.tree_represetation}
 
-                The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
+                """
 
+                """
+                The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
                 Example:
                     user prompt: I need the Zen of Python summarized.
                     chat response: Got it, I'll have it summarized and sent to you.

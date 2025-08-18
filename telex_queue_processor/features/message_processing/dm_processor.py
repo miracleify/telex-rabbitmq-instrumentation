@@ -151,7 +151,9 @@ class DMProcessor:
             async for stream_response in response.stream():
                 final_output = DMChatOutputType.model_validate(stream_response)
                 dm_context.set_message(final_output.chat_response)
-                self.centrifuge_service.send_message()
+                self.centrifuge_service.send_message(dm_context.standard_msg)
+
+            await self.centrifuge_service.disconnect()
 
         if final_output.should_run_workflow:
             if final_output.workflow_input:

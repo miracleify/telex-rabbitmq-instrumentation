@@ -35,7 +35,7 @@ start_celery() {
     for worker in "${WORKERS[@]}"; do
         IFS=":" read -r name module concurrency queue <<< "$worker"
         echo "Starting $name Celery worker..."
-        setsid celery -A $module worker -P gevent -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
+        setsid celery -A $module worker -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
         PID=$!
         echo $PID > "$PID_DIR/celery_${name}_worker.pid"
         echo "Celery $name worker PID: $PID"

@@ -182,11 +182,15 @@ class DMProcessor:
         )
 
 
-        asyncio.run(self._stream_agent_response(
-            agent=agent,
-            dm_context=dm_context,
-            message_history=history_with_system_prompt,
-        ))
+        try:
+            asyncio.run(self._stream_agent_response(
+                agent=agent,
+                dm_context=dm_context,
+                message_history=history_with_system_prompt,
+            ))
+        except Exception as e:
+            log.error("An error occured", e=e)
+
 
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(

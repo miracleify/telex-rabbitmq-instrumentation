@@ -8,10 +8,7 @@ from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple
-from greenletio import await_
-from asgiref.sync import async_to_sync
 
-from telex_queue_processor.services.async_service import run_async
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 

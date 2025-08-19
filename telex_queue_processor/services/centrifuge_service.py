@@ -20,6 +20,7 @@ from centrifuge import (
     ServerJoinContext,
     ServerLeaveContext,
 )
+from centrifuge.exceptions import DuplicateSubscriptionError
 
 class ClientEventLoggerHandler(ClientEventHandler):
     """Check out comments of ClientEventHandler methods to see when they are called."""
@@ -88,11 +89,16 @@ class CentrifugeService:
         
         await self.client.connect()
 
-        sub = self.client.new_subscription(
-            channel,
-            get_token=self._get_subscription_token,
-        )
-        await sub.subscribe()
+        try:
+            sub = self.client.new_subscription(
+                channel,
+                get_token=self._get_subscription_token,
+            )
+            await sub.subscribe()
+        except DuplicateSubscriptionError:
+            sub: Subscription = self.client.get_subscription(channel, get_token=self._get_subscription_token)
+            await sub.subscribe()
+
         self.subscriptions[channel] = sub
         print(f"✅ Connected and subscribed to channel: {channel}")
         return sub

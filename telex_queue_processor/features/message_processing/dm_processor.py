@@ -141,7 +141,11 @@ class DMProcessor:
         )
 
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
-            await self.centrifuge_service.connect(dm_context.channel_id)
+            is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
+
+            if not(is_connected):
+                log.error("Could not connect to Centrifugo")
+                return
 
             async for stream_response in response.stream_text(delta=True):
                 # final_output = DMChatOutputType.model_validate(stream_response)

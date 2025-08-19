@@ -81,14 +81,28 @@ class CentrifugeService:
 
     async def _get_subscription_token(self, channel: str) -> str:
         return self._make_token({"sub": self.user_id, "channel": channel})
+    
+    def handle_final_sub(self, sub: Subscription, channel: str) -> bool:
+        if sub:
+            self.subscriptions[channel] = sub
+            print(f"✅ Connected and subscribed to channel: {channel}")
+            return True
+        
+        return False  
 
-    async def connect(self, channel: str):
-        """Connect to Centrifugo and subscribe to a channel."""
+
+    async def connect(self, channel: str) -> bool:
+        """
+        Connect to Centrifugo and subscribe to a channel.
+
+        Returns a boolean of connection state
+        """
+
+        await self.client.connect()
+
         if self.subscriptions.get(channel):
             return self.subscriptions.get(channel)
         
-        await self.client.connect()
-
         try:
             sub = self.client.new_subscription(
                 channel,
@@ -98,10 +112,10 @@ class CentrifugeService:
         except DuplicateSubscriptionError:
             sub: Subscription = self.client.get_subscription(channel)
             await sub.subscribe()
-
-        self.subscriptions[channel] = sub
-        print(f"✅ Connected and subscribed to channel: {channel}")
-        return sub
+        except:
+            await self.client.disconnect()
+        finally:
+            return self.handle_final_sub(sub, channel)
 
     @asynccontextmanager
     async def session(self, channel: str):

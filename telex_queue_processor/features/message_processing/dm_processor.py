@@ -98,7 +98,7 @@ class DMProcessor:
         )
         self.db_service = db_service
 
-    def process_direct_message(self, data: Dict[str, Any]) -> str:
+    async def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
 
@@ -123,7 +123,7 @@ class DMProcessor:
             if debug_return.should_return_early:
                 return debug_return.early_return_message
 
-            self._handle_chat_completion(dm_context)
+            await self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
@@ -141,23 +141,24 @@ class DMProcessor:
         )
 
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
-            is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
+            try:
+                is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
 
-            if not(is_connected):
-                log.error("Could not connect to Centrifugo")
-                return
+                if not(is_connected):
+                    log.error("Could not connect to Centrifugo")
+                    return
 
-            log.info("now streaming from agent")
-            async for stream_response in response.stream_text(delta=True):
-                # final_output = DMChatOutputType.model_validate(stream_response)
-                # dm_context.set_message(final_output.chat_response)
-                log.info("sending dm message")
-                dm_context.set_message(stream_response)
-                await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
+                log.info("now streaming from agent")
+                async for stream_response in response.stream_text(delta=True):
+                    # final_output = DMChatOutputType.model_validate(stream_response)
+                    # dm_context.set_message(final_output.chat_response)
+                    dm_context.set_message(stream_response)
+                    log.info("sending dm message")
+                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
 
-            # print(response.new_messages())
-
-            await self.centrifuge_service.disconnect()
+                # print(response.new_messages())
+            finally:
+                await self.centrifuge_service.disconnect()
 
         if final_output.should_run_workflow:
             if final_output.workflow_input:
@@ -165,7 +166,7 @@ class DMProcessor:
 
             self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
-    def _handle_chat_completion(self, dm_context: DMContext):
+    async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
             channel_id=dm_context.channel_id, source_type="threads", limit=20
         )
@@ -184,14 +185,11 @@ class DMProcessor:
         )
 
 
-        try:
-            asyncio.run(self._stream_agent_response(
-                agent=agent,
-                dm_context=dm_context,
-                message_history=history_with_system_prompt,
-            ))
-        except Exception as e:
-            log.error("An error occured", e=e)
+        await self._stream_agent_response(
+            agent=agent,
+            dm_context=dm_context,
+            message_history=history_with_system_prompt,
+        )
 
 
     def _set_as_dm_channel(self, dm_context: DMContext):

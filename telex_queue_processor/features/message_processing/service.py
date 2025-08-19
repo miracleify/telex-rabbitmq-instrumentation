@@ -3,6 +3,7 @@ Message Processing Service
 Coordinates different types of message processing (DM, Channel, Webhook)
 """
 
+import asyncio
 from typing import Dict, Any
 from redis import Redis
 
@@ -105,7 +106,12 @@ class MessageService:
             Success message
         """
         try:
-            return self.dm_processor.process_direct_message(data)
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                return loop.run_until_complete(self.dm_processor.process_direct_message(data))
+            finally:
+                loop.close()
 
         except Exception as e:
             self.logger.error(f"Error in process_direct_message: {e}")

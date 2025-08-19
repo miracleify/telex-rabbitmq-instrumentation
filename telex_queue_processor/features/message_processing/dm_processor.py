@@ -147,9 +147,11 @@ class DMProcessor:
                 log.error("Could not connect to Centrifugo")
                 return
 
+            log.info("now streaming from agent")
             async for stream_response in response.stream_text(delta=True):
                 # final_output = DMChatOutputType.model_validate(stream_response)
                 # dm_context.set_message(final_output.chat_response)
+                log.info("sending dm message")
                 dm_context.set_message(stream_response)
                 await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
 

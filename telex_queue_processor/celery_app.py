@@ -1,4 +1,4 @@
-from celery import Celery
+from aio_celery import Celery
 from datetime import timedelta
 
 from telex_queue_processor.config.app_config import AppConfig

@@ -3,6 +3,7 @@ Direct Message Processor
 Handles processing of direct messages to agents
 """
 
+import asyncio
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
@@ -180,7 +181,7 @@ class DMProcessor:
         )
 
 
-        run_async(self._stream_agent_response(
+        asyncio.run(self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,

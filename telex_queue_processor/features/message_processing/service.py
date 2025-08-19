@@ -7,6 +7,7 @@ import asyncio
 from typing import Dict, Any
 from redis import Redis
 
+from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.config.logger import logger
 from telex_queue_processor.shared.exceptions import MessageProcessingError
 from telex_queue_processor.features.message_processing.dm_processor import DMProcessor
@@ -110,6 +111,8 @@ class MessageService:
             asyncio.set_event_loop(loop)
             try:
                 return loop.run_until_complete(self.dm_processor.process_direct_message(data))
+            except Exception as e:
+                log.error("An error occured", error=e)
             finally:
                 loop.close()
 

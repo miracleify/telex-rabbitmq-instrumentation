@@ -96,7 +96,7 @@ class CentrifugeService:
             )
             await sub.subscribe()
         except DuplicateSubscriptionError:
-            sub: Subscription = self.client.get_subscription(channel, get_token=self._get_subscription_token)
+            sub: Subscription = self.client.get_subscription(channel)
             await sub.subscribe()
 
         self.subscriptions[channel] = sub

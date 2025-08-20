@@ -152,9 +152,12 @@ class DMProcessor:
                 async for stream_response in response.stream_text(delta=True):
                     # final_output = DMChatOutputType.model_validate(stream_response)
                     # dm_context.set_message(final_output.chat_response)
-                    dm_context.set_message(stream_response)
-                    log.info("sending dm message")
-                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
+                    text = str(stream_response)
+                    
+                    for char in text:
+                        dm_context.set_message(char)
+                        log.info(f"sending dm message char: {char!r}")
+                        await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
 
                 # print(response.new_messages())
             finally:

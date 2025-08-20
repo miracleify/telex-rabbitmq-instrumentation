@@ -141,7 +141,7 @@ class DMProcessor:
         )
 
         dm_context.standard_msg.state = "loading"
-        dm_context.standard_msg.message = f"{dm_context.agent.name} is thinking"
+        dm_context.standard_msg.message = f"<i>{dm_context.agent.name} is thinking...</i>"
 
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
         dm_context.standard_msg.state = ""

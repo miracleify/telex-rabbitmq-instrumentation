@@ -34,6 +34,7 @@ class AppConfig(BaseSettings):
     elastic_search_api_key: str = Field(alias="ES_API_KEY")
 
     # Gemini
+    gemini_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     gemini_model: str
     gemini_api_key: str
 

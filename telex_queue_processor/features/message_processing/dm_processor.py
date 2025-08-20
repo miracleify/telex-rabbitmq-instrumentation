@@ -162,6 +162,9 @@ class DMProcessor:
                     dm_context.set_message(text)
                     await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
 
+                dm_context.set_message("")
+                await self.centrifuge_service.send_dm_message(dm_context.standard_msg, is_final_message=True)
+
                 # print(response.new_messages())
             finally:
                 await self.centrifuge_service.disconnect()

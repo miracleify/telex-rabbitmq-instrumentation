@@ -128,7 +128,7 @@ class CentrifugeService:
         finally:
             await self.disconnect()
 
-    async def send_dm_message(self, standard_msg: TelexStandardFormatModel):
+    async def send_dm_message(self, standard_msg: TelexStandardFormatModel, is_final_message=False):
         """Send a message using the current subscription."""
         sub = self.subscriptions.get(standard_msg.channel_id)
         if not sub:
@@ -142,7 +142,7 @@ class CentrifugeService:
             "updated_at": "",
             "email": "agent",
             "avatar_url": standard_msg.avatar_url,
-            "type": "message",
+            "type": "end_stream" if is_final_message else "stream_chunk",
             "message": standard_msg.message,
             "thread_id": standard_msg.thread_id,
             "org_id": "",

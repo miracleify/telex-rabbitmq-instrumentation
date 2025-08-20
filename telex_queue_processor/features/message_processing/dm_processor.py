@@ -98,7 +98,7 @@ class DMProcessor:
         )
         self.db_service = db_service
 
-    async def process_direct_message(self, data: Dict[str, Any]) -> str:
+    def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
 
@@ -123,14 +123,14 @@ class DMProcessor:
             if debug_return.should_return_early:
                 return debug_return.early_return_message
 
-            await self._handle_chat_completion(dm_context)
+            self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
         
 
-    async def _stream_agent_response(
+    def _stream_agent_response(
         self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
     ):
         log.info("Agent response", res="result")
@@ -140,6 +140,11 @@ class DMProcessor:
             should_run_workflow=False
         )
 
+        response = agent.run_sync(dm_context.message_text, message_history=message_history)
+        dm_context.set_message(response.output)
+        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
+        '''
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
             try:
                 is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
@@ -152,6 +157,7 @@ class DMProcessor:
                 async for stream_response in response.stream_text(delta=True):
                     # final_output = DMChatOutputType.model_validate(stream_response)
                     # dm_context.set_message(final_output.chat_response)
+                    print(stream_response)
                     text = str(stream_response)
                     
                     # for char in text:
@@ -168,6 +174,8 @@ class DMProcessor:
                 # print(response.new_messages())
             finally:
                 await self.centrifuge_service.disconnect()
+        '''
+            
 
         if final_output.should_run_workflow:
             if final_output.workflow_input:
@@ -175,7 +183,7 @@ class DMProcessor:
 
             self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
-    async def _handle_chat_completion(self, dm_context: DMContext):
+    def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
             channel_id=dm_context.channel_id, source_type="threads", limit=20
         )
@@ -193,13 +201,11 @@ class DMProcessor:
             # output_type=DMChatOutputType,
         )
 
-
-        await self._stream_agent_response(
+        self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,
         )
-
 
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(

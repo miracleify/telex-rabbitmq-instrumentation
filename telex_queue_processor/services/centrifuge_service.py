@@ -137,7 +137,7 @@ class CentrifugeService:
             "channel_id": standard_msg.channel_id,
             "full_name": standard_msg.agent_name,
             "username": standard_msg.agent_name,
-            "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "created_at": str(datetime.now(timezone.utc)),
             "updated_at": "",
             "email": "agent",
             "avatar_url": standard_msg.avatar_url,

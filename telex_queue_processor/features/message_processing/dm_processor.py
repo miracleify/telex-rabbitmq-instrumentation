@@ -140,6 +140,12 @@ class DMProcessor:
             should_run_workflow=False
         )
 
+        dm_context.standard_msg.state = "loading"
+        dm_context.standard_msg.message = ""
+
+        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+        dm_context.standard_msg.state = ""
+
         response = agent.run_sync(dm_context.message_text, message_history=message_history)
         dm_context.set_message(response.output)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)

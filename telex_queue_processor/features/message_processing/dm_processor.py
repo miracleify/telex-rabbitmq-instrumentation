@@ -154,10 +154,13 @@ class DMProcessor:
                     # dm_context.set_message(final_output.chat_response)
                     text = str(stream_response)
                     
-                    for char in text:
-                        dm_context.set_message(char)
-                        log.info(f"sending dm message char: {char!r}")
-                        await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
+                    # for char in text:
+                    #     dm_context.set_message(char)
+                    #     log.info(f"sending dm message char: {char!r}")
+                    #     await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
+
+                    dm_context.set_message(text)
+                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
 
                 # print(response.new_messages())
             finally:

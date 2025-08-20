@@ -96,7 +96,7 @@ class MessageService:
             self.logger.error(f"Error in process_new_message: {e}")
             raise MessageProcessingError(f"Failed to process new message: {str(e)}")
 
-    def process_direct_message(self, data: Dict[str, Any]) -> str:
+    async def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
 
@@ -107,14 +107,7 @@ class MessageService:
             Success message
         """
         try:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            try:
-                return loop.run_until_complete(self.dm_processor.process_direct_message(data))
-            except Exception as e:
-                log.error("An error occured", error=e)
-            finally:
-                loop.close()
+            await self.dm_processor.process_direct_message(data)
 
         except Exception as e:
             self.logger.error(f"Error in process_direct_message: {e}")

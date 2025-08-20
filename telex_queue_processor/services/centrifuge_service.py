@@ -20,6 +20,7 @@ from centrifuge import (
     ServerJoinContext,
     ServerLeaveContext,
 )
+from telex_queue_processor.utils.date import rfc3339_timestamp_ns
 from centrifuge.exceptions import DuplicateSubscriptionError
 
 class ClientEventLoggerHandler(ClientEventHandler):
@@ -137,7 +138,7 @@ class CentrifugeService:
             "channel_id": standard_msg.channel_id,
             "full_name": standard_msg.agent_name,
             "username": standard_msg.agent_name,
-            "created_at": str(datetime.now(timezone.utc)),
+            "created_at": rfc3339_timestamp_ns(),
             "updated_at": "",
             "email": "agent",
             "avatar_url": standard_msg.avatar_url,

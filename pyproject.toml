@@ -42,6 +42,7 @@ dependencies = [
     "isort==6.0.1",
     "kombu==5.4.2",
     "mccabe==0.7.0",
+    "mcp>=1.11.0",
     "mypy-extensions==1.0.0",
     "nodeenv==1.9.1",
     "openai>=1.96.1",

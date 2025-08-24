@@ -119,11 +119,11 @@ class DMProcessor:
 
             self._attach_agent_to_context(dm_context)
 
-            debug_return = self.debug_manager.handle_debug_mode(dm_context)
-            if debug_return.should_return_early:
-                return debug_return.early_return_message
+            # debug_return = self.debug_manager.handle_debug_mode(dm_context)
+            # if debug_return.should_return_early:
+            #     return debug_return.early_return_message
 
-            self._handle_chat_completion(dm_context)
+            # self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
@@ -140,15 +140,19 @@ class DMProcessor:
             should_run_workflow=False
         )
 
-        dm_context.standard_msg.state = "loading"
+        dm_context.standard_msg.state = a2a.TaskState.submitted
         dm_context.standard_msg.message = f"<i>{dm_context.agent.name} is thinking...</i>"
 
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-        dm_context.standard_msg.state = "completed"
+        dm_context.standard_msg.state = a2a.TaskState.completed
 
         response = agent.run_sync(dm_context.message_text, message_history=message_history)
-        dm_context.set_message(response.output)
+        dm_context.set_message(response.output.chat_response)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
+        if response.output.should_run_workflow:
+            dm_context.set_message("running workflow now...")
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
         '''
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
@@ -198,7 +202,7 @@ class DMProcessor:
             self.llm_service.general_model,
             # tools=[duckduckgo_search_tool()],
             system_prompt=dm_context.agent.system_prompt,
-            # output_type=DMChatOutputType,
+            output_type=DMChatOutputType,
         )
 
         self._stream_agent_response(

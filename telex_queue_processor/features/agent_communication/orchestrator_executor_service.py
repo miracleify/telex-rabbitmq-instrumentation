@@ -128,12 +128,7 @@ class OrchestratorExecutorService:
         llm_output = ""
 
         while True:
-            if not current_node.is_n8n_llm_node:
-                if current_node.children:
-                    current_node = current_node.children[0]
-                else:
-                    break
-            else:
+            if current_node.is_n8n_llm_node:
                 model = current_node.parameters.modelId.value
                 existing_messages = current_node.parameters.messages.values
 
@@ -147,6 +142,15 @@ class OrchestratorExecutorService:
                     break
 
                 current_node = current_node.children[0]
+            elif current_node.is_mcp_node:
+                current_node.
+
+                current_node = current_node.children[0]
+            else:
+                if current_node.children:
+                    current_node = current_node.children[0]
+                else:
+                    break
 
         if llm_output:
             standard_msg.message = llm_output

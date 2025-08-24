@@ -108,12 +108,13 @@ class WorkflowNode(BaseModel):
     type: str
     url: Optional[str] = None
     typeVersion: float
-    parameters: WorkflowNodeParameters
+    parameters: Optional[WorkflowNodeParameters] = None
     children: Optional[list["WorkflowNode"]] = list()
     a2a_id: Optional[str] = None
 
     is_trigger_node: bool = False
     is_n8n_llm_node: bool = False
+    is_mcp_node: bool = False
 
     _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
 
@@ -130,6 +131,8 @@ class WorkflowNode(BaseModel):
                 self.a2a_id = ""
         elif self.type == "@n8n/n8n-nodes-langchain.openAi":
             self.is_n8n_llm_node = True
+        elif self.type.startswith("mcp"):
+            self.is_mcp_node = True
 
 
 class Workflow(BaseModel):

@@ -62,9 +62,12 @@ class DMContext(BaseContext):
     context_id: Optional[str] = None
     message_text: str = ""
 
-    def set_message(self, message_text: str):
+    def set_message(self, message_text: str, created_at=None):
         self.standard_msg.message = message_text
         self.message_text = message_text
+
+        if created_at:
+            self.standard_msg.created_at = created_at
 
     def append_message(self, text: str):
         self.standard_msg.message += text

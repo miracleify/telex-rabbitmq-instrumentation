@@ -56,7 +56,9 @@ class TelexAgent(BaseModel):
 
                 """
                 The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
-                Example:
+
+
+                Below is an Example (DO NOT REFERENCE THIS EXAMPLE IN ACTUAL RESPONSES):
                     user prompt: I need the Zen of Python summarized.
                     chat response: Got it, I'll have it summarized and sent to you.
                     workflow_input: Beautiful is better than ugly.

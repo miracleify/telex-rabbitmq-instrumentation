@@ -108,7 +108,6 @@ class MessageService:
         """
         try:
             await self.dm_processor.process_direct_message(data)
-
         except Exception as e:
             self.logger.error(f"Error in process_direct_message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")

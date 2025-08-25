@@ -184,6 +184,9 @@ class TelexStandardFormatModel(BaseModel):
     mentions: Optional[list[Mention]] = None
     is_dm: Optional[bool] = False
 
+    last_reply: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
     state: Optional[TaskState] = None
 
     @computed_field

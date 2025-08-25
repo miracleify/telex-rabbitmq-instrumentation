@@ -14,9 +14,9 @@ from telex_queue_processor.config.orchestrator_container import OrchestratorServ
 config = AppConfig()
 container = OrchestratorServiceContainer(config)
    
-@app.task(name="telex_queue_processor.workflow_coordinator")
 @safe_execution
-def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: TelexStandardFormatModel) -> str:
+@app.task(name="telex_queue_processor.workflow_coordinator")
+async def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: TelexStandardFormatModel) -> str:
     """
     Coordinate workflow execution - determine next steps and manage state transitions
     
@@ -40,8 +40,8 @@ def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: Tel
 
 
 
-@app.task(name="telex_queue_processor.fetch_scheduled_tasks")
 @safe_execution
-def fetch_scheduled_tasks():
+@app.task(name="telex_queue_processor.fetch_scheduled_tasks")
+async def fetch_scheduled_tasks():
     executor_service = container.get_orchestrator_executor_service()
     executor_service.fetch_next_execution()

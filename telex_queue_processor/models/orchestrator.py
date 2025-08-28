@@ -4,7 +4,7 @@
 
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from enum import Enum
-from typing import Literal, Any, Union
+from typing import Literal, Any, Union, Optional
 
 from sqlmodel import (
     Session,
@@ -15,7 +15,6 @@ from sqlmodel import (
     DateTime,
     Text,
 )
-from typing import Optional, Any
 from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
@@ -97,8 +96,12 @@ class LangchainOpenAIParams(BaseParamsModel):
     modelId: LangchainOpenAIModelId
     messages: LangchainOpenAIMessages
 
+class MCPNodeParams(BaseParamsModel):
+    server_url: str
+    tool_name: str
+    tool_params: dict[str, Any]
 
-WorkflowNodeParameters = Union[LangchainOpenAIParams, BaseParamsModel]
+WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel]
 
 
 class WorkflowNode(BaseModel):

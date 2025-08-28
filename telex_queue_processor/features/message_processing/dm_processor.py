@@ -141,7 +141,7 @@ class DMProcessor:
         )
 
         dm_context.standard_msg.state = a2a.TaskState.submitted
-        dm_context.standard_msg.message = f"<i>{dm_context.agent.name} is thinking...</i>"
+        # dm_context.standard_msg.message = f"<i>{dm_context.agent.name} is thinking...</i>"
 
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
         dm_context.standard_msg.state = a2a.TaskState.completed
@@ -150,6 +150,7 @@ class DMProcessor:
         dm_context.set_message(response.output.chat_response)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
+        
         if response.output.should_run_workflow:
             dm_context.set_message("running workflow now...")
             self.message_sender.send_to_dm_channel(dm_context.standard_msg)

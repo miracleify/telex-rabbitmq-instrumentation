@@ -98,7 +98,7 @@ class DMProcessor:
         )
         self.db_service = db_service
 
-    def process_direct_message(self, data: Dict[str, Any]) -> str:
+    async def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
 

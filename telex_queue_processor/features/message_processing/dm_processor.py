@@ -7,9 +7,12 @@ import asyncio
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Optional, Tuple, Union
 
+from pydantic import BaseModel
 from pydantic_ai import Agent as PydanticAgent
+from genkit.ai import Genkit
+from genkit.plugins.google_genai import GoogleAI
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
 
 from telex_queue_processor.core.types.llm_types import HistoryList
@@ -18,6 +21,7 @@ from telex_queue_processor.shared.exceptions import (
     MessageProcessingError,
     AgentNotFoundError,
 )
+from telex_queue_processor.config.decorators import safe_execution
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
@@ -25,6 +29,7 @@ from telex_queue_processor.models.integrations import (
     Integration,
     TelexAgent,
 )
+from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.core.helpers_dir.helper_types import DMContext
 from telex_queue_processor.models import a2a
 from telex_queue_processor.core.database import DatabaseService
@@ -44,7 +49,7 @@ from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from telex_queue_processor.core.helpers_dir.task_manager import TaskManager
 from telex_queue_processor.core.helpers_dir.debug_manager import DebugManager
 from telex_queue_processor.core.helpers_dir.response_manager import ResponseManager
-from telex_queue_processor.core.types.llm_types import DMChatOutputType
+from telex_queue_processor.core.types.llm_types import DMChatOutputType, ShouldRunWorkflow
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
     OrchestratorService,
 )
@@ -64,7 +69,7 @@ class DMProcessor:
         llm_service: LLMService,
         orchestrator_service: OrchestratorService,
         integration_manager: IntegrationManager,
-        config,
+        config: AppConfig,
         logger,
     ):
         self.redis_client = redis_client
@@ -123,39 +128,21 @@ class DMProcessor:
             # if debug_return.should_return_early:
             #     return debug_return.early_return_message
 
-            # self._handle_chat_completion(dm_context)
+            await self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
         
 
-    def _stream_agent_response(
+    async def _stream_agent_response(
         self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
     ):
         log.info("Agent response", res="result")
 
-        final_output = DMChatOutputType(
-            chat_response="",
-            should_run_workflow=False
-        )
-
-        dm_context.standard_msg.state = a2a.TaskState.submitted
-        # dm_context.standard_msg.message = f"<i>{dm_context.agent.name} is thinking...</i>"
-
-        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-        dm_context.standard_msg.state = a2a.TaskState.completed
-
-        response = agent.run_sync(dm_context.message_text, message_history=message_history)
-        dm_context.set_message(response.output.chat_response)
-        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-
+        final_text = ""
+        thread_id = str(uuid4())
         
-        if response.output.should_run_workflow:
-            dm_context.set_message("running workflow now...")
-            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-
-        '''
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
             try:
                 is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
@@ -165,30 +152,30 @@ class DMProcessor:
                     return
 
                 log.info("now streaming from agent")
-                async for stream_response in response.stream_text(delta=True):
-                    # final_output = DMChatOutputType.model_validate(stream_response)
-                    # dm_context.set_message(final_output.chat_response)
+                async for stream_response in response.stream_text(delta=True, debounce_by=None):
                     dm_context.set_message(stream_response)
-                    log.info("sending dm message")
-
-                    self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-                    # await self.centrifuge_service.send_dm_message(dm_context.standard_msg)
-                # dm_context.set_message("")
-                # await self.centrifuge_service.send_dm_message(dm_context.standard_msg, is_final_message=True)
-
-                # print(response.new_messages())
+                    final_text += stream_response
+                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg, thread_id=thread_id)
             finally:
                 await self.centrifuge_service.disconnect()
-        '''
-            
 
-        if final_output.should_run_workflow:
-            if final_output.workflow_input:
-                dm_context.standard_msg.message = final_output.workflow_input
+        dm_context.set_message(final_text)
+        dm_context.set_thread_id(thread_id)
+        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+        
+        workflow_check_agent = PydanticAgent(
+            self.llm_service.general_model,
+            system_prompt="Based on the passed input, check if we should trigger the workflow run",
+            output_type=ShouldRunWorkflow,
+        )
 
+        workflow_check = await workflow_check_agent.run(final_text, message_history=message_history)
+
+        if workflow_check.output.should_run_workflow:
+            dm_context.standard_msg.message = workflow_check.output.workflow_input_text
             self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
-    def _handle_chat_completion(self, dm_context: DMContext):
+    async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
             channel_id=dm_context.channel_id, source_type="threads", limit=20
         )
@@ -203,10 +190,10 @@ class DMProcessor:
             self.llm_service.general_model,
             # tools=[duckduckgo_search_tool()],
             system_prompt=dm_context.agent.system_prompt,
-            output_type=DMChatOutputType,
+            # output_type=DMChatOutputType,
         )
 
-        self._stream_agent_response(
+        await self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,

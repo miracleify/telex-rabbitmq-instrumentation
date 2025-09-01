@@ -1,4 +1,5 @@
 import jwt
+from typing import Optional
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from telex_queue_processor.config.app_config import AppConfig
@@ -160,7 +161,7 @@ class CentrifugeService:
             await self.disconnect()
 
     async def send_dm_message(
-        self, standard_msg: TelexStandardFormatModel, is_final_message=False
+        self, standard_msg: TelexStandardFormatModel, thread_id: Optional[str]
     ):
         """Send a message using the current subscription."""
         sub = self.subscriptions.get(standard_msg.channel_id)
@@ -181,7 +182,7 @@ class CentrifugeService:
             "avatar_url": standard_msg.avatar_url,
             "type": "message",
             "message": standard_msg.message,
-            "thread_id": standard_msg.thread_id,
+            "thread_id": thread_id if thread_id else standard_msg.thread_id,
             "org_id": "",
             "user_id": standard_msg.user_id,
             "media": [],
@@ -234,7 +235,7 @@ async def main():
 
     await service.connect(channel)
 
-    message = "hello hello how una de"
+    message = "Once a fool, forever a fool"
     async for char in iterated_string(message):
         standard_msg.message = char
         await service.send_dm_message(standard_msg)

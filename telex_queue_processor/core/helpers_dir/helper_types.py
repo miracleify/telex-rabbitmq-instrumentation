@@ -69,6 +69,9 @@ class DMContext(BaseContext):
         if created_at:
             self.standard_msg.created_at = created_at
 
+    def set_thread_id(self, thread_id):
+        self.standard_msg.thread_id = thread_id
+
     def append_message(self, text: str):
         self.standard_msg.message += text
 

@@ -18,10 +18,18 @@ from centrifuge import (
     ServerUnsubscribedContext,
     ServerPublicationContext,
     ServerJoinContext,
+    SubscriptionEventHandler,
+    SubscribingContext,
+    UnsubscribedContext,
+    JoinContext,
+    LeaveContext,
+    SubscribedContext,
+    PublicationContext,
+    SubscriptionErrorContext,
     ServerLeaveContext,
 )
-from telex_queue_processor.utils.date import timestamp_sec
 from centrifuge.exceptions import DuplicateSubscriptionError
+
 
 class ClientEventLoggerHandler(ClientEventHandler):
     """Check out comments of ClientEventHandler methods to see when they are called."""
@@ -57,6 +65,30 @@ class ClientEventLoggerHandler(ClientEventHandler):
         log.info("leave in server-side sub: %s", ctx=ctx)
 
 
+class SubscriptionEventLoggerHandler(SubscriptionEventHandler):
+    """Check out comments of SubscriptionEventHandler methods to see when they are called."""
+
+    async def on_subscribing(self, ctx: SubscribingContext) -> None:
+        log.info("subscribing: %s", ctx)
+
+    async def on_subscribed(self, ctx: SubscribedContext) -> None:
+        log.info("subscribed: %s", ctx)
+
+    async def on_unsubscribed(self, ctx: UnsubscribedContext) -> None:
+        log.info("unsubscribed: %s", ctx)
+
+    async def on_publication(self, ctx: PublicationContext) -> None:
+        log.info("publication: %s", ctx.pub.data)
+
+    async def on_join(self, ctx: JoinContext) -> None:
+        log.info("join: %s", ctx)
+
+    async def on_leave(self, ctx: LeaveContext) -> None:
+        log.info("leave: %s", ctx)
+
+    async def on_error(self, ctx: SubscriptionErrorContext) -> None:
+        log.error("subscription error: %s", ctx)
+
 
 class CentrifugeService:
     def __init__(self, config: AppConfig):
@@ -68,7 +100,7 @@ class CentrifugeService:
             use_protobuf=False,
             events=ClientEventLoggerHandler(),
         )
-        self.subscriptions: dict[str, Subscription] = {} 
+        self.subscriptions: dict[str, Subscription] = {}
 
     def _make_token(self, payload: dict) -> str:
         return jwt.encode(
@@ -82,15 +114,14 @@ class CentrifugeService:
 
     async def _get_subscription_token(self, channel: str) -> str:
         return self._make_token({"sub": self.user_id, "channel": channel})
-    
+
     def handle_final_sub(self, sub: Subscription, channel: str) -> bool:
         if sub:
             self.subscriptions[channel] = sub
             print(f"✅ Connected and subscribed to channel: {channel}")
             return True
-        
-        return False  
 
+        return False
 
     async def connect(self, channel: str) -> bool:
         """
@@ -103,7 +134,7 @@ class CentrifugeService:
 
         if self.subscriptions.get(channel):
             return self.subscriptions.get(channel)
-        
+
         try:
             sub = self.client.new_subscription(
                 channel,
@@ -128,12 +159,16 @@ class CentrifugeService:
         finally:
             await self.disconnect()
 
-    async def send_dm_message(self, standard_msg: TelexStandardFormatModel, is_final_message=False):
+    async def send_dm_message(
+        self, standard_msg: TelexStandardFormatModel, is_final_message=False
+    ):
         """Send a message using the current subscription."""
         sub = self.subscriptions.get(standard_msg.channel_id)
         if not sub:
-            raise RuntimeError(f"Not connected. Call `connect({standard_msg.channel_id})` first.")
-
+            raise RuntimeError(
+                f"Not connected. Call `connect({standard_msg.channel_id})` first."
+            )
+     
         data = {
             "channel_id": standard_msg.channel_id,
             "full_name": standard_msg.agent_name,
@@ -142,8 +177,9 @@ class CentrifugeService:
             # "created_at": "2025-08-25T11:54:16Z",
             "updated_at": "",
             "email": "agent",
+            "streaming": True,
             "avatar_url": standard_msg.avatar_url,
-            "type": "end_stream" if is_final_message else "stream_chunk",
+            "type": "message",
             "message": standard_msg.message,
             "thread_id": standard_msg.thread_id,
             "org_id": "",
@@ -164,11 +200,15 @@ class CentrifugeService:
         self.subscriptions.clear()
         print("🔌 Disconnected from Centrifugo")
 
+
 from telex_queue_processor.config.app_config import config
+from telex_queue_processor.utils.async_utils import iterated_string 
+from uuid import uuid4
 
 async def main():
     service = CentrifugeService(config)
-    channel = "019898c4-7a58-7592-b725-50226be49878"
+    channel = "0198fc52-891f-7cfa-88d6-6b0fc908d676"
+    thread_id = str(uuid4())
     message_text = "za test"
 
     data = {
@@ -181,7 +221,7 @@ async def main():
         "avatar_url": "https://media.telex.im/telexstagingbucket/public/file-uploads/a813d16c0b70651dac4916391fde797dee612336cf24a5e226a611d285383a11.png",
         "type": "message",
         "message": message_text,
-        "thread_id": "0198a3f3-500a-7d13-b6ef-a3a140150eb8",
+        "thread_id": thread_id,
         "org_id": "",
         "user_id": "019898b4-0e25-758e-949e-a49963fb4225",
         "media": [],
@@ -192,12 +232,13 @@ async def main():
     standard_msg = TelexStandardFormatModel(**data)
 
     await service.connect(channel)
-    await service.send_dm_message(standard_msg)
+
+    async for char in iterated_string("hello hello how una de"):
+        standard_msg.message = char
+        await service.send_dm_message(standard_msg)
+        
     await service.disconnect()
 
-    # async with service.session(channel):
-    #     await service.send_message("I hate you babe", channel)
-
-# if __name__ == "__main__":
-#     import asyncio
-#     asyncio.run(main())
+if __name__ == "__main__":
+    import asyncio
+    asyncio.run(main())

@@ -30,6 +30,7 @@ class TelexAgent(BaseModel):
     description: Optional[str] = None
     system_prompt: Optional[str] = None
     workflow: Optional[Workflow] = None
+    avatar_url: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -53,30 +54,15 @@ class TelexAgent(BaseModel):
 
                 The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
 
-                Example:
-                    user prompt: I need the Zen of Python summarized.
-                    chat response: Got it, I'll have it summarized and sent to you.
-                    workflow_input: Beautiful is better than ugly.
-                                    Explicit is better than implicit.
-                                    Simple is better than complex.
-                                    Complex is better than complicated.
-                                    Flat is better than nested.
-                                    Sparse is better than dense.
-                                    Readability counts.
-                                    Special cases aren't special enough to break the rules.
-                                    Although practicality beats purity.
-                                    Errors should never pass silently.
-                                    Unless explicitly silenced.
-                                    In the face of ambiguity, refuse the temptation to guess.
-                                    There should be one-- and preferably only one --obvious way to do it.
-                                    Although that way may not be obvious at first unless you're Dutch.
-                                    Now is better than never.
-                                    Although never is often better than *right* now.
-                                    If the implementation is hard to explain, it's a bad idea.
-                                    If the implementation is easy to explain, it may be a good idea.
-                                    Namespaces are one honking great idea -- let's do more of those!
-                """
+                Below is an Example (DO NOT REFERENCE THIS EXAMPLE IN ACTUAL RESPONSES):
+                    system prompt: You are a math expression generator agent
+                    workflow name: math expression evaluation pipeline
+                    tree representation: evaluate expression -> generate pdf -> mail pdf
 
+                    user prompt: I need an expression for the equation of a line of intercept -2 and gradient 4
+                    chat response: Such an equation will look like this: y = 4x - 2
+                    workflow_input: y = 4x - 2
+                """
 
 class Integration(QueryResult):
     id: str
@@ -170,6 +156,7 @@ class TelexStandardFormatModel(BaseModel):
     org_id: Optional[str] = None
     thread_id: Optional[str] = None
     type: Optional[MessageType] = None
+    avatar_url: Optional[str] = None
     user_id: Optional[str] = None
     agent_id: Optional[str] = None
     reply: Optional[bool] = False
@@ -177,6 +164,9 @@ class TelexStandardFormatModel(BaseModel):
     media: Optional[List[Media]] = None
     mentions: Optional[list[Mention]] = None
     is_dm: Optional[bool] = False
+
+    last_reply: Optional[datetime] = None
+    created_at: Optional[datetime] = None
 
     state: Optional[TaskState] = None
 

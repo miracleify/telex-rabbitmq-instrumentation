@@ -10,9 +10,9 @@ from telex_queue_processor.celery_app import app
 config = AppConfig()
 container = ServiceContainer(config)
 
-@app.task(name="telex_queue_processor.refetch_integrations")
 @safe_execution
-def refetch_integrations(limit: Optional[int] = None) -> str:
+@app.task(name="telex_queue_processor.refetch_integrations")
+async def refetch_integrations(limit: Optional[int] = None) -> str:
     """
     Refetch and reschedule interval integrations
     
@@ -32,9 +32,9 @@ def refetch_integrations(limit: Optional[int] = None) -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.execute_interval_integrations")
 @safe_execution
-def execute_interval_integrations() -> str:
+@app.task(name="telex_queue_processor.execute_interval_integrations")
+async def execute_interval_integrations() -> str:
     """
     Execute due interval integrations
     
@@ -51,9 +51,9 @@ def execute_interval_integrations() -> str:
         raise
 
 
-@app.task(name="telex_queue_processor.handle_new_message")
 @safe_execution
-def handle_new_message(data: Dict[str, Any]) -> str:
+@app.task(name="telex_queue_processor.handle_new_message")
+async def handle_new_message(data: Dict[str, Any]) -> str:
     """
     Handle new message from webhook or user channel
     
@@ -69,9 +69,9 @@ def handle_new_message(data: Dict[str, Any]) -> str:
     return result
 
 
-@app.task(name="telex_queue_processor.handle_direct_message")
 @safe_execution
-def handle_direct_message(data: Dict[str, Any]) -> str:
+@app.task(name="telex_queue_processor.handle_direct_message")
+async def handle_direct_message(data: Dict[str, Any]) -> str:
     """
     Handle direct message to an agent
     
@@ -82,13 +82,13 @@ def handle_direct_message(data: Dict[str, Any]) -> str:
         Success message
     """
     message_service = container.get_message_service()
-    result = message_service.process_direct_message(data)
+    result = await message_service.process_direct_message(data)
     logger.info(f"Handle direct message completed for channel: {data.get('channel_id')}")
     return result
 
-@app.task(name="telex_queue_processor.handle_processed_intervals_message")
 @safe_execution
-def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
+@app.task(name="telex_queue_processor.handle_processed_intervals_message")
+async def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     """
     Handle message from processed intervals (push notifications from agents)
     
@@ -104,9 +104,9 @@ def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     return result
 
 
-@app.task(name="telex_queue_processor.poll_pending_tasks")
 @safe_execution
-def poll_pending_tasks() -> str:
+@app.task(name="telex_queue_processor.poll_pending_tasks")
+async def poll_pending_tasks() -> str:
     """
     Poll and update pending tasks
     
@@ -120,7 +120,7 @@ def poll_pending_tasks() -> str:
 
 
 @app.task(name="telex_queue_processor.health_check")
-def health_check() -> Dict[str, Any]:
+async def health_check() -> Dict[str, Any]:
     """
     Health check task for monitoring system status
     

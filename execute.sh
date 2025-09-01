@@ -23,19 +23,27 @@ PID_DIR="/tmp/telex_queue_processor/${APP_ENV}"
 mkdir -p "$PID_DIR"
 
 WORKERS=(
-    "main_queue:$MAIN_QUEUE_MODULE:$MAIN_QUEUE_CONCURRENCY:$MAIN_QUEUE"
-    "processed_intervals:$PROCESSED_INTERVALS_QUEUE_MODULE:$PROCESSED_INTERVALS_QUEUE_CONCURRENCY:$PROCESSED_INTERVALS_QUEUE"
-    "direct_message:$DIRECT_MESSAGE_QUEUE_MODULE:$DIRECT_MESSAGE_QUEUE_CONCURRENCY:$DIRECT_MESSAGE_QUEUE"
-    "workflow:$WORKFLOW_QUEUE_MODULE:$WORKFLOW_QUEUE_CONCURRENCY:$DIRECT_MESSAGE_QUEUE"
+    "main_queue,$MAIN_QUEUE_MODULE,$MAIN_QUEUE_CONCURRENCY,$MAIN_QUEUE"
+    "processed_intervals,$PROCESSED_INTERVALS_QUEUE_MODULE,$PROCESSED_INTERVALS_QUEUE_CONCURRENCY,$PROCESSED_INTERVALS_QUEUE"
+    "direct_message,$DIRECT_MESSAGE_QUEUE_MODULE,$DIRECT_MESSAGE_QUEUE_CONCURRENCY,$DIRECT_MESSAGE_QUEUE"
+    "workflow,$WORKFLOW_QUEUE_MODULE,$WORKFLOW_QUEUE_CONCURRENCY,$WORKFLOW_QUEUE"
 )
+
+run_flower(){
+    echo "Starting Flower on port 8470..."
+    setsid celery -A main flower --port=8470 &
+    FLOWER_PID=$!
+    echo $FLOWER_PID > "$PID_DIR/celery_flower.pid"
+    echo "Flower PID: $FLOWER_PID"
+}
 
 start_celery() {
     cd telex_queue_processor
 
     for worker in "${WORKERS[@]}"; do
-        IFS=":" read -r name module concurrency queue <<< "$worker"
+        IFS="," read -r name module concurrency queue <<< "$worker"
         echo "Starting $name Celery worker..."
-        setsid celery -A $module worker -P eventlet -c "$concurrency" -Q "$queue" --loglevel=INFO --hostname=${WORKER_NAME}_$name &
+        setsid aio_celery worker $module -Q "$queue" -c "$concurrency" --loglevel=INFO &
         PID=$!
         echo $PID > "$PID_DIR/celery_${name}_worker.pid"
         echo "Celery $name worker PID: $PID"
@@ -51,11 +59,7 @@ start_celery() {
         echo "RUN_BEAT is set as zero. Skipping Celery beat startup."
     fi
 
-    echo "Starting Flower on port 8470..."
-    setsid celery -A main flower --port=8470 &
-    FLOWER_PID=$!
-    echo $FLOWER_PID > "$PID_DIR/celery_flower.pid"
-    echo "Flower PID: $FLOWER_PID"
+    # run_flower
 }
 
 stop_celery() {

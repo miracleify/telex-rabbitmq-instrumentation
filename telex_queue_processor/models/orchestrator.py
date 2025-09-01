@@ -4,7 +4,7 @@
 
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from enum import Enum
-from typing import Literal, Any, Union
+from typing import Literal, Any, Union, Optional
 
 from sqlmodel import (
     Session,
@@ -15,7 +15,6 @@ from sqlmodel import (
     DateTime,
     Text,
 )
-from typing import Optional, Any
 from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
@@ -97,8 +96,12 @@ class LangchainOpenAIParams(BaseParamsModel):
     modelId: LangchainOpenAIModelId
     messages: LangchainOpenAIMessages
 
+class MCPNodeParams(BaseParamsModel):
+    server_url: str
+    tool_name: str
+    tool_params: dict[str, Any]
 
-WorkflowNodeParameters = Union[LangchainOpenAIParams, BaseParamsModel]
+WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel]
 
 
 class WorkflowNode(BaseModel):
@@ -108,12 +111,13 @@ class WorkflowNode(BaseModel):
     type: str
     url: Optional[str] = None
     typeVersion: float
-    parameters: WorkflowNodeParameters
+    parameters: Optional[WorkflowNodeParameters] = None
     children: Optional[list["WorkflowNode"]] = list()
     a2a_id: Optional[str] = None
 
     is_trigger_node: bool = False
     is_n8n_llm_node: bool = False
+    is_mcp_node: bool = False
 
     _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
 
@@ -130,6 +134,8 @@ class WorkflowNode(BaseModel):
                 self.a2a_id = ""
         elif self.type == "@n8n/n8n-nodes-langchain.openAi":
             self.is_n8n_llm_node = True
+        elif self.type.startswith("mcp"):
+            self.is_mcp_node = True
 
 
 class Workflow(BaseModel):

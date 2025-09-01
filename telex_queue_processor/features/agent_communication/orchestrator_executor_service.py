@@ -25,7 +25,7 @@ from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 from telex_queue_processor.queries.workflows import queue_pending_scheduled_tasks
 from telex_queue_processor.services.llm_service import LLMService
-
+from ...services.mcp_service import MCPClient
 
 class OrchestratorExecutorService:
     def __init__(
@@ -46,6 +46,7 @@ class OrchestratorExecutorService:
         self.llm_service = llm_service
         self.pika_service = pika_service
         self.logger = logger
+        self.mcp_client = MCPClient()
 
     def extract_to_a2a_parts(
         self, standard_msg: TelexStandardFormatModel
@@ -125,31 +126,37 @@ class OrchestratorExecutorService:
             node_url=current_node.url,
         )
 
-        llm_output = ""
+        skill_output = ""
 
         while True:
-            if not current_node.is_n8n_llm_node:
-                if current_node.children:
-                    current_node = current_node.children[0]
-                else:
-                    break
-            else:
+            if current_node.is_n8n_llm_node:
                 model = current_node.parameters.modelId.value
                 existing_messages = current_node.parameters.messages.values
 
-                llm_output = self.llm_service.message_model(
+                skill_output = self.llm_service.message_model(
                     model=model,
                     existing_messages=existing_messages,
-                    message=llm_output if llm_output else standard_msg.message,
+                    message=skill_output if skill_output else standard_msg.message,
                 )
 
                 if not current_node.children:
                     break
 
                 current_node = current_node.children[0]
+            elif current_node.is_mcp_node:
+                self.mcp_client.connect_streamable(current_node.parameters.server_url)
+                result = self.mcp_client.call_tool(current_node.parameters.tool_name, current_node.parameters.tool_params)
+                skill_output = self.mcp_client.tool_output_to_text(result)
 
-        if llm_output:
-            standard_msg.message = llm_output
+                current_node = current_node.children[0]
+            else:
+                if current_node.children:
+                    current_node = current_node.children[0]
+                else:
+                    break
+
+        if skill_output:
+            standard_msg.message = skill_output
             self.response_manager.message_sender.send_to_dm_channel(standard_msg)
 
 

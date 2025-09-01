@@ -14,7 +14,7 @@ container = StepServiceContainer(config)
 
 @app.task(name="telex_queue_processor.run_agent_step", bind=True, autoretry_for=(Exception,))
 @safe_execution
-def run_agent_step(self, step_execution_id: str, agent_config: dict[str, Any], input_data: dict[str, Any]) -> str:
+async def run_agent_step(self, step_execution_id: str, agent_config: dict[str, Any], input_data: dict[str, Any]) -> str:
     """
     Execute individual agent step with retry logic
     

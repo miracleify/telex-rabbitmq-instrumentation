@@ -203,6 +203,7 @@ class CentrifugeService:
 
 from telex_queue_processor.config.app_config import config
 from telex_queue_processor.utils.async_utils import iterated_string 
+
 from uuid import uuid4
 
 async def main():
@@ -233,10 +234,21 @@ async def main():
 
     await service.connect(channel)
 
-    async for char in iterated_string("hello hello how una de"):
+    message = "hello hello how una de"
+    async for char in iterated_string(message):
         standard_msg.message = char
         await service.send_dm_message(standard_msg)
         
+    from telex_queue_processor.core.helpers_dir.message_sender import MessageSender
+    from telex_queue_processor.services.http_client import HttpClient
+
+    http_client = HttpClient()
+
+    message_sender = MessageSender(config=config, logger=log, http_client=http_client)
+
+    standard_msg.message = message
+    message_sender.send_to_dm_channel(standard_msg)
+
     await service.disconnect()
 
 if __name__ == "__main__":

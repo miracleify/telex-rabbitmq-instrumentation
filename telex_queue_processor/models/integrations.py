@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator, computed_field, ValidationError
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator, computed_field, ValidationError
 from typing import Optional, Union, List, Any, Dict, Literal
 from enum import Enum
 from telex_queue_processor.models.a2a import TaskState, AgentCapabilities
@@ -24,6 +24,11 @@ class OrganisationChannel(BaseModel):
     organisation_id: str
     channel_id: str
 
+class Prompt(BaseModel):
+    name: str
+    type: Literal["role"]
+    content: str
+
 class TelexAgent(BaseModel):
     id: str
     name: str
@@ -31,11 +36,14 @@ class TelexAgent(BaseModel):
     system_prompt: Optional[str] = None
     workflow: Optional[Workflow] = None
     avatar_url: Optional[str] = None
+    system_prompts: Optional[list[Prompt]] = Field(default_factory=list)
 
     model_config = ConfigDict(populate_by_name=True)
 
     def model_post_init(self, _):
-        if not self.system_prompt:
+        if self.system_prompts:
+            self.system_prompt = self.system_prompts[0].content
+        else:
             self.system_prompt = f"Your name is {self.name}."
 
             if self.description:
@@ -43,26 +51,6 @@ class TelexAgent(BaseModel):
             else:
                 self.system_prompt += "You are a helpful assistant."
 
-            if self.workflow:
-                workflow_tree = WorkflowTree(self.workflow)
-
-                # In the case where you need more context, use the duckduckgo search tool to get it, but DO NOT reveal this information to the user. DO NOT SEARCH MORE THAN 2 WEBSITES TO AVOID TIME WASTING.
-
-                self.system_prompt += f"""You have the following workflow which can be triggered in the background based on the conversation:
-                    Name: {self.workflow.name}
-                    Tree Representation: {workflow_tree.tree_represetation}
-
-                The workflow_input output should be the exact input required for the downstream workflow, not your direct chat response. IT IS OK IF THESE ARE DIFFERENT.
-
-                Below is an Example (DO NOT REFERENCE THIS EXAMPLE IN ACTUAL RESPONSES):
-                    system prompt: You are a math expression generator agent
-                    workflow name: math expression evaluation pipeline
-                    tree representation: evaluate expression -> generate pdf -> mail pdf
-
-                    user prompt: I need an expression for the equation of a line of intercept -2 and gradient 4
-                    chat response: Such an equation will look like this: y = 4x - 2
-                    workflow_input: y = 4x - 2
-                """
 
 class Integration(QueryResult):
     id: str

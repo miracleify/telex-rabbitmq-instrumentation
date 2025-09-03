@@ -795,16 +795,15 @@ class ResponseManager:
             update.current_task_id = None # if terminal, task id won't matter anymore
 
             if a2a_response.result.status.state == a2a.TaskState.completed:
-                next_agents = workflow_tree.get_next_agents()
+                next_node = workflow_tree.current_node.next_node
 
                 log.info(
                     "Task completed",
-                    next_agents_count=len(next_agents),
-                    current_agent=workflow_tree.current_node.name,
+                    current_node=workflow_tree.current_node.name,
                 )
 
-                if len(next_agents) > 0:
-                    update.next_step_id = next_agents[0].id
+                if next_node:
+                    update.next_step_id = next_node.name
                     update.trigger_next_step = True
                     log.info(
                         "Step completed; will trigger next step",

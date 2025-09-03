@@ -395,8 +395,6 @@ class OrchestratorExecutorService:
                     fetch_api_key_from_agent_id, params=(standard_msg.agent_id,)
                 )
 
-                log.info("api key", api_key=api_key_fetch)
-
                 send_msg_obj = a2a.SendMessageRequest(
                     params=a2a.MessageSendParams(
                         message=a2a_msg,
@@ -441,6 +439,7 @@ class OrchestratorExecutorService:
             # 5. Send skill output (if any)
             if skill_output:
                 standard_msg.message = skill_output
+                log.info("channel message", skill_output=skill_output, standard_msg=standard_msg)
                 self.response_manager.message_sender.send_to_dm_channel(standard_msg)
 
             # 6. Move to next node if children exist

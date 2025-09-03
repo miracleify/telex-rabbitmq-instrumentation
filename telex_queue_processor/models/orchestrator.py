@@ -125,7 +125,12 @@ class WorkflowNode(BaseModel):
 
     _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
 
+    next_node: Optional["WorkflowNode"] = None
+
     def model_post_init(self, _):
+        if self.children:
+            self.next_node = self.children[0]
+
         if self.type in self._trigger_nodes:
             self.is_trigger_node = True
 

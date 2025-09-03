@@ -18,6 +18,7 @@ from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.celery_app import app
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
 
 
@@ -66,10 +67,12 @@ class OrchestratorService:
             execution_id = workflow_execution.id
 
         message_data = standard_msg.model_dump()
-        workflow_coordinator.apply_async(
-            args=[execution_id, validated_workflow.model_dump(), message_data],
-            # queue="dummy_queue_staging" # if we want to control which queue receives the task
-        )
+
+        async with app.setup():
+            await workflow_coordinator.apply_async(
+                args=[execution_id, validated_workflow.model_dump(), message_data],
+                queue="dummy_queue_staging" # if we want to control which queue receives the task
+            )
 
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,

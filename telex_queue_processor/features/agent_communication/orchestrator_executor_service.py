@@ -297,6 +297,154 @@ class OrchestratorExecutorService:
             )
 
         return "[Executor]: Completed workflow execution"
+    
+    @safe_execution
+    def execute_workflow(
+        self,
+        execution_id: str,
+        workflow: dict[str, Any],
+        standard_msg: dict[str, Any],
+    ) -> str:
+        """
+        Unified workflow execution function (LLM, MCP, or A2A agent node).
+        """
+
+        log.info("execute_workflow called", execution_id=execution_id)
+
+        # Parse inputs
+        workflow: Workflow = Workflow.model_validate(workflow)
+        standard_msg: TelexStandardFormatModel = (
+            TelexStandardFormatModel.model_validate(standard_msg)
+        )
+
+        # Fetch workflow execution from DB
+        with self.db_service.get_session() as session:
+            workflow_execution: WorkflowExecution = session.get(
+                WorkflowExecution, execution_id
+            )
+            if not workflow_execution:
+                raise ValueError(f"No workflow execution found with id {execution_id}")
+
+            # Handle terminal states
+            if workflow_execution.status == WorkflowExecutionStatus.completed:
+                standard_msg.message = "<i>Workflow Execution complete. Trigger a new one.</i>"
+                standard_msg.media = []
+                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+
+            if workflow_execution.status == WorkflowExecutionStatus.failed:
+                standard_msg.message = "<i>Workflow Execution failed. Trigger a new one.</i>"
+                standard_msg.media = []
+                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+
+            # Mark as running
+            workflow_execution.status = WorkflowExecutionStatus.running
+            session.commit()
+
+        # Resolve current node
+        workflow_tree = WorkflowTree(workflow, current_node_name=workflow_execution.current_step_id)
+        current_node = workflow_tree.current_node
+
+        log.info("Current node resolved", node_id=current_node.id, node_name=current_node.name)
+
+        skill_output = ""
+
+        # Node execution loop
+        while True:
+            if current_node.is_n8n_llm_node:
+                # LLM Node execution
+                skill_output = self.llm_service.message_model(
+                    model=current_node.parameters.modelId.value,
+                    existing_messages=current_node.parameters.messages.values,
+                    message=skill_output if skill_output else standard_msg.message,
+                )
+
+            elif current_node.is_mcp_node:
+                # MCP Node execution
+                self.mcp_client.connect_streamable(current_node.parameters.server_url)
+                result = self.mcp_client.call_tool(
+                    current_node.parameters.tool_name,
+                    current_node.parameters.tool_params
+                )
+                skill_output = self.mcp_client.tool_output_to_text(result)
+
+            else:
+                # A2A Agent execution
+                parts = self.extract_to_a2a_parts(standard_msg)
+                a2a_msg = a2a.Message(
+                    role="user",
+                    messageId=standard_msg.id or uuid4().hex,
+                    taskId=workflow_execution.a2a_task_id,
+                    parts=parts,
+                    metadata={
+                        "telex_user_id": standard_msg.user_id,
+                        "telex_channel_id": standard_msg.channel_id,
+                        "org_id": standard_msg.org_id,
+                    },
+                )
+
+                webhook_url = URLManager.get_workflow_webhook_url(self.config.app_env, execution_id)
+                api_key_fetch = self.db_service.fetch_single_row(
+                    fetch_api_key_from_agent_id, params=(current_node.id,)
+                )
+
+                send_msg_obj = a2a.SendMessageRequest(
+                    params=a2a.MessageSendParams(
+                        message=a2a_msg,
+                        configuration=a2a.MessageSendConfiguration(
+                            acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                            pushNotificationConfig=a2a.PushNotificationConfig(
+                                url=webhook_url,
+                                authentication=a2a.PushNotificationAuthenticationInfo(
+                                    credentials=api_key_fetch["api_key"],
+                                    schemes=["TelexApiKey"],
+                                ),
+                            ),
+                            blocking=False,
+                        ),
+                    )
+                )
+
+                res = self.http_client.post(current_node.url, json=send_msg_obj.model_dump())
+                if res.ok:
+                    a2a_response = a2a.SendMessageResponse.model_validate(res.json())
+
+                    # Update standard_msg with agent result
+                    if a2a_response.result:
+                        skill_output = a2a_response.result.parts[0].text
+
+                    # Update workflow execution in DB
+                    workflow_update = self.response_manager.get_workflow_update_from_a2a_response(
+                        a2a_response=a2a_response,
+                        workflow_tree=workflow_tree,
+                    )
+
+                    with self.db_service.get_session() as session:
+                        workflow_execution: WorkflowExecution = session.get(
+                            WorkflowExecution, execution_id
+                        )
+                        workflow_execution.a2a_task_id = workflow_update.current_task_id
+                        if workflow_update.new_status:
+                            workflow_execution.status = workflow_update.new_status
+                        if workflow_update.next_step_id:
+                            workflow_execution.current_step_id = workflow_update.next_step_id
+                        session.commit()
+
+                else:
+                    log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
+
+            # 5. Send skill output (if any)
+            if skill_output:
+                standard_msg.message = skill_output
+                self.response_manager.message_sender.send_to_dm_channel(standard_msg)
+
+            # 6. Move to next node if children exist
+            if current_node.children:
+                current_node = current_node.children[0]
+            else:
+                break
+
+        return "[Executor]: Completed workflow execution"
+
 
     def fetch_next_execution(self):
         rows_to_be_queued = self.db_service.fetch_rows(queue_pending_scheduled_tasks)

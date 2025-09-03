@@ -280,3 +280,65 @@ n8n_native_format = {
   "id": "QZi3Yx0WbWnwbK8b",
   "tags": []
 }
+
+
+a2a_workflow= {
+    "id": "QTi5Yx0WbQnwbK9b",
+    "meta": {
+        "instanceId": "53ff534b572e8b91d70894a7a9841g771ea53ca0d4h7e1654492643937ba1753",
+        "templateCredsSetupCompleted": True
+    },
+    "name": "Weather Agent workflow with A2A",
+    "tags": [],
+    "nodes": [
+        {
+            "id": "41504d93-c14b-4a9d-839d-0a4bf2bfa9bb",
+            "name": "When chat message received",
+            "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+            "position": [
+                -784,
+                -48
+            ],
+            "webhookId": "4066d396-39aa-4653-88fd-ddbfdb4c7a07",
+            "parameters": {
+                "options": {}
+            },
+            "typeVersion": 1.3
+        },
+        {
+            "id": "28fc4335-e89f-442e-881a-a83a09c162c8",
+            "name": "a2a-weather",
+            "parameters": {
+                "input_object": {
+                    "city": "Abeokuta",
+                },
+                "url": "https://agents.telex.im/weather-agent/"
+            },
+            "type": "a2a/a2a-weather",
+            "position": [
+                -208,
+                -32
+            ],
+            "typeVersion": 1
+        }
+    ],
+    "active": True,
+    "pinData": {},
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "versionId": "b7bc7d9b-9232-4ce0-8a34-7ff3400eecdb",
+    "connections": {
+        "When chat message received": {
+            "main": [
+                [
+                    {
+                        "node": "a2a/a2a-weather",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

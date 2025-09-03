@@ -418,10 +418,6 @@ class OrchestratorExecutorService:
                 if res.ok:
                     a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
-                    # Update standard_msg with agent result
-                    if a2a_response.result:
-                        skill_output = self.response_manager._extract_a2a_message_parts_from_task_response(a2a_response)
-
                     # Update workflow execution in DB
                     workflow_update = self.response_manager.get_workflow_update_from_a2a_response(
                         a2a_response=a2a_response,

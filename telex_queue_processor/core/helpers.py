@@ -800,7 +800,7 @@ class ResponseManager:
                 log.info(
                     "Task completed",
                     next_agents_count=len(next_agents),
-                    current_agent=workflow_tree.current_agent.id,
+                    current_agent=workflow_tree.current_node.name,
                 )
 
                 if len(next_agents) > 0:
@@ -816,10 +816,10 @@ class ResponseManager:
                     log.info("Workflow should be marked completed")
 
         elif a2a_response.result.status.is_paused:
-            log.info("Task is paused", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is paused", agent_id=workflow_tree.current_node.named)
 
         elif a2a_response.result.status.is_pending:
-            log.info("Task is pending", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is pending", agent_id=workflow_tree.current_node.name)
 
         return update
 

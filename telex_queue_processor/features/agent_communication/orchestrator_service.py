@@ -36,11 +36,11 @@ class OrchestratorService:
         self.logger = logger
         self.db_service = db_service
 
-    def run_workflow(
+    async def run_workflow(
         self,
         validated_workflow: Workflow,
         standard_msg: TelexStandardFormatModel,
-    ):
+    ) -> str:
         workflow_tree = WorkflowTree(validated_workflow)
 
         # TODO: Modify this when we are replying in a thread
@@ -75,7 +75,7 @@ class OrchestratorService:
             channel_id=standard_msg.channel_id,
             label="initiation",
             execution_id=execution_id,
-            data=validated_workflow
+            data=validated_workflow,
         )
 
-        return f"Workflow {validated_workflow.id} running with execution ID: {execution_id}"
+        return execution_id

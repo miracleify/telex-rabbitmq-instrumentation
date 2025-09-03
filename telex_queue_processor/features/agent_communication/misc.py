@@ -280,3 +280,64 @@ n8n_native_format = {
   "id": "QZi3Yx0WbWnwbK8b",
   "tags": []
 }
+
+
+workflow_with_a2a_chess = {
+  "name": "Workflow with A2A chess",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -784,
+        -48
+      ],
+      "id": "41504d93-c14b-4a9d-839d-0a4bf2bfa9bb",
+      "name": "When chat message received",
+      "webhookId": "4066d396-39aa-4653-88fd-ddbfdb4c7a07"
+    },
+    {
+      "parameters": {
+        "options": {},
+        "server_url": "https://system-integration.telex.im/chessagent"
+      },
+      "type": "a2a/chess-agent",
+      "typeVersion": 1.0,
+      "position": [
+        -208,
+        -32
+      ],
+      "id": "158dfc04-39bc-4e6d-ab04-3040e38dj812",
+      "name": "a2a-chess"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "a2a-chess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": False,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3479b3c8-672f-4caf-ab48-e4db0a5c349f",
+  "meta": {
+    "templateCredsSetupCompleted": True,
+    "instanceId": "53ff534b572e8b91d70894a7a9841f771ea53ca0d4b7e1654492643937ba1753"
+  },
+  "id": "QZi3Yx0WbWnwbK8b",
+  "tags": []
+}
+

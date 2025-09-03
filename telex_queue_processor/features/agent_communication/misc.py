@@ -309,10 +309,8 @@ a2a_workflow= {
             "id": "28fc4335-e89f-442e-881a-a83a09c162c8",
             "name": "a2a-weather",
             "parameters": {
-                "input_object": {
-                    "city": "Abeokuta",
-                },
-                "url": "https://agents.telex.im/weather-agent/"
+                "node_input": "Abeokuta",
+                "url": "https://agents.telex.im/weather-a2a/"
             },
             "type": "a2a/a2a-weather",
             "position": [

@@ -317,6 +317,8 @@ class OrchestratorExecutorService:
             TelexStandardFormatModel.model_validate(standard_msg)
         )
 
+        current_step_id = ""
+        a2a_task_id = ""
         # Fetch workflow execution from DB
         with self.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
@@ -335,13 +337,18 @@ class OrchestratorExecutorService:
                 standard_msg.message = "<i>Workflow Execution failed. Trigger a new one.</i>"
                 standard_msg.media = []
                 return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+            
+            current_step_id = workflow_execution.current_step_id
+            a2a_task_id = workflow_execution.a2a_task_id
 
             # Mark as running
             workflow_execution.status = WorkflowExecutionStatus.running
             session.commit()
 
+        log.info("current step id", current_step_id=current_step_id)
+
         # Resolve current node
-        workflow_tree = WorkflowTree(workflow, current_node_name=workflow_execution.current_step_id)
+        workflow_tree = WorkflowTree(workflow, current_node_name=current_step_id)
         current_node = workflow_tree.current_node
 
         log.info("Current node resolved", node_id=current_node.id, node_name=current_node.name)
@@ -373,7 +380,7 @@ class OrchestratorExecutorService:
                 a2a_msg = a2a.Message(
                     role="user",
                     messageId=standard_msg.id or uuid4().hex,
-                    taskId=workflow_execution.a2a_task_id,
+                    taskId=a2a_task_id,
                     parts=parts,
                     metadata={
                         "telex_user_id": standard_msg.user_id,
@@ -383,9 +390,12 @@ class OrchestratorExecutorService:
                 )
 
                 webhook_url = URLManager.get_workflow_webhook_url(self.config.app_env, execution_id)
+                log.info("agent id", agent_id=standard_msg.agent_id)
                 api_key_fetch = self.db_service.fetch_single_row(
-                    fetch_api_key_from_agent_id, params=(current_node.id,)
+                    fetch_api_key_from_agent_id, params=(standard_msg.agent_id,)
                 )
+
+                log.info("api key", api_key=api_key_fetch)
 
                 send_msg_obj = a2a.SendMessageRequest(
                     params=a2a.MessageSendParams(
@@ -404,13 +414,13 @@ class OrchestratorExecutorService:
                     )
                 )
 
-                res = self.http_client.post(current_node.url, json=send_msg_obj.model_dump())
+                res = self.http_client.post(current_node.parameters.url, json=send_msg_obj.model_dump())
                 if res.ok:
                     a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
                     # Update standard_msg with agent result
                     if a2a_response.result:
-                        skill_output = a2a_response.result.parts[0].text
+                        skill_output = self.response_manager._extract_a2a_message_parts_from_task_response(a2a_response)
 
                     # Update workflow execution in DB
                     workflow_update = self.response_manager.get_workflow_update_from_a2a_response(

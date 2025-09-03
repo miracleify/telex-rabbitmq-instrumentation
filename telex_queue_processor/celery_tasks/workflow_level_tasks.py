@@ -14,7 +14,7 @@ from telex_queue_processor.config.orchestrator_container import OrchestratorServ
 config = AppConfig()
 container = OrchestratorServiceContainer(config)
    
-@safe_execution
+# @safe_execution
 @app.task(name="telex_queue_processor.workflow_coordinator")
 async def workflow_coordinator(execution_id: str, workflow: Workflow, message_obj: TelexStandardFormatModel) -> str:
     """

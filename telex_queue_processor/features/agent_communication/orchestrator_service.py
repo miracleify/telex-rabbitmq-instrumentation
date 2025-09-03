@@ -18,6 +18,7 @@ from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.celery_app import app
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
 
 
@@ -36,11 +37,11 @@ class OrchestratorService:
         self.logger = logger
         self.db_service = db_service
 
-    def run_workflow(
+    async def run_workflow(
         self,
         validated_workflow: Workflow,
         standard_msg: TelexStandardFormatModel,
-    ):
+    ) -> str:
         workflow_tree = WorkflowTree(validated_workflow)
 
         # TODO: Modify this when we are replying in a thread
@@ -66,16 +67,18 @@ class OrchestratorService:
             execution_id = workflow_execution.id
 
         message_data = standard_msg.model_dump()
-        workflow_coordinator.apply_async(
-            args=[execution_id, validated_workflow.model_dump(), message_data],
-            # queue="dummy_queue_staging" # if we want to control which queue receives the task
-        )
+
+        async with app.setup():
+            await workflow_coordinator.apply_async(
+                args=[execution_id, validated_workflow.model_dump(), message_data],
+                # queue="dummy_queue_staging" # if we want to control which queue receives the task
+            )
 
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,
             label="initiation",
             execution_id=execution_id,
-            data=validated_workflow
+            data=validated_workflow,
         )
 
-        return f"Workflow {validated_workflow.id} running with execution ID: {execution_id}"
+        return execution_id

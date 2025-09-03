@@ -665,6 +665,53 @@ class ResponseManager:
         joined_text = "\n".join(text_parts)
 
         return MessageParts(joined_text, text_parts, file_parts, data_parts)
+    
+    def _extract_a2a_message_parts_from_task_response(
+        response: a2a.SendMessageResponse, mime_type_filter: Optional[list[str]] = None
+    ) -> MessageParts:
+        """
+        Reusable function to extract text and file parts from a response.
+
+        Args:
+            response: The incoming message response
+            mime_type_filter: Optional MIME type to filter files by (e.g., 'application/pdf')
+
+        Returns:
+            Tuple of (user_input_text, text_parts_list, file_parts_list)
+        """
+
+        parts = []
+
+        if isinstance(response.result, a2a.Task):
+            for artifact in response.result.artifacts:
+                parts.extend[artifact.parts]
+        
+        elif isinstance(response.result, a2a.Message):
+            parts =response.result.parts
+
+
+        text_parts = [
+            part.text for part in parts if part.kind == "text"
+        ]
+
+        file_parts = [
+            part.file
+            for part in parts
+            if part.kind == "file" and part.file.bytes
+        ]
+
+        data_parts = [
+            part.data for part in parts if part.kind == "data"
+        ]
+
+        if mime_type_filter:
+            file_parts = [
+                part for part in file_parts if part.mimeType in mime_type_filter
+            ]
+
+        joined_text = "\n".join(text_parts)
+
+        return MessageParts(joined_text, text_parts, file_parts, data_parts)
 
     def custom_text_for_status(self, task: a2a.Task):
         mapping = {
@@ -753,7 +800,7 @@ class ResponseManager:
                 log.info(
                     "Task completed",
                     next_agents_count=len(next_agents),
-                    current_agent=workflow_tree.current_agent.id,
+                    current_agent=workflow_tree.current_node.name,
                 )
 
                 if len(next_agents) > 0:
@@ -769,10 +816,10 @@ class ResponseManager:
                     log.info("Workflow should be marked completed")
 
         elif a2a_response.result.status.is_paused:
-            log.info("Task is paused", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is paused", agent_id=workflow_tree.current_node.named)
 
         elif a2a_response.result.status.is_pending:
-            log.info("Task is pending", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is pending", agent_id=workflow_tree.current_node.name)
 
         return update
 

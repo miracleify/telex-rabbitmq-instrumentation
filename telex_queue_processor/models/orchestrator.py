@@ -101,7 +101,11 @@ class MCPNodeParams(BaseParamsModel):
     tool_name: str
     tool_params: dict[str, Any]
 
-WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel]
+class A2ANodeParams(BaseParamsModel):
+    node_input: str
+    url: str
+
+WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel, A2ANodeParams]
 
 
 class WorkflowNode(BaseModel):

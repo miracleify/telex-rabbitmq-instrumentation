@@ -612,10 +612,20 @@ class MessageParts(NamedTuple):
 
 @dataclass
 class WorkflowUpdate:
-    new_status: Optional[WorkflowExecutionStatus] = None
-    next_step_id: Optional[str] = None
+    new_workflow_status: Optional[WorkflowExecutionStatus] = None
+    next_step_name: Optional[str] = None
     trigger_next_step: bool = False
-    current_task_id: Optional[str] = None
+    current_a2a_task_id: Optional[str] = None
+
+    def pause_workflow(self):
+        self.new_workflow_status = WorkflowExecutionStatus.paused
+
+    def resume_workflow(self):
+        self.new_workflow_status = WorkflowExecutionStatus.running
+
+    def set_workflow_as_pending(self):
+        self.new_workflow_status = WorkflowExecutionStatus.pending
+
 
 
 class ResponseManager:
@@ -744,12 +754,18 @@ class ResponseManager:
 
     def preload_standard_msg_with_a2a_parts(
         self,
-        response: Union[a2a.Message, a2a.Task],
+        send_message_response: a2a.SendMessageResponse,
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
-    ):
+        create_deepcopy: bool = True
+    ) -> TelexStandardFormatModel:
         status_parts = []
         parts = []
+
+        if send_message_response.error:
+            return standard_msg
+        
+        response = send_message_response.result
 
         if isinstance(response, a2a.Message):
             parts = response.parts
@@ -763,6 +779,7 @@ class ResponseManager:
             standard_msg=standard_msg,
             status_parts=status_parts,
             reset_existing_content=reset_existing_content,
+            create_deepcopy=create_deepcopy
         )
 
     def get_workflow_update_from_a2a_response(
@@ -789,10 +806,10 @@ class ResponseManager:
             is_terminal=a2a_response.result.status.is_terminal,
         )
 
-        update.current_task_id = a2a_response.result.id
+        update.current_a2a_task_id = a2a_response.result.id
 
         if a2a_response.result.status.is_terminal:
-            update.current_task_id = None # if terminal, task id won't matter anymore
+            update.current_a2a_task_id = None # if terminal, task id won't matter anymore
 
             if a2a_response.result.status.state == a2a.TaskState.completed:
                 next_node = workflow_tree.current_node.next_node
@@ -803,22 +820,25 @@ class ResponseManager:
                 )
 
                 if next_node:
-                    update.next_step_id = next_node.name
+                    update.next_step_name = next_node.name
                     update.trigger_next_step = True
                     log.info(
                         "Step completed; will trigger next step",
-                        next_agent_id=update.next_step_id,
+                        next_agent_id=update.next_step_name,
                     )
 
                 else:
-                    update.new_status = WorkflowExecutionStatus.completed
+                    update.new_workflow_status = WorkflowExecutionStatus.completed
                     log.info("Workflow should be marked completed")
 
         elif a2a_response.result.status.is_paused:
-            log.info("Task is paused", agent_id=workflow_tree.current_node.named)
+            log.info("Task is paused", agent_id=workflow_tree.current_node.name)
+            update.next_step_name = workflow_tree.current_node.name
+            # update.pause_workflow()
 
         elif a2a_response.result.status.is_pending:
             log.info("Task is pending", agent_id=workflow_tree.current_node.name)
+            update.set_workflow_as_pending()
 
         return update
 
@@ -851,8 +871,9 @@ class ResponseManager:
         status_parts: Optional[List[a2a.Part]] = None,
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
+        create_deepcopy: bool = False
     ) -> TelexStandardFormatModel:
-        standard_msg = deepcopy(standard_msg)
+        standard_msg = deepcopy(standard_msg) if create_deepcopy else standard_msg
 
         if not standard_msg.media:
             standard_msg.media = []

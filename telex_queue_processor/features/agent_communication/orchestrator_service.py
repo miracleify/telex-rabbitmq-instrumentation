@@ -20,7 +20,7 @@ from telex_queue_processor.models.workflow_tree import (
 )
 from telex_queue_processor.celery_app import app
 from telex_queue_processor.celery_tasks.workflow_level_tasks import workflow_coordinator
-
+from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
 
 class OrchestratorService:
     def __init__(
@@ -51,13 +51,13 @@ class OrchestratorService:
             )
             workflow_execution = session.exec(get_workflow_by_thread_id).first()
 
-            if not workflow_execution:
+            if not workflow_execution or workflow_execution.status == WorkflowExecutionStatus.completed:
                 workflow_execution = WorkflowExecution(
                     workflow_id=validated_workflow.id,
                     channel_id=standard_msg.channel_id,
                     thread_id=standard_msg.thread_id,
                     org_id=standard_msg.org_id,
-                    current_step_id=workflow_tree.root_node.name,
+                    current_step_name=workflow_tree.root_node.name,
                 )
 
                 session.add(workflow_execution)

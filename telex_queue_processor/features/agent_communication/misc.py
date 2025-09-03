@@ -360,8 +360,8 @@ workflow_with_a2a_chess = {
     },
     {
       "parameters": {
-        "options": {},
-        "server_url": "https://system-integration.telex.im/chessagent"
+        "node_input": "e4",
+        "url": "https://system-integration.telex.im/chessagent"
       },
       "type": "a2a/chess-agent",
       "typeVersion": 1.0,

@@ -120,6 +120,7 @@ class WorkflowNode(BaseModel):
     a2a_id: Optional[str] = None
 
     is_trigger_node: bool = False
+    is_n8n_node: bool = False
     is_n8n_llm_node: bool = False
     is_mcp_node: bool = False
 
@@ -136,6 +137,7 @@ class WorkflowNode(BaseModel):
 
         if self.type == "@n8n/n8n-nodes-langchain.chatTrigger":
             self.url = "https://agents.telex.im/telex-ai"
+            self.is_n8n_node = True
 
             if config.is_staging:
                 self.a2a_id = ""
@@ -161,6 +163,7 @@ class Workflow(BaseModel):
 
 class WorkflowExecutionStatus(str, Enum):
     pending = "pending"
+    paused = "paused"
     running = "running"
     completed = "completed"
     failed = "failed"
@@ -190,7 +193,7 @@ class WorkflowExecution(SQLModel, table=True):
         default=WorkflowExecutionStatus.pending
     )
 
-    current_step_id: Optional[str] = SQLModelField(default=None)
+    current_step_name: Optional[str] = SQLModelField(default=None)
 
     a2a_task_id: Optional[str] = SQLModelField(default=None, index=True)
 

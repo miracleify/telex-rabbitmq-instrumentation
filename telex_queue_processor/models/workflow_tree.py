@@ -52,6 +52,20 @@ class WorkflowTree:
             (node for node in self.workflow.nodes if node.name == self.current_node_name), 
             None
         )
+        
+    def move_to_next_node(self) -> Optional["WorkflowNode"]:
+        """Advance to the next node (first child of current node)."""
+        if not self.current_node:
+            raise ValueError("Current node is not set.")
+
+        if not self.current_node.children:
+            # no children → end of path
+            return None  
+
+        # for now, pick the first child (can add branching logic later)
+        next_node = self.current_node.children[0]
+        self.current_node_name = next_node.name
+        return next_node
     
     @property
     def root_node(self) -> WorkflowNode:

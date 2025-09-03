@@ -72,7 +72,6 @@ class OrchestratorExecutorService:
 
         return text_parts + file_parts
 
-    @safe_execution
     def execute_workflow_step(
         self, execution_id: str, workflow: dict[str, Any], standard_msg: dict[str, Any]
     ) -> str:
@@ -110,7 +109,7 @@ class OrchestratorExecutorService:
                 )
 
             workflow_execution.status = WorkflowExecutionStatus.running
-            current_step_id = workflow_execution.current_step_id
+            current_step_id = workflow_execution.current_step_name
             task_id = workflow_execution.a2a_task_id
             log.info("Loaded workflow execution", current_step_id=current_step_id)
 
@@ -237,7 +236,7 @@ class OrchestratorExecutorService:
                 )
                 standard_msg = (
                     self.response_manager.preload_standard_msg_with_a2a_parts(
-                        response=a2a_response.result,
+                        response=a2a_response,
                         standard_msg=standard_msg,
                         reset_existing_content=True,
                     )
@@ -257,14 +256,14 @@ class OrchestratorExecutorService:
                         WorkflowExecution, execution_id
                     )
 
-                    workflow_execution.a2a_task_id = workflow_update.current_task_id
+                    workflow_execution.a2a_task_id = workflow_update.current_a2a_task_id
 
-                    if workflow_update.new_status:
-                        workflow_execution.status = workflow_update.new_status
+                    if workflow_update.new_workflow_status:
+                        workflow_execution.status = workflow_update.new_workflow_status
 
-                    if workflow_update.next_step_id:
-                        workflow_execution.current_step_id = (
-                            workflow_update.next_step_id
+                    if workflow_update.next_step_name:
+                        workflow_execution.current_step_name = (
+                            workflow_update.next_step_name
                         )
 
                     session.commit()
@@ -283,8 +282,9 @@ class OrchestratorExecutorService:
                     )
 
             standard_msg.user_id = ""
-            standard_msg.agent_id = current_node.id
-            standard_msg.agent_name = current_node.name
+            # TODO: Do these
+            # standard_msg.agent_id = current_node.id
+            # standard_msg.agent_name = current_node.name
 
             self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
             log.info("Message sent to Telex channel", agent=current_node.name)
@@ -298,7 +298,6 @@ class OrchestratorExecutorService:
 
         return "[Executor]: Completed workflow execution"
     
-    @safe_execution
     def execute_workflow(
         self,
         execution_id: str,
@@ -317,7 +316,7 @@ class OrchestratorExecutorService:
             TelexStandardFormatModel.model_validate(standard_msg)
         )
 
-        current_step_id = ""
+        current_step_name = ""
         a2a_task_id = ""
         # Fetch workflow execution from DB
         with self.db_service.get_session() as session:
@@ -338,26 +337,29 @@ class OrchestratorExecutorService:
                 standard_msg.media = []
                 return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
             
-            current_step_id = workflow_execution.current_step_id
+            current_step_name = workflow_execution.current_step_name
             a2a_task_id = workflow_execution.a2a_task_id
 
             # Mark as running
             workflow_execution.status = WorkflowExecutionStatus.running
             session.commit()
 
-        log.info("current step id", current_step_id=current_step_id)
+        log.info("current step id", current_step_name=current_step_name)
 
         # Resolve current node
-        workflow_tree = WorkflowTree(workflow, current_node_name=current_step_id)
+        workflow_tree = WorkflowTree(workflow, current_node_name=current_step_name)
         current_node = workflow_tree.current_node
 
-        log.info("Current node resolved", node_id=current_node.id, node_name=current_node.name)
+        if current_node: log.info("Current node resolved", node_name=current_node.name)
 
         skill_output = ""
-
+ 
         # Node execution loop
         while True:
-            if current_node.is_n8n_llm_node:
+            if current_node.is_trigger_node:
+                workflow_tree.move_to_next_node()
+
+            elif current_node.is_n8n_llm_node:
                 # LLM Node execution
                 skill_output = self.llm_service.message_model(
                     model=current_node.parameters.modelId.value,
@@ -403,7 +405,7 @@ class OrchestratorExecutorService:
                             pushNotificationConfig=a2a.PushNotificationConfig(
                                 url=webhook_url,
                                 authentication=a2a.PushNotificationAuthenticationInfo(
-                                    credentials=api_key_fetch["api_key"],
+                                    credentials=api_key_fetch.get("api_key", None),
                                     schemes=["TelexApiKey"],
                                 ),
                             ),
@@ -415,7 +417,8 @@ class OrchestratorExecutorService:
                 res = self.http_client.post(current_node.parameters.url, json=send_msg_obj.model_dump())
                 if res.ok:
                     a2a_response = a2a.SendMessageResponse.model_validate(res.json())
-
+                    standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_response, standard_msg, reset_existing_content=True)
+                    
                     # Update workflow execution in DB
                     workflow_update = self.response_manager.get_workflow_update_from_a2a_response(
                         a2a_response=a2a_response,
@@ -426,20 +429,18 @@ class OrchestratorExecutorService:
                         workflow_execution: WorkflowExecution = session.get(
                             WorkflowExecution, execution_id
                         )
-                        workflow_execution.a2a_task_id = workflow_update.current_task_id
-                        if workflow_update.new_status:
-                            workflow_execution.status = workflow_update.new_status
-                        if workflow_update.next_step_id:
-                            workflow_execution.current_step_id = workflow_update.next_step_id
+                        workflow_execution.a2a_task_id = workflow_update.current_a2a_task_id
+                        if workflow_update.new_workflow_status:
+                            workflow_execution.status = workflow_update.new_workflow_status
+                        if workflow_update.next_step_name:
+                            workflow_execution.current_step_name = workflow_update.next_step_name
                         session.commit()
 
                 else:
                     log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
 
             # 5. Send skill output (if any)
-            if skill_output:
-                standard_msg.message = skill_output
-                log.info("channel message", skill_output=skill_output, standard_msg=standard_msg)
+            if standard_msg.message:
                 self.response_manager.message_sender.send_to_dm_channel(standard_msg)
 
             # 6. Move to next node if children exist

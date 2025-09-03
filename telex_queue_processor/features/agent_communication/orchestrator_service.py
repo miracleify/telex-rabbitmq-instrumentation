@@ -71,7 +71,7 @@ class OrchestratorService:
         async with app.setup():
             await workflow_coordinator.apply_async(
                 args=[execution_id, validated_workflow.model_dump(), message_data],
-                queue="dummy_queue_staging" # if we want to control which queue receives the task
+                # queue="dummy_queue_staging" # if we want to control which queue receives the task
             )
 
         LoggingManager.workflow_log_entry(

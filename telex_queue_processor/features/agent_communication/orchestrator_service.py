@@ -74,6 +74,12 @@ class OrchestratorService:
                 # queue="dummy_queue_staging" # if we want to control which queue receives the task
             )
 
+            if self.config.is_development:
+                await workflow_coordinator.apply_async(
+                    args=[execution_id, validated_workflow.model_dump(), message_data],
+                    queue="workflows_dummy_queue" 
+                )
+
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,
             label="initiation",

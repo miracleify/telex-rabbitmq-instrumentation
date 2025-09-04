@@ -47,11 +47,15 @@ class WorkflowTree:
                 print('cannot go further in iteration')
 
     @property
-    def current_node(self) -> WorkflowNode:
-        return next(
-            (node for node in self.workflow.nodes if node.name == self.current_node_name), 
-            None
-        )
+    def current_node(self) -> Optional[WorkflowNode]:
+        if not self.current_node_name:
+            return self.root_node
+        
+        for node in self.workflow.nodes:
+            if node.name == self.current_node_name:
+                return node
+            
+        return None
         
     def move_to_next_node(self) -> Optional["WorkflowNode"]:
         """Advance to the next node (first child of current node)."""
@@ -60,7 +64,7 @@ class WorkflowTree:
 
         if not self.current_node.children:
             # no children → end of path
-            return None  
+            return None
 
         # for now, pick the first child (can add branching logic later)
         next_node = self.current_node.children[0]

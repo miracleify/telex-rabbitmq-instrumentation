@@ -4,6 +4,7 @@ Handles processing of direct messages to agents
 """
 
 import asyncio
+import textwrap
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
@@ -49,10 +50,11 @@ from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from telex_queue_processor.core.helpers_dir.task_manager import TaskManager
 from telex_queue_processor.core.helpers_dir.debug_manager import DebugManager
 from telex_queue_processor.core.helpers_dir.response_manager import ResponseManager
-from telex_queue_processor.core.types.llm_types import DMChatOutputType, ShouldRunWorkflow
+from telex_queue_processor.core.types.llm_types import InputStructure, ShouldRunWorkflow
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
     OrchestratorService,
 )
+from telex_queue_processor.models.workflow_tree import WorkflowTree
 
 
 class DMProcessor:
@@ -142,7 +144,7 @@ class DMProcessor:
 
         final_text = ""
         thread_id = str(uuid4())
-        
+
         async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
             try:
                 is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
@@ -162,18 +164,49 @@ class DMProcessor:
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
+        if not dm_context.agent.workflow:
+            return
         
+        new_message_history = self.llm_service.attach_latest_response(message_history=message_history, latest_response=final_text)
+
         workflow_check_agent = PydanticAgent(
             self.llm_service.general_model,
-            system_prompt="Based on the passed input, check if we should trigger the workflow run",
+            system_prompt=f"""
+            Based on the conversation, should we run a workflow?
+             
+            A workflow is a combination of several skills that an can do. 
+            An example is a Gmail skill. 
+            The Gmail skill allows an agent to send emails.
+            A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
+
+            Here's the workflow name and description that is attached to this agent:
+
+            name: {dm_context.agent.workflow.name}
+            description: {dm_context.agent.workflow.description}
+            """,
             output_type=ShouldRunWorkflow,
         )
 
-        workflow_check = await workflow_check_agent.run(final_text, message_history=message_history)
+        workflow_check = await workflow_check_agent.run(final_text, message_history=new_message_history)
 
-        if workflow_check.output.should_run_workflow:
-            dm_context.standard_msg.message = workflow_check.output.workflow_input_text
-            self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
+
+        if workflow_check.output.should_run:
+            workflow_tree = WorkflowTree(workflow=dm_context.agent.workflow)
+            workflow_tree.move_to_next_node()
+            
+            input_extractor_agent = PydanticAgent(
+                self.llm_service.general_model,
+                system_prompt=f"""
+                Your job is to analyze a skill and determine its input structure.
+                You must return your data in JSON format. RETRUN JSON, NOT MARKDOWN FORMATTED JSON. A PURE JSON STRING ONLY.
+                """,
+                # output_type=InputStructure
+            )
+
+            input_structure = await input_extractor_agent.run(workflow_tree.current_node.model_dump_json(), message_history=new_message_history)
+            dm_context.standard_msg.message = input_structure.output
+            await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
@@ -188,9 +221,7 @@ class DMProcessor:
 
         agent = PydanticAgent(
             self.llm_service.general_model,
-            # tools=[duckduckgo_search_tool()],
             system_prompt=dm_context.agent.system_prompt,
-            # output_type=DMChatOutputType,
         )
 
         await self._stream_agent_response(
@@ -198,7 +229,7 @@ class DMProcessor:
             dm_context=dm_context,
             message_history=history_with_system_prompt,
         )
-
+        
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(
             redis_keys.direct_message_channels, dm_context.channel_id
@@ -218,7 +249,8 @@ class DMProcessor:
 
         if not context.agent:
             raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
-        
+
+        context.standard_msg.agent_id = context.agent.id
         context.standard_msg.agent_name = context.agent.name
         context.standard_msg.avatar_url = context.agent.avatar_url
 

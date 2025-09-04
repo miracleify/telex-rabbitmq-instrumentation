@@ -64,10 +64,14 @@ class LLMService:
 
         return message_history
 
-    def attach_system_prompt(self, conversation_history, system_prompt: str) -> HistoryList:
+    def attach_system_prompt(self, conversation_history: HistoryList, system_prompt: str) -> HistoryList:
         conversation_history.insert(0, ModelRequest(parts=[SystemPromptPart(content=system_prompt)]))
 
         return conversation_history
+    
+    def attach_latest_response(self, message_history: HistoryList, latest_response: str) -> HistoryList:
+        message_history.append(ModelResponse(parts=[TextPart(content=latest_response)]))
+        return message_history
     
     def message_model(self, *, model: str, existing_messages: list[LangchainOpenAIMessage], message: str):
 

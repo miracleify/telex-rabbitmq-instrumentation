@@ -28,8 +28,12 @@ from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 from telex_queue_processor.queries.workflows import queue_pending_scheduled_tasks
 from telex_queue_processor.services.llm_service import LLMService
-from telex_queue_processor.core.types.llm_types import OpenAIConversationStructure, OpenAIConversationList
+from telex_queue_processor.core.types.llm_types import (
+    OpenAIConversationStructure,
+    OpenAIConversationList,
+)
 from ...services.mcp_service import MCPClient
+
 
 class OrchestratorExecutorService:
     def __init__(
@@ -148,7 +152,10 @@ class OrchestratorExecutorService:
                 current_node = current_node.children[0]
             elif current_node.is_mcp_node:
                 self.mcp_client.connect_streamable(current_node.parameters.server_url)
-                result = self.mcp_client.call_tool(current_node.parameters.tool_name, current_node.parameters.tool_params)
+                result = self.mcp_client.call_tool(
+                    current_node.parameters.tool_name,
+                    current_node.parameters.tool_params,
+                )
                 skill_output = self.mcp_client.tool_output_to_text(result)
 
                 current_node = current_node.children[0]
@@ -162,8 +169,15 @@ class OrchestratorExecutorService:
             standard_msg.message = skill_output
             self.response_manager.message_sender.send_to_dm_channel(standard_msg)
 
-
     def get_tool_input_plain(self, input_list: dict[str, Any]):
+        new_input_list = [
+            {
+                "role": "system",
+                "content": "json",
+            },
+        ]
+        new_input_list.extend(input_list)
+
         example = {
             "api_key": {
                 "value": "",
@@ -178,7 +192,7 @@ class OrchestratorExecutorService:
                 "value_options": ["GMT", "GMT+1"],
                 "example_value": "GMT+1",
                 "description": "The timezone for the downstream weather API",
-                "from_conversation": True
+                "from_conversation": True,
             },
             "location": {
                 "value": "",
@@ -186,23 +200,22 @@ class OrchestratorExecutorService:
                 "description": "The location which the weather API would like to get weather for",
                 "example_value": "Rio de Jeneiro",
                 "from_conversation": True,
-            }
+            },
         }
 
         stringified_example = json.dumps(example)
 
         response = self.llm_service.openai_client.responses.create(
             model=self.config.openai_function_calls_model,
-            input=input_list,
+            input=new_input_list,
+            text={"format": {"type": "json_object"}},
             instructions=f"""
             Fill up this object: {stringified_example} with values from the conversation.
             
             Only fill up the values where from_conversation is true. 
             Leave values you are unsure of empty.
-            """
-            
+            """,
         )
-
 
         if response.output:
             first = response.output[0]
@@ -211,17 +224,13 @@ class OrchestratorExecutorService:
                 text_part = first.content[0].text
                 return text_part
 
-
         return dict()
 
-    
     async def prepare_workflow(self, agent: TelexAgent):
         workflow_tree = WorkflowTree(workflow=agent.workflow)
         workflow_tree.move_to_next_node()
 
         current_node = workflow_tree.current_node
-
-
 
         # input_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
 
@@ -229,14 +238,13 @@ class OrchestratorExecutorService:
         input_list = [
             {
                 "role": "user",
-                "content": "Given that I am traveling to Mongolia next week, I'd like to know the weather conditions there so I don't get wet."
+                "content": "Given that I am traveling to Mongolia next week, I'd like to know the weather conditions there so I don't get wet.",
             }
         ]
         tool_input = self.get_tool_input_plain(input_list=input_list)
-        
+
         # dm_context.set_message(tool_input)
         # await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
-
 
     def legacy_workflow_step_execution(
         self, task_id, execution_id, current_node, workflow, workflow_tree
@@ -376,13 +384,13 @@ class OrchestratorExecutorService:
             )
 
         return "[Executor]: Completed workflow execution"
-    
+
     def execute_workflow(
         self,
         execution_id: str,
         workflow: dict[str, Any],
         standard_msg: dict[str, Any],
-        history_list: Optional[list[dict[str, Any]]] = []
+        history_list: Optional[list[dict[str, Any]]] = [],
     ) -> str:
         """
         Unified workflow execution function (LLM, MCP, or A2A agent node).
@@ -413,15 +421,23 @@ class OrchestratorExecutorService:
 
             # Handle terminal states
             if workflow_execution.status == WorkflowExecutionStatus.completed:
-                standard_msg.message = "<i>Workflow Execution complete. Trigger a new one.</i>"
+                standard_msg.message = (
+                    "<i>Workflow Execution complete. Trigger a new one.</i>"
+                )
                 standard_msg.media = []
-                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
 
             if workflow_execution.status == WorkflowExecutionStatus.failed:
-                standard_msg.message = "<i>Workflow Execution failed. Trigger a new one.</i>"
+                standard_msg.message = (
+                    "<i>Workflow Execution failed. Trigger a new one.</i>"
+                )
                 standard_msg.media = []
-                return self.response_manager.message_sender.send_to_telex_channel_v2(standard_msg)
-            
+                return self.response_manager.message_sender.send_to_telex_channel_v2(
+                    standard_msg
+                )
+
             current_step_name = workflow_execution.current_step_name
             a2a_task_id = workflow_execution.a2a_task_id
 
@@ -435,10 +451,11 @@ class OrchestratorExecutorService:
         workflow_tree = WorkflowTree(workflow, current_node_name=current_step_name)
         current_node = workflow_tree.current_node
 
-        if current_node: log.info("Current node resolved", node_name=current_node.name)
+        if current_node:
+            log.info("Current node resolved", node_name=current_node.name)
 
         skill_output = ""
- 
+
         # Node execution loop
         while True:
             if current_node.is_trigger_node:
@@ -457,7 +474,7 @@ class OrchestratorExecutorService:
                 self.mcp_client.connect_streamable(current_node.parameters.server_url)
                 result = self.mcp_client.call_tool(
                     current_node.parameters.tool_name,
-                    current_node.parameters.tool_params
+                    current_node.parameters.tool_params,
                 )
                 skill_output = self.mcp_client.tool_output_to_text(result)
 
@@ -486,7 +503,9 @@ class OrchestratorExecutorService:
                     },
                 )
 
-                webhook_url = URLManager.get_workflow_webhook_url(self.config.app_env, execution_id)
+                webhook_url = URLManager.get_workflow_webhook_url(
+                    self.config.app_env, execution_id
+                )
                 log.info("agent id", agent_id=standard_msg.agent_id)
                 api_key_fetch = self.db_service.fetch_single_row(
                     fetch_api_key_from_agent_id, params=(standard_msg.agent_id,)
@@ -496,7 +515,11 @@ class OrchestratorExecutorService:
                     params=a2a.MessageSendParams(
                         message=a2a_msg,
                         configuration=a2a.MessageSendConfiguration(
-                            acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                            acceptedOutputModes=[
+                                "text/plain",
+                                "image/png",
+                                "image/jpg",
+                            ],
                             pushNotificationConfig=a2a.PushNotificationConfig(
                                 url=webhook_url,
                                 authentication=a2a.PushNotificationAuthenticationInfo(
@@ -509,33 +532,49 @@ class OrchestratorExecutorService:
                     )
                 )
 
-
-                res = self.http_client.post(current_node.parameters.url, json=send_msg_obj.model_dump())
-
+                res = self.http_client.post(
+                    current_node.parameters.url, json=send_msg_obj.model_dump()
+                )
 
                 if res.ok:
                     a2a_response = a2a.SendMessageResponse.model_validate(res.json())
 
-                    standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_response, standard_msg, reset_existing_content=True)
-                    
+                    standard_msg = (
+                        self.response_manager.preload_standard_msg_with_a2a_parts(
+                            a2a_response, standard_msg, reset_existing_content=True
+                        )
+                    )
+
                     # Update workflow execution in DB
-                    workflow_update = self.response_manager.get_workflow_update_from_a2a_response(
-                        a2a_response=a2a_response,
-                        workflow_tree=workflow_tree,
+                    workflow_update = (
+                        self.response_manager.get_workflow_update_from_a2a_response(
+                            a2a_response=a2a_response,
+                            workflow_tree=workflow_tree,
+                        )
                     )
 
                     with self.db_service.get_session() as session:
                         workflow_execution: WorkflowExecution = session.get(
                             WorkflowExecution, execution_id
                         )
-                        workflow_execution.a2a_task_id = workflow_update.current_a2a_task_id
+                        workflow_execution.a2a_task_id = (
+                            workflow_update.current_a2a_task_id
+                        )
                         if workflow_update.new_workflow_status:
-                            workflow_execution.status = workflow_update.new_workflow_status
+                            workflow_execution.status = (
+                                workflow_update.new_workflow_status
+                            )
                         if workflow_update.next_step_name:
-                            workflow_execution.current_step_name = workflow_update.next_step_name
+                            workflow_execution.current_step_name = (
+                                workflow_update.next_step_name
+                            )
                         session.commit()
                 else:
-                    log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
+                    log.warning(
+                        "Agent request failed",
+                        status_code=res.status_code,
+                        response_text=res.text,
+                    )
 
             # 5. Send skill output (if any)
             if standard_msg.message:
@@ -548,7 +587,6 @@ class OrchestratorExecutorService:
                 break
 
         return "[Executor]: Completed workflow execution"
-
 
     def fetch_next_execution(self):
         rows_to_be_queued = self.db_service.fetch_rows(queue_pending_scheduled_tasks)

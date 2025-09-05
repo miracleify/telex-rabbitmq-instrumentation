@@ -770,10 +770,12 @@ class ResponseManager:
 
         if isinstance(response, a2a.Message):
             parts = response.parts
-        elif isinstance(response, a2a.Task) and self.config.consider_a2a_status_parts:
-            status_parts = self._extract_status_parts(response)
+        elif isinstance(response, a2a.Task):
             artifact_parts = self._extract_artifact_parts(response)
             parts.extend(artifact_parts)
+            
+            if self.config.consider_a2a_status_parts:
+                status_parts = self._extract_status_parts(response)
 
         return self.extract_media_and_text_parts(
             message_parts=parts,

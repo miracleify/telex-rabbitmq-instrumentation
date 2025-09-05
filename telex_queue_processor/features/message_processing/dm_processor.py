@@ -212,6 +212,7 @@ class DMProcessor:
             final_text, message_history=new_message_history
         )
 
+        log.info("Should run workflow", run=workflow_check.output.should_run)
         history_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
         if workflow_check.output.should_run:
             await self.orchestrator_service.register_workflow(

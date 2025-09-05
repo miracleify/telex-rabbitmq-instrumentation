@@ -469,6 +469,7 @@ class OrchestratorExecutorService:
 
                 if isinstance(tool_input, str):
                     tool_input = strip_markdown_fences(tool_input)
+                    log.info("the tool input is", tool_input=tool_input)
                     tool_input = json.loads(tool_input)
 
                 msg_parts = [a2a.DataPart(data=tool_input)]

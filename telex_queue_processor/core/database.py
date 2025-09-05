@@ -198,7 +198,7 @@ class DatabaseService:
         source_type: Literal["messages", "threads"],
         limit=20,
         order="asc",
-    ):
+    ) -> dict[str, Any]:
         if source_type == "messages":
             index = "messages"
             sort_field = "created_at"

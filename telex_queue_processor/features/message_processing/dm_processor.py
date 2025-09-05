@@ -5,13 +5,14 @@ Handles processing of direct messages to agents
 
 import asyncio
 import textwrap
+import json
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple, Union
 
 from pydantic import BaseModel
-from pydantic_ai import Agent as PydanticAgent
+from pydantic_ai import Agent as PydanticAgent, StructuredDict, RunContext
 from genkit.ai import Genkit
 from genkit.plugins.google_genai import GoogleAI
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
@@ -135,29 +136,44 @@ class DMProcessor:
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
-        
 
     async def _stream_agent_response(
-        self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
+        self,
+        *,
+        agent: PydanticAgent,
+        dm_context: DMContext,
+        message_history: HistoryList,
+        raw_conversation: Optional[dict[str, Any]],
     ):
-        log.info("Agent response", res="result")
-
         final_text = ""
         thread_id = str(uuid4())
 
-        async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
+        log.info(
+            "Running stream with",
+            message_text=dm_context.message_text,
+            message_history=message_history,
+        )
+        async with agent.run_stream(
+            dm_context.message_text, message_history=message_history
+        ) as response:
             try:
-                is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
+                is_connected = await self.centrifuge_service.connect(
+                    dm_context.channel_id
+                )
 
-                if not(is_connected):
+                if not (is_connected):
                     log.error("Could not connect to Centrifugo")
                     return
 
                 log.info("now streaming from agent")
-                async for stream_response in response.stream_text(delta=True, debounce_by=None):
+                async for stream_response in response.stream_text(
+                    delta=True, debounce_by=None
+                ):
                     dm_context.set_message(stream_response)
                     final_text += stream_response
-                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg, thread_id=thread_id)
+                    await self.centrifuge_service.send_dm_message(
+                        dm_context.standard_msg, thread_id=thread_id
+                    )
             finally:
                 await self.centrifuge_service.disconnect()
 
@@ -167,20 +183,24 @@ class DMProcessor:
 
         if not dm_context.agent.workflow:
             return
-        
-        new_message_history = self.llm_service.attach_latest_response(message_history=message_history, latest_response=final_text)
+
+        new_message_history = self.llm_service.attach_latest_response(
+            message_history=message_history, latest_response=final_text
+        )
 
         workflow_check_agent = PydanticAgent(
-            self.llm_service.general_model,
+            self.llm_service.pydantic_openai_model,
             system_prompt=f"""
-            Based on the conversation, should we run a workflow?
+            Based on the conversation so far, should we run a workflow?
              
+            ----------------------------------------------------------
             A workflow is a combination of several skills that an can do. 
             An example is a Gmail skill. 
             The Gmail skill allows an agent to send emails.
             A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
+            ----------------------------------------------------------
 
-            Here's the workflow name and description that is attached to this agent:
+            Here's the workflow name and description that is attached to you:
 
             name: {dm_context.agent.workflow.name}
             description: {dm_context.agent.workflow.description}
@@ -188,25 +208,87 @@ class DMProcessor:
             output_type=ShouldRunWorkflow,
         )
 
-        workflow_check = await workflow_check_agent.run(final_text, message_history=new_message_history)
-
+        workflow_check = await workflow_check_agent.run(
+            final_text, message_history=new_message_history
+        )
 
         if workflow_check.output.should_run:
-            workflow_tree = WorkflowTree(workflow=dm_context.agent.workflow)
-            workflow_tree.move_to_next_node()
-            
-            input_extractor_agent = PydanticAgent(
-                self.llm_service.general_model,
-                system_prompt=f"""
-                Your job is to analyze a skill and determine its input structure.
-                You must return your data in JSON format. RETRUN JSON, NOT MARKDOWN FORMATTED JSON. A PURE JSON STRING ONLY.
-                """,
-                # output_type=InputStructure
+            await self.orchestrator_service.register_workflow(
+                validated_workflow=dm_context.agent.workflow,
+                standard_msg=dm_context.standard_msg,
             )
 
-            input_structure = await input_extractor_agent.run(workflow_tree.current_node.model_dump_json(), message_history=new_message_history)
-            dm_context.standard_msg.message = input_structure.output
-            await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
+    def get_tool_input_function_style(self, input_list: dict[str, Any]):
+        tools = [
+            {
+                "type": "function",
+                "name": "get_weather",
+                "description": "Fetch current weather for a city using Open-Meteo.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "text": {
+                            "type": "string",
+                            "description": "City name (e.g., Lagos, London, Tokyo).",
+                        }
+                    },
+                    "required": ["text"],
+                },
+            }
+        ]
+
+        response = self.llm_service.openai_client.responses.create(
+            model=self.config.openai_function_calls_model,
+            tools=tools,
+            input=input_list,
+        )
+
+        if response.output:
+            args = json.loads(response.output[0].arguments)
+            args_dict = json.loads(args)
+            return args_dict.get("text")
+
+        return None
+
+    def make_input_extractor_agent(self, subskill_schema: dict):
+        """
+        Dynamically creates an extractor agent based on the A2A subskill schema.
+        """
+        schema_name = subskill_schema.get("name", "Unknown Skill")
+        schema_desc = subskill_schema.get("description", "")
+        schema_examples = subskill_schema.get("examples", [])
+
+        system_prompt = f"""
+        You are an extractor agent.
+
+        The skill is: {schema_name}
+        Description: {schema_desc}
+
+        The skill expects plain text input similar to these examples:
+        {schema_examples}
+
+        Given the conversation history, extract the most appropriate input
+        that matches these examples and return it as text.
+        """
+
+        agent = PydanticAgent(
+            self.llm_service.pydantic_openai_model,
+            system_prompt=system_prompt,
+        )
+
+        @agent.tool
+        async def extract_text(ctx: RunContext[None]) -> str:
+            """
+            Extract the input string for the skill, based on the conversation.
+            """
+            return "Abuja"
+            # conversation_text = " ".join(
+            #     getattr(m, "content", "") for m in ctx.messages
+            # )
+            # # Minimal default fallback: just return last user message
+            # return conversation_text.strip().splitlines()[-1]
+
+        return agent
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
@@ -220,7 +302,7 @@ class DMProcessor:
         )
 
         agent = PydanticAgent(
-            self.llm_service.general_model,
+            self.llm_service.pydantic_openai_model,
             system_prompt=dm_context.agent.system_prompt,
         )
 
@@ -228,8 +310,9 @@ class DMProcessor:
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,
+            raw_conversation=last_n_msgs,
         )
-        
+
     def _set_as_dm_channel(self, dm_context: DMContext):
         self.redis_client.sadd(
             redis_keys.direct_message_channels, dm_context.channel_id
@@ -239,7 +322,7 @@ class DMProcessor:
         """Fetch agent details from database"""
         query = queries.fetch_telex_agent_by_agent_and_org_id
 
-        params = (context.channel_id, context.agent_id, context.org_id)
+        params = (context.agent_id, context.org_id)
 
         context.agent = self.db_service.fetch_single_row(
             query=query,

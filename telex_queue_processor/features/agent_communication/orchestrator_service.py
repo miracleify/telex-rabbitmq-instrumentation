@@ -14,6 +14,7 @@ from telex_queue_processor.core.helpers import ResponseManager, LoggingManager
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
+from telex_queue_processor.core.helpers_dir.helper_types import DMContext
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
@@ -37,7 +38,7 @@ class OrchestratorService:
         self.logger = logger
         self.db_service = db_service
 
-    async def run_workflow(
+    async def register_workflow(
         self,
         validated_workflow: Workflow,
         standard_msg: TelexStandardFormatModel,
@@ -74,7 +75,7 @@ class OrchestratorService:
                 # queue="dummy_queue_staging" # if we want to control which queue receives the task
             )
 
-            if self.config.is_development:
+            if self.config.is_staging:
                 await workflow_coordinator.apply_async(
                     args=[execution_id, validated_workflow.model_dump(), message_data],
                     queue="workflows_dummy_queue" 

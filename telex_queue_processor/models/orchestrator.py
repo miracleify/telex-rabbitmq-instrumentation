@@ -101,8 +101,19 @@ class MCPNodeParams(BaseParamsModel):
     tool_name: str
     tool_params: dict[str, Any]
 
+A2ASkillInputOutputMode = Literal["text/plain", "application/json", "image/png", "image/jpg"] 
+
+class A2ASubskillParam(BaseModel):
+    id: str 
+    name: str 
+    description: str 
+    tags: list[str] 
+    examples: list[str] 
+    inputModes: A2ASkillInputOutputMode
+    outputModes: A2ASkillInputOutputMode
+    
 class A2ANodeParams(BaseParamsModel):
-    node_input: str
+    subskill_schema: A2ASubskillParam
     url: str
 
 WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel, A2ANodeParams]
@@ -111,6 +122,7 @@ WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsM
 class WorkflowNode(BaseModel):
     id: str
     name: str
+    description: Optional[str] = ""
     webhookId: Optional[str] = None
     type: str
     url: Optional[str] = None
@@ -122,6 +134,7 @@ class WorkflowNode(BaseModel):
     is_trigger_node: bool = False
     is_n8n_node: bool = False
     is_n8n_llm_node: bool = False
+    is_a2a_node: bool = False
     is_mcp_node: bool = False
 
     _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
@@ -147,6 +160,8 @@ class WorkflowNode(BaseModel):
             self.is_n8n_llm_node = True
         elif self.type.startswith("mcp"):
             self.is_mcp_node = True
+        elif self.type.startswith("a2a"):
+            self.is_a2a_node = True
 
 
 class Workflow(BaseModel):

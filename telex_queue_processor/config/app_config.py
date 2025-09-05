@@ -38,6 +38,15 @@ class AppConfig(BaseSettings):
     gemini_model: str
     gemini_api_key: str
 
+    # OpenAI
+    openai_model:str = "gpt-4o"
+    openai_function_calls_model: str = "gpt-4o-mini"
+    openai_api_key: Optional[str] = None
+
+    # OpenRouter
+    openrouter_api_key: str
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+
     # Redis
     redis_url: Optional[str] = "127.0.0.1"
     redis_port: str

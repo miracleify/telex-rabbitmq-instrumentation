@@ -1,5 +1,6 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
 from typing import Any
+import json
 from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
@@ -20,6 +21,7 @@ from telex_queue_processor.models.orchestrator import (
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.models.integrations import TelexAgent
 from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
@@ -157,6 +159,74 @@ class OrchestratorExecutorService:
         if skill_output:
             standard_msg.message = skill_output
             self.response_manager.message_sender.send_to_dm_channel(standard_msg)
+
+
+    def get_tool_input_plain(self, input_list: dict[str, Any]):
+        structure = '{"text": "string"}'
+
+        example = {
+            "api_key": {
+                "value": "",
+                "value_type": "string",
+                "example_value": "",
+                "description": "The API key for the downstream weather api",
+                "from_conversation": False,
+            },
+            "timezone": {
+                "value": [],
+                "value_type": "list",
+                "value_options": ["GMT", "GMT+1"],
+                "example_value": "GMT+1",
+                "description": "The timezone for the downstream weather API",
+                "from_conversation": True
+            },
+            "location": {
+                "value": "",
+                "value_type": "string",
+                "description": "The location which the weather API would like to get weather for",
+                "example_value": "Rio de Jeneiro",
+                "from_conversation": True,
+            }
+        }
+
+        stringified_example = json.dumps(example)
+
+        response = self.llm_service.openai_client.responses.create(
+            model=self.config.openai_function_calls_model,
+            input=input_list,
+            instructions=f"""
+            Fill up this object: {stringified_example} with values from the conversation.
+            
+            Only fill up the values where from_conversation is true. 
+            Leave values you are unsure of empty.
+            """
+        )
+
+        print(response.output)
+
+        return "Abuja"
+    
+    async def prepare_workflow(self, agent: TelexAgent):
+        workflow_tree = WorkflowTree(workflow=agent.workflow)
+        workflow_tree.move_to_next_node()
+
+        current_node = workflow_tree.current_node
+
+
+
+        # input_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
+
+        # tool_input = self.get_tool_input_functikon_style(input_list=input_list)
+        input_list = [
+            {
+                "role": "user",
+                "content": "Given that I am traveling to Mongolia next week, I'd like to know the weather conditions there so I don't get wet."
+            }
+        ]
+        tool_input = self.get_tool_input_plain(input_list=input_list)
+        
+        dm_context.set_message(tool_input)
+        await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
 
     def legacy_workflow_step_execution(
@@ -399,7 +469,9 @@ class OrchestratorExecutorService:
 
                 send_msg_obj = a2a.SendMessageRequest(
                     params=a2a.MessageSendParams(
-                        message=a2a_msg,
+                        message={
+                            "move": "e4e5"
+                        },
                         configuration=a2a.MessageSendConfiguration(
                             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
                             pushNotificationConfig=a2a.PushNotificationConfig(

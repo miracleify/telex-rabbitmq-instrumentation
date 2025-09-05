@@ -2,6 +2,8 @@ from typing import Any, Union
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.models.openai import OpenAIModel
+from pydantic_ai.providers.openai import OpenAIProvider
 
 from pydantic_ai.messages import (
     ModelRequest,
@@ -16,10 +18,13 @@ from telex_queue_processor.models.orchestrator import LangchainOpenAIMessage
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.config.app_config import AppConfig
 
+from openai import OpenAI
 
 class LLMService:
     def __init__(self, *, config: AppConfig):
         self.config = config
+        self.openai_client = OpenAI(api_key=config.openai_api_key)
+        self.openrouter_client = OpenAI(api_key=config.openrouter_api_key, base_url=self.config.openrouter_base_url)
 
     @property
     def general_model(self) -> GoogleModel:
@@ -27,6 +32,27 @@ class LLMService:
             self.config.gemini_model,
             provider=GoogleProvider(api_key=self.config.gemini_api_key),
         )
+    
+    @property
+    def pydantic_openai_model(self) -> OpenAIModel:
+        return OpenAIModel(
+            self.config.openai_model,
+            provider=OpenAIProvider(api_key=self.config.openai_api_key),
+        )
+
+    def elastic_output_to_openai_format(self, elastic_output: dict[str, Any]):
+        final = []
+
+        for out in elastic_output:
+            source = out.get("_source")
+
+            content = source.get("message")
+            if source.get("user_type") == "bot":
+                final.append({"role": "assistant", "content": content})
+            elif source.get("user_type") == "user":
+                final.append({"role": "user", "content": content})
+
+        return final
 
     def elastic_output_to_pydantic_format(self, elastic_output: dict[str, Any]):
         final = []
@@ -71,6 +97,11 @@ class LLMService:
     
     def attach_latest_response(self, message_history: HistoryList, latest_response: str) -> HistoryList:
         message_history.append(ModelResponse(parts=[TextPart(content=latest_response)]))
+        return message_history
+    
+    def remove_system_prompt(self, message_history: HistoryList):
+        system_prompt = message_history[0]
+        message_history.remove(system_prompt)
         return message_history
     
     def message_model(self, *, model: str, existing_messages: list[LangchainOpenAIMessage], message: str):

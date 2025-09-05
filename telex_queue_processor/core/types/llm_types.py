@@ -1,6 +1,6 @@
-from typing import Optional, Union
+from typing import Optional, Union, Literal
 from pydantic import BaseModel
-from pydantic import Field
+from pydantic import Field, RootModel
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse
@@ -22,3 +22,12 @@ class InputStructure(BaseModel):
     text: str = Field(description="The single chess notation move required for the next move")
 
 HistoryList = list[Union[ModelRequest, ModelResponse]]
+
+
+class OpenAIConversationStructure(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+class OpenAIConversationList(RootModel[list["OpenAIConversationStructure"]]):
+    def __iter__(self):
+        return iter(self.root)

@@ -1,5 +1,5 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
-from typing import Any
+from typing import Any, Optional
 import json
 from uuid import uuid4
 from telex_queue_processor.core.database import DatabaseService
@@ -21,12 +21,14 @@ from telex_queue_processor.models.orchestrator import (
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
 )
+from telex_queue_processor.utils.string_utils import strip_markdown_fences
 from telex_queue_processor.models.integrations import TelexAgent
 from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
 from telex_queue_processor.queries.workflows import queue_pending_scheduled_tasks
 from telex_queue_processor.services.llm_service import LLMService
+from telex_queue_processor.core.types.llm_types import OpenAIConversationStructure, OpenAIConversationList
 from ...services.mcp_service import MCPClient
 
 class OrchestratorExecutorService:
@@ -162,8 +164,6 @@ class OrchestratorExecutorService:
 
 
     def get_tool_input_plain(self, input_list: dict[str, Any]):
-        structure = '{"text": "string"}'
-
         example = {
             "api_key": {
                 "value": "",
@@ -200,11 +200,20 @@ class OrchestratorExecutorService:
             Only fill up the values where from_conversation is true. 
             Leave values you are unsure of empty.
             """
+            
         )
 
-        print(response.output)
 
-        return "Abuja"
+        if response.output:
+            first = response.output[0]
+
+            if first.content:
+                text_part = first.content[0].text
+                return text_part
+
+
+        return dict()
+
     
     async def prepare_workflow(self, agent: TelexAgent):
         workflow_tree = WorkflowTree(workflow=agent.workflow)
@@ -225,8 +234,8 @@ class OrchestratorExecutorService:
         ]
         tool_input = self.get_tool_input_plain(input_list=input_list)
         
-        dm_context.set_message(tool_input)
-        await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
+        # dm_context.set_message(tool_input)
+        # await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
 
     def legacy_workflow_step_execution(
@@ -373,6 +382,7 @@ class OrchestratorExecutorService:
         execution_id: str,
         workflow: dict[str, Any],
         standard_msg: dict[str, Any],
+        history_list: Optional[list[dict[str, Any]]] = []
     ) -> str:
         """
         Unified workflow execution function (LLM, MCP, or A2A agent node).
@@ -385,6 +395,11 @@ class OrchestratorExecutorService:
         standard_msg: TelexStandardFormatModel = (
             TelexStandardFormatModel.model_validate(standard_msg)
         )
+
+        if history_list is not None:
+            history_list = list(OpenAIConversationList.model_validate(history_list))
+        else:
+            history_list = []
 
         current_step_name = ""
         a2a_task_id = ""
@@ -448,12 +463,21 @@ class OrchestratorExecutorService:
 
             else:
                 # A2A Agent execution
-                parts = self.extract_to_a2a_parts(standard_msg)
+                # parts = self.extract_to_a2a_parts(standard_msg)
+
+                tool_input = self.get_tool_input_plain(input_list=history_list)
+
+                if isinstance(tool_input, str):
+                    tool_input = strip_markdown_fences(tool_input)
+                    tool_input = json.loads(tool_input)
+
+                msg_parts = [a2a.DataPart(data=tool_input)]
+
                 a2a_msg = a2a.Message(
                     role="user",
                     messageId=standard_msg.id or uuid4().hex,
                     taskId=a2a_task_id,
-                    parts=parts,
+                    parts=msg_parts,
                     metadata={
                         "telex_user_id": standard_msg.user_id,
                         "telex_channel_id": standard_msg.channel_id,
@@ -469,9 +493,7 @@ class OrchestratorExecutorService:
 
                 send_msg_obj = a2a.SendMessageRequest(
                     params=a2a.MessageSendParams(
-                        message={
-                            "move": "e4e5"
-                        },
+                        message=a2a_msg,
                         configuration=a2a.MessageSendConfiguration(
                             acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
                             pushNotificationConfig=a2a.PushNotificationConfig(
@@ -486,9 +508,13 @@ class OrchestratorExecutorService:
                     )
                 )
 
+
                 res = self.http_client.post(current_node.parameters.url, json=send_msg_obj.model_dump())
+
+
                 if res.ok:
                     a2a_response = a2a.SendMessageResponse.model_validate(res.json())
+
                     standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_response, standard_msg, reset_existing_content=True)
                     
                     # Update workflow execution in DB
@@ -507,7 +533,6 @@ class OrchestratorExecutorService:
                         if workflow_update.next_step_name:
                             workflow_execution.current_step_name = workflow_update.next_step_name
                         session.commit()
-
                 else:
                     log.warning("Agent request failed", status_code=res.status_code, response_text=res.text)
 

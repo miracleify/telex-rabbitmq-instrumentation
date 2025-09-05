@@ -3,18 +3,19 @@ from telex_queue_processor.services.http_client import HttpClient
 from pydantic_ai import Agent
 from uuid import uuid4
 from sqlmodel import select
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_ai.models.gemini import GeminiModel
 from pydantic_ai.providers.google_gla import GoogleGLAProvider
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.orchestrator import Workflow
-from typing import Any, Union
+from typing import Any, Union, Optional
 from telex_queue_processor.models.orchestrator import WorkflowExecution
 from telex_queue_processor.core.helpers import ResponseManager, LoggingManager
 from telex_queue_processor.models.integrations import (
     TelexStandardFormatModel,
 )
 from telex_queue_processor.core.helpers_dir.helper_types import DMContext
+from telex_queue_processor.core.types.llm_types import OpenAIConversationStructure
 from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.workflow_tree import (
     WorkflowTree,
@@ -42,6 +43,7 @@ class OrchestratorService:
         self,
         validated_workflow: Workflow,
         standard_msg: TelexStandardFormatModel,
+        message_history: Optional[list[OpenAIConversationStructure]]
     ) -> str:
         workflow_tree = WorkflowTree(validated_workflow)
 
@@ -67,17 +69,22 @@ class OrchestratorService:
 
             execution_id = workflow_execution.id
 
-        message_data = standard_msg.model_dump()
+        standard_msg_dump = standard_msg.model_dump()
+
+        adapter = TypeAdapter(list[OpenAIConversationStructure])
+        message_history_dump = (
+            adapter.dump_python(adapter.validate_python(message_history))
+            if message_history is not None else None
+        )
 
         async with app.setup():
             await workflow_coordinator.apply_async(
-                args=[execution_id, validated_workflow.model_dump(), message_data],
-                # queue="dummy_queue_staging" # if we want to control which queue receives the task
+                args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump],
             )
 
             if self.config.is_staging:
                 await workflow_coordinator.apply_async(
-                    args=[execution_id, validated_workflow.model_dump(), message_data],
+                    args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump],
                     queue="workflows_dummy_queue" 
                 )
 

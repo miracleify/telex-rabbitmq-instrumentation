@@ -13,7 +13,7 @@ from pydantic_ai.messages import (
     SystemPromptPart,
 )
 
-from telex_queue_processor.core.types.llm_types import HistoryList
+from telex_queue_processor.core.types.llm_types import HistoryList, OpenAIConversationStructure
 from telex_queue_processor.models.orchestrator import LangchainOpenAIMessage
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.config.app_config import AppConfig
@@ -40,7 +40,7 @@ class LLMService:
             provider=OpenAIProvider(api_key=self.config.openai_api_key),
         )
 
-    def elastic_output_to_openai_format(self, elastic_output: dict[str, Any]):
+    def elastic_output_to_openai_format(self, elastic_output: dict[str, Any]) -> list[OpenAIConversationStructure]:
         final = []
 
         for out in elastic_output:

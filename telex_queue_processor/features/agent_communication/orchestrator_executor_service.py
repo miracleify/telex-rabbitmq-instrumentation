@@ -32,6 +32,8 @@ from telex_queue_processor.core.types.llm_types import (
     OpenAIConversationStructure,
     OpenAIConversationList,
 )
+from telex_queue_processor.utils.async_utils import iterated_string
+from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
 
@@ -44,12 +46,14 @@ class OrchestratorExecutorService:
         response_manager: ResponseManager,
         llm_service: LLMService,
         pika_service: PikaService,
+        centrifuge_service: Optional[CentrifugeService] = None,
         config: AppConfig,
         logger,
     ):
         self.http_client = http_client
         self.db_service = db_service
         self.response_manager = response_manager
+        self.centrifuge_service = centrifuge_service
         self.config = config
         self.llm_service = llm_service
         self.pika_service = pika_service
@@ -169,7 +173,9 @@ class OrchestratorExecutorService:
             standard_msg.message = skill_output
             self.response_manager.message_sender.send_to_dm_channel(standard_msg)
 
-    def get_tool_input_plain(self, input_list: dict[str, Any]):
+    def get_tool_input_plain(
+        self, structure: dict[str, Any], input_list: dict[str, Any]
+    ):
         new_input_list = [
             {
                 "role": "system",
@@ -178,39 +184,16 @@ class OrchestratorExecutorService:
         ]
         new_input_list.extend(input_list)
 
-        example = {
-            "api_key": {
-                "value": "",
-                "value_type": "string",
-                "example_value": "",
-                "description": "The API key for the downstream weather api",
-                "from_conversation": False,
-            },
-            "timezone": {
-                "value": [],
-                "value_type": "list",
-                "value_options": ["GMT", "GMT+1"],
-                "example_value": "GMT+1",
-                "description": "The timezone for the downstream weather API",
-                "from_conversation": True,
-            },
-            "location": {
-                "value": "",
-                "value_type": "string",
-                "description": "The location which the weather API would like to get weather for",
-                "example_value": "Rio de Jeneiro",
-                "from_conversation": True,
-            },
-        }
 
-        stringified_example = json.dumps(example)
+
+        stringified_structure = json.dumps(structure)
 
         response = self.llm_service.openai_client.responses.create(
             model=self.config.openai_function_calls_model,
             input=new_input_list,
             text={"format": {"type": "json_object"}},
             instructions=f"""
-            Fill up this object: {stringified_example} with values from the conversation.
+            Fill up this object: {stringified_structure} with values from the conversation.
             
             Only fill up the values where from_conversation is true. 
             Leave values you are unsure of empty.
@@ -225,26 +208,6 @@ class OrchestratorExecutorService:
                 return text_part
 
         return dict()
-
-    async def prepare_workflow(self, agent: TelexAgent):
-        workflow_tree = WorkflowTree(workflow=agent.workflow)
-        workflow_tree.move_to_next_node()
-
-        current_node = workflow_tree.current_node
-
-        # input_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
-
-        # tool_input = self.get_tool_input_functikon_style(input_list=input_list)
-        input_list = [
-            {
-                "role": "user",
-                "content": "Given that I am traveling to Mongolia next week, I'd like to know the weather conditions there so I don't get wet.",
-            }
-        ]
-        tool_input = self.get_tool_input_plain(input_list=input_list)
-
-        # dm_context.set_message(tool_input)
-        # await self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
 
     def legacy_workflow_step_execution(
         self, task_id, execution_id, current_node, workflow, workflow_tree
@@ -385,7 +348,7 @@ class OrchestratorExecutorService:
 
         return "[Executor]: Completed workflow execution"
 
-    def execute_workflow(
+    async def execute_workflow(
         self,
         execution_id: str,
         workflow: dict[str, Any],
@@ -482,7 +445,31 @@ class OrchestratorExecutorService:
                 # A2A Agent execution
                 # parts = self.extract_to_a2a_parts(standard_msg)
 
-                tool_input = self.get_tool_input_plain(input_list=history_list)
+                structure = {
+                    "api_key": {
+                        "value": "",
+                        "value_type": "string",
+                        "example_value": "",
+                        "description": "The API key for the downstream weather api",
+                        "from_conversation": False,
+                    },
+                    "timezone": {
+                        "value": [],
+                        "value_type": "list",
+                        "value_options": ["GMT", "GMT+1"],
+                        "example_value": "GMT+1",
+                        "description": "The timezone for the downstream weather API",
+                        "from_conversation": True,
+                    },
+                    "location": {
+                        "value": "",
+                        "value_type": "string",
+                        "description": "The location which the weather API would like to get weather for",
+                        "example_value": "Rio de Jeneiro",
+                        "from_conversation": True,
+                    },
+                }
+                tool_input = self.get_tool_input_plain(structure=structure, input_list=history_list)
 
                 if isinstance(tool_input, str):
                     tool_input = strip_markdown_fences(tool_input)
@@ -578,7 +565,19 @@ class OrchestratorExecutorService:
 
             # 5. Send skill output (if any)
             if standard_msg.message:
-                self.response_manager.message_sender.send_to_dm_channel(standard_msg)
+                thread_id = uuid4().__str__()
+                try:
+                    await self.centrifuge_service.connect(standard_msg.channel_id)
+                    full_msg = standard_msg.message
+                    async for char in iterated_string(full_msg):
+                        standard_msg.message = char
+                        await self.centrifuge_service.send_dm_message(standard_msg=standard_msg, thread_id=thread_id)
+                except Exception as e:
+                    log.error("An error occured", error=str(e))
+                finally:
+                    standard_msg.message = full_msg
+                    self.response_manager.message_sender.send_to_dm_channel(standard_msg)
+                    await self.centrifuge_service.disconnect()
 
             # 6. Move to next node if children exist
             if current_node.children:

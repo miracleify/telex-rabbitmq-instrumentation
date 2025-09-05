@@ -81,6 +81,9 @@ class AppConfig(BaseSettings):
     timezone: str = "Africa/Lagos"
     log_level: str = "INFO"
 
+    # A2A
+    consider_a2a_status_parts: bool = False
+
     model_config = SettingsConfigDict(
         env_file=".env",  # overridden dynamically in __init__
         env_file_encoding="utf-8",

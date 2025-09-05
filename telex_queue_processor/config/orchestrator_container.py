@@ -16,6 +16,7 @@ from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.features.agent_communication.orchestrator_executor_service import OrchestratorExecutorService
 from telex_queue_processor.services.llm_service import LLMService
+from telex_queue_processor.services.centrifuge_service import CentrifugeService
 
 class OrchestratorServiceContainer:
     def __init__(self, config: AppConfig):
@@ -27,6 +28,7 @@ class OrchestratorServiceContainer:
         self._pika_service = None
         self._orchestrator_executor_service = None
         self._llm_service = None
+        self._centrifuge_service = None
 
     @lru_cache(maxsize=1)
     def get_redis_client(self):
@@ -38,6 +40,16 @@ class OrchestratorServiceContainer:
         if self._http_client is None:
             self._http_client = HttpClient()
         return self._http_client
+
+    @lru_cache()
+    def get_centrifuge_service(self) -> CentrifugeService:
+        """
+        Get the centrifuge service
+        """
+        if self._centrifuge_service is None:
+            self._centrifuge_service = CentrifugeService(self.config)
+        return self._centrifuge_service
+
 
     @lru_cache(maxsize=1)
     def get_database_service(self) -> DatabaseService:
@@ -81,6 +93,7 @@ class OrchestratorServiceContainer:
                 http_client=self.get_http_client(),
                 db_service=self.get_database_service(),
                 llm_service=self.get_llm_service(),
+                centrifuge_service=self.get_centrifuge_service(),
                 response_manager=self.get_response_manager(),
                 pika_service=self.get_pika_service(),
                 config=self.config,

@@ -208,18 +208,18 @@ class DMProcessor:
             output_type=ShouldRunWorkflow,
         )
 
-        # workflow_check = await workflow_check_agent.run(
-        #     final_text, message_history=new_message_history
-        # )
+        workflow_check = await workflow_check_agent.run(
+            final_text, message_history=new_message_history
+        )
 
-        # log.info("Should run workflow", run=workflow_check.output.should_run)
-        # history_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
-        # if workflow_check.output.should_run:
-        #     await self.orchestrator_service.register_workflow(
-        #         validated_workflow=dm_context.agent.workflow,
-        #         standard_msg=dm_context.standard_msg,
-        #         message_history=history_list
-        #     )
+        log.info("Should run workflow", run=workflow_check.output.should_run)
+        history_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
+        if workflow_check.output.should_run:
+            await self.orchestrator_service.register_workflow(
+                validated_workflow=dm_context.agent.workflow,
+                standard_msg=dm_context.standard_msg,
+                message_history=history_list
+            )
 
     def get_tool_input_function_style(self, input_list: dict[str, Any]):
         tools = [

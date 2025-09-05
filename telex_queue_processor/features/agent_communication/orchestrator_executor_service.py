@@ -572,11 +572,13 @@ class OrchestratorExecutorService:
                     async for char in iterated_string(full_msg):
                         standard_msg.message = char
                         await self.centrifuge_service.send_dm_message(standard_msg=standard_msg, thread_id=thread_id)
+                        
+                    standard_msg.message = full_msg
+                    standard_msg.thread_id = thread_id
+                    self.response_manager.message_sender.send_to_dm_channel(standard_msg)
                 except Exception as e:
                     log.error("An error occured", error=str(e))
                 finally:
-                    standard_msg.message = full_msg
-                    self.response_manager.message_sender.send_to_dm_channel(standard_msg)
                     await self.centrifuge_service.disconnect()
 
             # 6. Move to next node if children exist

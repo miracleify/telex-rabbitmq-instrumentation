@@ -24,3 +24,13 @@ queue_pending_scheduled_tasks = """
     WHERE channel_workflow_schedules.id = selected_tasks.id
     RETURNING *;
 """
+
+
+get_flaky_skill_config = """
+   SELECT config FROM agent_skills where agent_id=%s; 
+"""
+
+# using node id here
+get_skill_config = """
+   SELECT config FROM agent_skills where id=%s; 
+"""

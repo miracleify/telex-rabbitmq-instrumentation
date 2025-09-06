@@ -165,11 +165,11 @@ class WorkflowNode(BaseModel):
 
 
 class Workflow(BaseModel):
-    id: str
     name: str
+    id: Optional[str] = None
     nodes: list[WorkflowNode]
     connections: dict[str, Connection]
-    settings: WorkflowSettings
+    settings: Optional[WorkflowSettings] = None
     active: bool = False
     tags: Optional[list[str]] = list()
     meta: Optional[dict[str, Any]] = dict()

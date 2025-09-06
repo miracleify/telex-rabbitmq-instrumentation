@@ -213,12 +213,14 @@ class DMProcessor:
         )
 
         log.info("Should run workflow", run=workflow_check.output.should_run)
-        history_list = self.llm_service.elastic_output_to_openai_format(raw_conversation)
+        history_list = self.llm_service.elastic_output_to_openai_format(
+            raw_conversation
+        )
         if workflow_check.output.should_run:
             await self.orchestrator_service.register_workflow(
                 validated_workflow=dm_context.agent.workflow,
                 standard_msg=dm_context.standard_msg,
-                message_history=history_list
+                message_history=history_list,
             )
 
     def get_tool_input_function_style(self, input_list: dict[str, Any]):
@@ -336,9 +338,10 @@ class DMProcessor:
         if not context.agent:
             raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
 
-        context.standard_msg.agent_id = context.agent.id
-        context.standard_msg.agent_name = context.agent.name
-        context.standard_msg.avatar_url = context.agent.avatar_url
+        if context.standard_msg:
+            context.standard_msg.agent_id = context.agent.id
+            context.standard_msg.agent_name = context.agent.name
+            context.standard_msg.avatar_url = context.agent.avatar_url
 
     def _create_dm_context(self, data: Dict[str, Any]) -> DMContext:
         """Create DM context from incoming data"""
@@ -566,3 +569,35 @@ class DMProcessor:
         # self.message_sender.send_to_dm_channel(standard_msg)
 
         return "Finished direct message processing"
+
+
+if __name__ == "__main__":
+    from telex_queue_processor.config.container import ServiceContainer
+    from telex_queue_processor.config.app_config import config
+
+    container = ServiceContainer(config)
+    msg_service = container.get_message_service()
+    dm_processor = msg_service.dm_processor
+
+    raw_data = {
+        "agent_id": "0198af1d-e702-797f-a8b9-6985c4263625",
+        "channel_id": "01990b4b-e999-73f9-80c8-ecde1e7a5b0a",
+        "message_content": {
+            "channel_id": "01990b4b-e999-73f9-80c8-ecde1e7a5b0a",
+            "is_channel_conversation": False,
+            "media": [],
+            "mentions": [],
+            "message": "Yo fool",
+            "org_id": "0192143b-1ab8-7a42-85eb-82b2dd86f08e",
+            "thread_id": "0198a3f3-500a-7d13-b6ef-a3a140150eb8",
+            "type": "message/thread",
+            "user_id": "0192142c-02cc-7a41-b8bf-d0b7dc73d91b",
+        },
+        "org_id": "0192143b-1ab8-7a42-85eb-82b2dd86f08e",
+        "return_url": "https://api.staging.telex.im/api/v1/dms/bot-dm-response",
+    }
+
+    dm_context = dm_processor._create_dm_context(raw_data)
+    dm_processor._attach_agent_to_context(dm_context)
+
+    print(dm_context.agent)

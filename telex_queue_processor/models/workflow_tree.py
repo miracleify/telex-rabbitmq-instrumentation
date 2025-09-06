@@ -1,5 +1,11 @@
 from typing import Optional
-from telex_queue_processor.models.orchestrator import Workflow, Agent, WorkflowNode, Connection
+from telex_queue_processor.models.orchestrator import (
+    Workflow,
+    Agent,
+    WorkflowNode,
+    Connection,
+)
+
 
 class AgentNode:
     def __init__(self, agent: Agent):
@@ -36,7 +42,9 @@ class WorkflowTree:
                 main_1st_elem = connection.main[0][0]
                 next_node_name = main_1st_elem.node
 
-                root_node.children = [node for node in self.workflow.nodes if node.name == next_node_name]
+                root_node.children = [
+                    node for node in self.workflow.nodes if node.name == next_node_name
+                ]
 
                 for node in root_node.children:
                     self._walk_tree(node)
@@ -44,19 +52,46 @@ class WorkflowTree:
                 return root_node
 
             except IndexError:
-                print('cannot go further in iteration')
+                print("cannot go further in iteration")
+
+    async def get_settings():
+        
+        return {
+            "api_key": {
+                "value": "",
+                "value_type": "string",
+                "example_value": "",
+                "description": "The API key for the downstream weather api",
+                "from_conversation": False,
+            },
+            "timezone": {
+                "value": [],
+                "value_type": "list",
+                "value_options": ["GMT", "GMT+1"],
+                "example_value": "GMT+1",
+                "description": "The timezone for the downstream weather API",
+                "from_conversation": True,
+            },
+            "location": {
+                "value": "",
+                "value_type": "string",
+                "description": "The location which the weather API would like to get weather for",
+                "example_value": "Rio de Jeneiro",
+                "from_conversation": True,
+            },
+        }
 
     @property
     def current_node(self) -> Optional[WorkflowNode]:
         if not self.current_node_name:
             return self.root_node
-        
+
         for node in self.workflow.nodes:
             if node.name == self.current_node_name:
                 return node
-            
+
         return None
-        
+
     def move_to_next_node(self) -> Optional["WorkflowNode"]:
         """Advance to the next node (first child of current node)."""
         if not self.current_node:
@@ -70,20 +105,19 @@ class WorkflowTree:
         next_node = self.current_node.children[0]
         self.current_node_name = next_node.name
         return next_node
-    
+
     @property
     def root_node(self) -> WorkflowNode:
         """Returns the single root agent."""
         return self.roots[0]
 
-        
     def _recursive_print(self, node: WorkflowNode, level=0) -> list[str]:
         padding = "" if level == 0 else "\n" + " " * level
         lines = [padding, node.name]
         for child_node in node.children:
-            lines.extend(self._recursive_print(child_node, level+1))
+            lines.extend(self._recursive_print(child_node, level + 1))
         return lines
-        
+
     @property
     def tree_represetation(self):
         repr = []
@@ -95,10 +129,12 @@ class WorkflowTree:
     def __str__(self):
         return self.tree_represetation
 
+
 if __name__ == "__main__":
-    from telex_queue_processor.features.agent_communication.misc import n8n_native_format
+    from telex_queue_processor.features.agent_communication.misc import (
+        n8n_native_format,
+    )
     from telex_queue_processor.models.orchestrator import Workflow
 
     workflow = Workflow(**n8n_native_format)
     workflow_tree = WorkflowTree(workflow)
- 

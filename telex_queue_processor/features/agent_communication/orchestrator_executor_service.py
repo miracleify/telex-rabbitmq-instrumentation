@@ -36,6 +36,26 @@ from telex_queue_processor.utils.async_utils import iterated_string
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
+class AgentCommunicationError(Exception):
+    """Base exception for agent communication errors"""
+    pass
+
+class A2AResponseError(AgentCommunicationError):
+    """Raised when A2A agent call fails or returns empty response"""
+    def __init__(self, message, *, node_id=None, url=None, status_code=None):
+        super().__init__(message)
+        self.node_id = node_id
+        self.url = url
+        self.status_code = status_code
+    
+    def __str__(self):
+        details = []
+        if self.node_id: details.append(f"node_id={self.node_id}")
+        if self.url: details.append(f"url={self.url}")
+        if self.status_code: details.append(f"status={self.status_code}")
+        
+        detail_str = f" ({', '.join(details)})" if details else ""
+        return f"{super().__str__()}{detail_str}"
 
 @dataclass
 class WorkflowExecutionContext:
@@ -168,7 +188,7 @@ class A2ANodeExecutor:
             json=send_request.model_dump()
         )
         
-        log.info("response text is", text=response.text, res=response)
+        log.info("response is", status_code=response.status_code, text=response.text, type=type(response.text))
         
         if not response.ok:
             log.warning(
@@ -176,11 +196,12 @@ class A2ANodeExecutor:
                 status_code=response.status_code,
                 response_text=response.text,
             )
+        
+        if not response.text or response.text == 'null':
+            # let the agent know that we could not complete the A2A request
+            self.context.standard_msg.message = "Sorry, I could not complete the request to a component in your workflow"
             return
-        
-        if not response.text:
-            raise Exception("No response from A2A call, cannot continue")
-        
+
         self._process_a2a_response(response.json())
     
     def _prepare_tool_input(self) -> dict[str, Any]:

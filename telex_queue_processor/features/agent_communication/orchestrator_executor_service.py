@@ -199,7 +199,7 @@ class A2ANodeExecutor:
         
         if not response.text or response.text == 'null':
             # let the agent know that we could not complete the A2A request
-            self.context.standard_msg.message = "Sorry, I could not complete the request to a component in your workflow"
+            self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
             return
 
         self._process_a2a_response(response.json())

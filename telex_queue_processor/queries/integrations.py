@@ -113,7 +113,7 @@ fetch_telex_agent_by_agent_and_org_id = """
         oi.system_prompts,
         aw.raw_entry AS workflow
     FROM organisation_integrations AS oi 
-    INNER JOIN agent_workflows AS aw
+    LEFT JOIN agent_workflows AS aw
     ON aw.agent_id = oi.integration_id
     WHERE oi.is_active = TRUE
     AND oi.integration_id = %s

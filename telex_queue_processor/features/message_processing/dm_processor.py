@@ -336,7 +336,7 @@ class DMProcessor:
         )
 
         if not context.agent:
-            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
+            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
 
         if context.standard_msg:
             context.standard_msg.agent_id = context.agent.id

@@ -11,3 +11,7 @@ endif
 # Upgrade to head
 alembic_upgrade:
 	$(ALEMBIC) upgrade head
+
+# Downgrade by one
+alembic_downgrade:
+	$(ALEMBIC) downgrade head

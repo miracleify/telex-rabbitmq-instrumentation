@@ -38,6 +38,7 @@ class ResponseManager:
         self.channel_manager = ChannelManager(
             redis_client=self.redis_client, db_service=db_service
         )
+        self.config = config
         self.message_sender = MessageSender(http_client=HttpClient(), config=config, logger=logger)
         self.logger = logger
 

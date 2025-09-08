@@ -280,3 +280,140 @@ n8n_native_format = {
   "id": "QZi3Yx0WbWnwbK8b",
   "tags": []
 }
+
+
+a2a_workflow= {
+  "id": "QTi5Yx0WbQnwbK9b",
+  "meta": {
+    "instanceId": "53ff534b572e8b91d70894a7a9841g771ea53ca0d4h7e1654492643937ba1753",
+    "templateCredsSetupCompleted": True
+  },
+  "name": "Weather Agent workflow with A2A",
+  "tags": [],
+  "nodes": [
+    {
+      "id": "41504d93-c14b-4a9d-839d-0a4bf2bfa9bb",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "position": [
+        -784,
+        -48
+      ],
+      "webhookId": "4066d396-39aa-4653-88fd-ddbfdb4c7a07",
+      "parameters": {
+        "options": {}
+      },
+      "typeVersion": 1.3
+    },
+    {
+      "id": "28fc4335-e89f-442e-881a-a83a09c162c8",
+      "name": "a2a-weather",
+      "type": "a2a/a2a-weather",
+      "position": [
+        -208,
+        -32
+      ],
+      "parameters": {
+        "url": "https://agents.telex.im/weather-a2a/",
+        "subskill_schema": {
+          "id": "weather",
+          "name": "Get current Weather",
+          "tags": None,
+          "examples": [
+            "Abuja",
+            "Paris",
+            "Rio de Janeiro",
+            "Rome"
+          ],
+          "inputModes": [
+            "text/plain"
+          ],
+          "description": "Responds with the current weather.",
+          "outputModes": [
+            "text/plain"
+          ]
+        }
+      },
+      "typeVersion": 1
+    }
+  ],
+  "active": True,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b7bc7d9b-9232-4ce0-8a34-7ff3400eecdb",
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "a2a-weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
+
+workflow_with_a2a_chess = {
+  "name": "Workflow with A2A chess",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -784,
+        -48
+      ],
+      "id": "41504d93-c14b-4a9d-839d-0a4bf2bfa9bb",
+      "name": "When chat message received",
+      "webhookId": "4066d396-39aa-4653-88fd-ddbfdb4c7a07"
+    },
+    {
+      "parameters": {
+        "node_input": "e4",
+        "url": "https://system-integration.telex.im/chessagent"
+      },
+      "type": "a2a/chess-agent",
+      "typeVersion": 1.0,
+      "position": [
+        -208,
+        -32
+      ],
+      "id": "158dfc04-39bc-4e6d-ab04-3040e38dj812",
+      "name": "a2a-chess"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "a2a-chess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": False,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3479b3c8-672f-4caf-ab48-e4db0a5c349f",
+  "meta": {
+    "templateCredsSetupCompleted": True,
+    "instanceId": "53ff534b572e8b91d70894a7a9841f771ea53ca0d4b7e1654492643937ba1753"
+  },
+  "id": "QZi3Yx0WbWnwbK8b",
+  "tags": []
+}
+

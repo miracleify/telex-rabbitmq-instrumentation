@@ -48,6 +48,8 @@ class DatabaseService:
             raise
         finally:
             session.close()
+    
+    
 
     def health_check(self) -> bool:
         """Check if database connection is healthy"""
@@ -198,7 +200,7 @@ class DatabaseService:
         source_type: Literal["messages", "threads"],
         limit=20,
         order="asc",
-    ):
+    ) -> dict[str, Any]:
         if source_type == "messages":
             index = "messages"
             sort_field = "created_at"

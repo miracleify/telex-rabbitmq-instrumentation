@@ -149,7 +149,7 @@ class WebhookProcessor:
         )
 
         standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
-            response=a2a_response.result, standard_msg=standard_msg
+            response=a2a_response, standard_msg=standard_msg
         )
 
         return standard_msg
@@ -177,7 +177,7 @@ class WebhookProcessor:
                 log.info("Workflow already completed", execution_id=execution_id)
                 return "Workflow already completed"
 
-            current_step_id = workflow_execution.current_step_id
+            current_step_id = workflow_execution.current_step_name
             workflow_id = workflow_execution.workflow_id
             thread_id = workflow_execution.thread_id
             channel_id = workflow_execution.channel_id
@@ -223,13 +223,13 @@ class WebhookProcessor:
                 )
             )
 
-            workflow_execution.a2a_task_id = workflow_update.current_task_id
+            workflow_execution.a2a_task_id = workflow_update.current_a2a_task_id
 
-            if workflow_update.new_status:
-                workflow_execution.status = workflow_update.new_status
+            if workflow_update.new_workflow_status:
+                workflow_execution.status = workflow_update.new_workflow_status
 
-            if workflow_update.next_step_id:
-                workflow_execution.current_step_id = workflow_update.next_step_id
+            if workflow_update.next_step_name:
+                workflow_execution.current_step_name = workflow_update.next_step_name
 
             session.commit()
             log.info("Workflow execution changes committed", execution_id=execution_id)

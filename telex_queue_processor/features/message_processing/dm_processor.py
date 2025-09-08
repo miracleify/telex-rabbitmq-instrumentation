@@ -4,13 +4,15 @@ Handles processing of direct messages to agents
 """
 
 import asyncio
+import textwrap
+import json
 from uuid import uuid4
 from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple, Union
 
 from pydantic import BaseModel
-from pydantic_ai import Agent as PydanticAgent
+from pydantic_ai import Agent as PydanticAgent, StructuredDict, RunContext
 from genkit.ai import Genkit
 from genkit.plugins.google_genai import GoogleAI
 from pydantic_ai.common_tools.duckduckgo import duckduckgo_search_tool
@@ -49,10 +51,11 @@ from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from telex_queue_processor.core.helpers_dir.task_manager import TaskManager
 from telex_queue_processor.core.helpers_dir.debug_manager import DebugManager
 from telex_queue_processor.core.helpers_dir.response_manager import ResponseManager
-from telex_queue_processor.core.types.llm_types import DMChatOutputType, ShouldRunWorkflow
+from telex_queue_processor.core.types.llm_types import InputStructure, ShouldRunWorkflow
 from telex_queue_processor.features.agent_communication.orchestrator_service import (
     OrchestratorService,
 )
+from telex_queue_processor.models.workflow_tree import WorkflowTree
 
 
 class DMProcessor:
@@ -133,47 +136,164 @@ class DMProcessor:
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
-        
 
     async def _stream_agent_response(
-        self, *, agent: PydanticAgent, dm_context: DMContext, message_history: HistoryList
+        self,
+        *,
+        agent: PydanticAgent,
+        dm_context: DMContext,
+        message_history: HistoryList,
+        raw_conversation: Optional[dict[str, Any]],
     ):
-        log.info("Agent response", res="result")
-
         final_text = ""
         thread_id = str(uuid4())
-        
-        async with agent.run_stream(dm_context.message_text, message_history=message_history) as response:
-            try:
-                is_connected = await self.centrifuge_service.connect(dm_context.channel_id)
 
-                if not(is_connected):
+        log.info(
+            "Running stream with",
+            message_text=dm_context.message_text,
+            message_history=message_history,
+        )
+        async with agent.run_stream(
+            dm_context.message_text, message_history=message_history
+        ) as response:
+            try:
+                is_connected = await self.centrifuge_service.connect(
+                    dm_context.channel_id
+                )
+
+                if not (is_connected):
                     log.error("Could not connect to Centrifugo")
                     return
 
                 log.info("now streaming from agent")
-                async for stream_response in response.stream_text(delta=True, debounce_by=None):
+                async for stream_response in response.stream_text(
+                    delta=True, debounce_by=None
+                ):
                     dm_context.set_message(stream_response)
                     final_text += stream_response
-                    await self.centrifuge_service.send_dm_message(dm_context.standard_msg, thread_id=thread_id)
+                    await self.centrifuge_service.send_dm_message(
+                        dm_context.standard_msg, thread_id=thread_id
+                    )
             finally:
                 await self.centrifuge_service.disconnect()
 
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)
-        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
-        
+        # self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
+        if not dm_context.agent.workflow:
+            return
+
+        new_message_history = self.llm_service.attach_latest_response(
+            message_history=message_history, latest_response=final_text
+        )
+
         workflow_check_agent = PydanticAgent(
-            self.llm_service.general_model,
-            system_prompt="Based on the passed input, check if we should trigger the workflow run",
+            self.llm_service.pydantic_openai_model,
+            system_prompt=f"""
+            Based on the conversation so far, should we run a workflow?
+             
+            ----------------------------------------------------------
+            A workflow is a combination of several skills that an can do. 
+            An example is a Gmail skill. 
+            The Gmail skill allows an agent to send emails.
+            A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
+            ----------------------------------------------------------
+
+            Here's the workflow name and description that is attached to you:
+
+            name: {dm_context.agent.workflow.name}
+            description: {dm_context.agent.workflow.description}
+            """,
             output_type=ShouldRunWorkflow,
         )
 
-        workflow_check = await workflow_check_agent.run(final_text, message_history=message_history)
+        workflow_check = await workflow_check_agent.run(
+            final_text, message_history=new_message_history
+        )
 
-        if workflow_check.output.should_run_workflow:
-            dm_context.standard_msg.message = workflow_check.output.workflow_input_text
-            self.orchestrator_service.run_workflow(dm_context.agent.workflow, dm_context.standard_msg)
+        log.info("Should run workflow", run=workflow_check.output.should_run)
+        history_list = self.llm_service.elastic_output_to_openai_format(
+            raw_conversation
+        )
+        if workflow_check.output.should_run:
+            await self.orchestrator_service.register_workflow(
+                validated_workflow=dm_context.agent.workflow,
+                standard_msg=dm_context.standard_msg,
+                message_history=history_list,
+            )
+
+    def get_tool_input_function_style(self, input_list: dict[str, Any]):
+        tools = [
+            {
+                "type": "function",
+                "name": "get_weather",
+                "description": "Fetch current weather for a city using Open-Meteo.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "text": {
+                            "type": "string",
+                            "description": "City name (e.g., Lagos, London, Tokyo).",
+                        }
+                    },
+                    "required": ["text"],
+                },
+            }
+        ]
+
+        response = self.llm_service.openai_client.responses.create(
+            model=self.config.openai_function_calls_model,
+            tools=tools,
+            input=input_list,
+        )
+
+        if response.output:
+            args = json.loads(response.output[0].arguments)
+            args_dict = json.loads(args)
+            return args_dict.get("text")
+
+        return None
+
+    def make_input_extractor_agent(self, subskill_schema: dict):
+        """
+        Dynamically creates an extractor agent based on the A2A subskill schema.
+        """
+        schema_name = subskill_schema.get("name", "Unknown Skill")
+        schema_desc = subskill_schema.get("description", "")
+        schema_examples = subskill_schema.get("examples", [])
+
+        system_prompt = f"""
+        You are an extractor agent.
+
+        The skill is: {schema_name}
+        Description: {schema_desc}
+
+        The skill expects plain text input similar to these examples:
+        {schema_examples}
+
+        Given the conversation history, extract the most appropriate input
+        that matches these examples and return it as text.
+        """
+
+        agent = PydanticAgent(
+            self.llm_service.pydantic_openai_model,
+            system_prompt=system_prompt,
+        )
+
+        @agent.tool
+        async def extract_text(ctx: RunContext[None]) -> str:
+            """
+            Extract the input string for the skill, based on the conversation.
+            """
+            return "Abuja"
+            # conversation_text = " ".join(
+            #     getattr(m, "content", "") for m in ctx.messages
+            # )
+            # # Minimal default fallback: just return last user message
+            # return conversation_text.strip().splitlines()[-1]
+
+        return agent
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
@@ -187,16 +307,15 @@ class DMProcessor:
         )
 
         agent = PydanticAgent(
-            self.llm_service.general_model,
-            # tools=[duckduckgo_search_tool()],
+            self.llm_service.pydantic_openai_model,
             system_prompt=dm_context.agent.system_prompt,
-            # output_type=DMChatOutputType,
         )
 
         await self._stream_agent_response(
             agent=agent,
             dm_context=dm_context,
             message_history=history_with_system_prompt,
+            raw_conversation=last_n_msgs,
         )
 
     def _set_as_dm_channel(self, dm_context: DMContext):
@@ -208,7 +327,7 @@ class DMProcessor:
         """Fetch agent details from database"""
         query = queries.fetch_telex_agent_by_agent_and_org_id
 
-        params = (context.channel_id, context.agent_id, context.org_id)
+        params = (context.agent_id, context.org_id)
 
         context.agent = self.db_service.fetch_single_row(
             query=query,
@@ -217,10 +336,12 @@ class DMProcessor:
         )
 
         if not context.agent:
-            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id}")
-        
-        context.standard_msg.agent_name = context.agent.name
-        context.standard_msg.avatar_url = context.agent.avatar_url
+            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
+
+        if context.standard_msg:
+            context.standard_msg.agent_id = context.agent.id
+            context.standard_msg.agent_name = context.agent.name
+            context.standard_msg.avatar_url = context.agent.avatar_url
 
     def _create_dm_context(self, data: Dict[str, Any]) -> DMContext:
         """Create DM context from incoming data"""
@@ -448,3 +569,35 @@ class DMProcessor:
         # self.message_sender.send_to_dm_channel(standard_msg)
 
         return "Finished direct message processing"
+
+
+if __name__ == "__main__":
+    from telex_queue_processor.config.container import ServiceContainer
+    from telex_queue_processor.config.app_config import config
+
+    container = ServiceContainer(config)
+    msg_service = container.get_message_service()
+    dm_processor = msg_service.dm_processor
+
+    raw_data = {
+        "agent_id": "0198af1d-e702-797f-a8b9-6985c4263625",
+        "channel_id": "01990b4b-e999-73f9-80c8-ecde1e7a5b0a",
+        "message_content": {
+            "channel_id": "01990b4b-e999-73f9-80c8-ecde1e7a5b0a",
+            "is_channel_conversation": False,
+            "media": [],
+            "mentions": [],
+            "message": "Yo fool",
+            "org_id": "0192143b-1ab8-7a42-85eb-82b2dd86f08e",
+            "thread_id": "0198a3f3-500a-7d13-b6ef-a3a140150eb8",
+            "type": "message/thread",
+            "user_id": "0192142c-02cc-7a41-b8bf-d0b7dc73d91b",
+        },
+        "org_id": "0192143b-1ab8-7a42-85eb-82b2dd86f08e",
+        "return_url": "https://api.staging.telex.im/api/v1/dms/bot-dm-response",
+    }
+
+    dm_context = dm_processor._create_dm_context(raw_data)
+    dm_processor._attach_agent_to_context(dm_context)
+
+    print(dm_context.agent)

@@ -1,10 +1,13 @@
 """
 @file telex_queue_processor/models/orchestrator.py
 """
-
+import json
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from enum import Enum
 from typing import Literal, Any, Union, Optional
+from pydantic.dataclasses import dataclass
+from dataclasses import field
+import dataclasses
 
 from sqlmodel import (
     Session,
@@ -20,6 +23,9 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from telex_queue_processor.config.app_config import config
 
+    
+NodeConfigValueType = Literal["string", "number", "list"]
+NodeConfigValue = Union[str, int, float]
 
 class ResponseMode(str, Enum):
     streaming = "streaming"
@@ -101,12 +107,28 @@ class MCPNodeParams(BaseParamsModel):
     tool_name: str
     tool_params: dict[str, Any]
 
-WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel]
+A2ASkillInputOutputMode = Literal["text/plain", "application/json", "image/png", "image/jpg"] 
+
+class A2ASubskillParam(BaseModel):
+    id: str 
+    name: str 
+    description: str 
+    tags: list[str] 
+    examples: list[str] 
+    inputModes: A2ASkillInputOutputMode
+    outputModes: A2ASkillInputOutputMode
+    
+class A2ANodeParams(BaseParamsModel):
+    subskill_schema: A2ASubskillParam
+    url: str
+
+WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel, A2ANodeParams]
 
 
 class WorkflowNode(BaseModel):
     id: str
     name: str
+    description: Optional[str] = ""
     webhookId: Optional[str] = None
     type: str
     url: Optional[str] = None
@@ -116,17 +138,25 @@ class WorkflowNode(BaseModel):
     a2a_id: Optional[str] = None
 
     is_trigger_node: bool = False
+    is_n8n_node: bool = False
     is_n8n_llm_node: bool = False
+    is_a2a_node: bool = False
     is_mcp_node: bool = False
 
     _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
 
+    next_node: Optional["WorkflowNode"] = None
+
     def model_post_init(self, _):
+        if self.children:
+            self.next_node = self.children[0]
+
         if self.type in self._trigger_nodes:
             self.is_trigger_node = True
 
         if self.type == "@n8n/n8n-nodes-langchain.chatTrigger":
             self.url = "https://agents.telex.im/telex-ai"
+            self.is_n8n_node = True
 
             if config.is_staging:
                 self.a2a_id = ""
@@ -136,14 +166,16 @@ class WorkflowNode(BaseModel):
             self.is_n8n_llm_node = True
         elif self.type.startswith("mcp"):
             self.is_mcp_node = True
+        elif self.type.startswith("a2a"):
+            self.is_a2a_node = True
 
 
 class Workflow(BaseModel):
-    id: str
     name: str
+    id: Optional[str] = None
     nodes: list[WorkflowNode]
     connections: dict[str, Connection]
-    settings: WorkflowSettings
+    settings: Optional[WorkflowSettings] = None
     active: bool = False
     tags: Optional[list[str]] = list()
     meta: Optional[dict[str, Any]] = dict()
@@ -152,6 +184,7 @@ class Workflow(BaseModel):
 
 class WorkflowExecutionStatus(str, Enum):
     pending = "pending"
+    paused = "paused"
     running = "running"
     completed = "completed"
     failed = "failed"
@@ -181,7 +214,7 @@ class WorkflowExecution(SQLModel, table=True):
         default=WorkflowExecutionStatus.pending
     )
 
-    current_step_id: Optional[str] = SQLModelField(default=None)
+    current_step_name: Optional[str] = SQLModelField(default=None)
 
     a2a_task_id: Optional[str] = SQLModelField(default=None, index=True)
 
@@ -231,3 +264,62 @@ class StepExecution(SQLModel, table=True):
 
     error_message: Optional[str] = SQLModelField(default=None, sa_column=Column(Text))
 
+class NodeOutput(BaseModel):
+    nodename: Optional[str] = None
+    value: Optional[NodeConfigValue] = None
+
+@dataclass
+class FullNodesOutput:
+    """
+    {
+        "node": "node name",
+        "value": "node output"
+    }
+    """
+
+    context: list[NodeOutput]
+
+    @property
+    def last_output(self):
+        if self.context:
+            last = self.context[-1]
+            return last
+        
+        return NodeOutput()
+
+class NodeConfig(BaseModel):
+    label: Optional[str] = None
+    value: NodeConfigValue = ""
+    value_type: NodeConfigValueType = "string"
+    example_value: NodeConfigValue = ""
+    description: str
+    from_conversation: bool = False
+    use_previous_node_output: bool = False
+
+    
+
+@dataclass
+class NodeConfigList:
+    config_list: list[NodeConfig]
+    config_dict: Optional[dict[str, NodeConfig]] = field(default_factory=dict)
+
+    @property
+    def contains_previous_node_requirement(self) -> bool:
+        for config in self.config_list:
+            if config.use_previous_node_output:
+                return True
+        return False
+
+    def to_dict(self) -> dict[str, NodeConfig]:
+        for item in self.config_list:
+            self.config_dict[item.label] = item
+
+        return self.config_dict
+    
+    def load_previous_output(self, node_input: NodeConfigValue):
+        for config in self.config_list:
+            if config.use_previous_node_output:
+                if node_input: config.value = node_input
+
+    def to_json(self, indent=0):
+        return [cfg.model_dump() for cfg in self.config_list]

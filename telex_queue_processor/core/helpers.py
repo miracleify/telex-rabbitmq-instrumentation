@@ -612,10 +612,20 @@ class MessageParts(NamedTuple):
 
 @dataclass
 class WorkflowUpdate:
-    new_status: Optional[WorkflowExecutionStatus] = None
-    next_step_id: Optional[str] = None
+    new_workflow_status: Optional[WorkflowExecutionStatus] = None
+    next_step_name: Optional[str] = None
     trigger_next_step: bool = False
-    current_task_id: Optional[str] = None
+    current_a2a_task_id: Optional[str] = None
+
+    def pause_workflow(self):
+        self.new_workflow_status = WorkflowExecutionStatus.paused
+
+    def resume_workflow(self):
+        self.new_workflow_status = WorkflowExecutionStatus.running
+
+    def set_workflow_as_pending(self):
+        self.new_workflow_status = WorkflowExecutionStatus.pending
+
 
 
 class ResponseManager:
@@ -628,6 +638,7 @@ class ResponseManager:
         self.channel_manager = ChannelManager(
             redis_client=self.redis_client, db_service=db_service
         )
+        self.config = config
         self.message_sender = MessageSender(http_client=HttpClient(), config=config)
 
     def _extract_message_parts(
@@ -655,6 +666,53 @@ class ResponseManager:
 
         data_parts = [
             part.data for part in request.params.message.parts if part.kind == "data"
+        ]
+
+        if mime_type_filter:
+            file_parts = [
+                part for part in file_parts if part.mimeType in mime_type_filter
+            ]
+
+        joined_text = "\n".join(text_parts)
+
+        return MessageParts(joined_text, text_parts, file_parts, data_parts)
+    
+    def _extract_a2a_message_parts_from_task_response(
+        response: a2a.SendMessageResponse, mime_type_filter: Optional[list[str]] = None
+    ) -> MessageParts:
+        """
+        Reusable function to extract text and file parts from a response.
+
+        Args:
+            response: The incoming message response
+            mime_type_filter: Optional MIME type to filter files by (e.g., 'application/pdf')
+
+        Returns:
+            Tuple of (user_input_text, text_parts_list, file_parts_list)
+        """
+
+        parts = []
+
+        if isinstance(response.result, a2a.Task):
+            for artifact in response.result.artifacts:
+                parts.extend[artifact.parts]
+        
+        elif isinstance(response.result, a2a.Message):
+            parts =response.result.parts
+
+
+        text_parts = [
+            part.text for part in parts if part.kind == "text"
+        ]
+
+        file_parts = [
+            part.file
+            for part in parts
+            if part.kind == "file" and part.file.bytes
+        ]
+
+        data_parts = [
+            part.data for part in parts if part.kind == "data"
         ]
 
         if mime_type_filter:
@@ -697,25 +755,34 @@ class ResponseManager:
 
     def preload_standard_msg_with_a2a_parts(
         self,
-        response: Union[a2a.Message, a2a.Task],
+        send_message_response: a2a.SendMessageResponse,
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
-    ):
+        create_deepcopy: bool = True
+    ) -> TelexStandardFormatModel:
         status_parts = []
         parts = []
+
+        if send_message_response.error:
+            return standard_msg
+        
+        response = send_message_response.result
 
         if isinstance(response, a2a.Message):
             parts = response.parts
         elif isinstance(response, a2a.Task):
-            status_parts = self._extract_status_parts(response)
             artifact_parts = self._extract_artifact_parts(response)
             parts.extend(artifact_parts)
+            
+            if self.config.consider_a2a_status_parts:
+                status_parts = self._extract_status_parts(response)
 
         return self.extract_media_and_text_parts(
             message_parts=parts,
             standard_msg=standard_msg,
             status_parts=status_parts,
             reset_existing_content=reset_existing_content,
+            create_deepcopy=create_deepcopy
         )
 
     def get_workflow_update_from_a2a_response(
@@ -742,37 +809,39 @@ class ResponseManager:
             is_terminal=a2a_response.result.status.is_terminal,
         )
 
-        update.current_task_id = a2a_response.result.id
+        update.current_a2a_task_id = a2a_response.result.id
 
         if a2a_response.result.status.is_terminal:
-            update.current_task_id = None # if terminal, task id won't matter anymore
+            update.current_a2a_task_id = None # if terminal, task id won't matter anymore
 
             if a2a_response.result.status.state == a2a.TaskState.completed:
-                next_agents = workflow_tree.get_next_agents()
+                next_node = workflow_tree.current_node.next_node
 
                 log.info(
                     "Task completed",
-                    next_agents_count=len(next_agents),
-                    current_agent=workflow_tree.current_agent.id,
+                    current_node=workflow_tree.current_node.name,
                 )
 
-                if len(next_agents) > 0:
-                    update.next_step_id = next_agents[0].id
+                if next_node:
+                    update.next_step_name = next_node.name
                     update.trigger_next_step = True
                     log.info(
                         "Step completed; will trigger next step",
-                        next_agent_id=update.next_step_id,
+                        next_agent_id=update.next_step_name,
                     )
 
                 else:
-                    update.new_status = WorkflowExecutionStatus.completed
+                    update.new_workflow_status = WorkflowExecutionStatus.completed
                     log.info("Workflow should be marked completed")
 
         elif a2a_response.result.status.is_paused:
-            log.info("Task is paused", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is paused", agent_id=workflow_tree.current_node.name)
+            update.next_step_name = workflow_tree.current_node.name
+            # update.pause_workflow()
 
         elif a2a_response.result.status.is_pending:
-            log.info("Task is pending", agent_id=workflow_tree.current_agent.id)
+            log.info("Task is pending", agent_id=workflow_tree.current_node.name)
+            update.set_workflow_as_pending()
 
         return update
 
@@ -805,8 +874,9 @@ class ResponseManager:
         status_parts: Optional[List[a2a.Part]] = None,
         standard_msg: TelexStandardFormatModel,
         reset_existing_content: bool = False,
+        create_deepcopy: bool = False
     ) -> TelexStandardFormatModel:
-        standard_msg = deepcopy(standard_msg)
+        standard_msg = deepcopy(standard_msg) if create_deepcopy else standard_msg
 
         if not standard_msg.media:
             standard_msg.media = []

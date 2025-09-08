@@ -117,7 +117,7 @@ class ChannelProcessor:
             first_workflow = self.workflow_helper.get_workflow_by_channel_id(channel_id)
 
             if first_workflow:
-                self.orchestrator_service.run_workflow(first_workflow, standard_msg)
+                self.orchestrator_service.register_workflow(first_workflow, standard_msg)
 
             return "Finished processing channel message"
 

@@ -111,15 +111,10 @@ fetch_telex_agent_by_agent_and_org_id = """
         oi.app_name AS name, 
         oi.app_description AS description, 
         oi.system_prompts,
-        (
-            SELECT w.raw_entry::jsonb
-            FROM channel_workflows AS cw
-            INNER JOIN workflows AS w 
-                ON cw.workflow_id = w.id
-            WHERE cw.channel_id = %s
-            LIMIT 1
-        ) AS workflow
+        aw.raw_entry AS workflow
     FROM organisation_integrations AS oi 
+    LEFT JOIN agent_workflows AS aw
+    ON aw.agent_id = oi.integration_id
     WHERE oi.is_active = TRUE
     AND oi.integration_id = %s
     AND oi.org_id = %s;

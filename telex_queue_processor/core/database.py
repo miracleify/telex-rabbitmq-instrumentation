@@ -48,6 +48,8 @@ class DatabaseService:
             raise
         finally:
             session.close()
+    
+    
 
     def health_check(self) -> bool:
         """Check if database connection is healthy"""

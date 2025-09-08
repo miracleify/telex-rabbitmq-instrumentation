@@ -3,6 +3,7 @@ from typing import Any, Optional
 import json
 import copy
 from uuid import uuid4
+from sqlmodel import select, update
 from dataclasses import dataclass
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
@@ -17,6 +18,10 @@ import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.models.orchestrator import (
     Workflow,
+    NodeConfig,
+    FullNodesOutput,
+    NodeConfigList,
+    WorkflowNode,
     WorkflowExecution,
     WorkflowExecutionStatus,
 )
@@ -25,11 +30,8 @@ from telex_queue_processor.utils.string_utils import strip_markdown_fences
 from telex_queue_processor.models.integrations import TelexAgent
 from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.config.structlogging import log
-from telex_queue_processor.queries.integrations import fetch_api_key_from_agent_id
-from telex_queue_processor.queries.workflows import (
-    queue_pending_scheduled_tasks,
-    get_flaky_skill_config,
-)
+import telex_queue_processor.queries.integrations as integration_queries
+import telex_queue_processor.queries.workflows as workflow_queries
 from telex_queue_processor.services.llm_service import LLMService
 from telex_queue_processor.core.types.llm_types import (
     OpenAIConversationStructure,
@@ -89,7 +91,7 @@ class WorkflowExecutionContext:
     standard_msg: TelexStandardFormatModel
     history_list: list[dict[str, Any]]
     workflow_tree: WorkflowTree
-    current_node: Any
+    current_node: WorkflowNode
     a2a_task_id: str
     skill_output: str = ""
     should_exit: bool = False
@@ -202,24 +204,17 @@ class A2ANodeExecutor:
 
     def execute(self):
         """Execute A2A node and update context"""
-        tool_input = self._prepare_node_input()
-        a2a_message = self._create_a2a_message(tool_input)
+        node_input = self._prepare_node_input()
+        a2a_message = self._create_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
         response = self.context.http_client.post(
             self.context.current_node.parameters.url, json=send_request.model_dump()
         )
 
-        log.info(
-            "response is",
-            status_code=response.status_code,
-            text=response.text,
-            type=type(response.text),
-        )
-
         if not response.ok:
             log.warning(
-                "Agent request failed",
+                "A2A request failed",
                 status_code=response.status_code,
                 response_text=response.text,
             )
@@ -229,85 +224,89 @@ class A2ANodeExecutor:
             self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
             return
 
-        self._process_a2a_response(response.json())
+        actual_response = self._process_a2a_response(response.json())
 
-    def _prepare_node_input(self) -> dict[str, Any]:
+        with self.context.db_service.get_session() as session:
+            workflow_execution: WorkflowExecution = session.get(
+                WorkflowExecution, self.context.execution_id
+            )
+            if not workflow_execution:
+                raise ValueError(
+                    f"No workflow execution found with id {self.context.execution_id}"
+                )
+
+            current_val = workflow_execution.context
+            new_entry = {
+                "node": self.context.current_node.name,
+                "value": actual_response,
+            }
+
+            if current_val:
+                current_val.extend([new_entry])
+            else:
+                workflow_execution.context = [new_entry]
+
+            session.commit()
+
+    def _prepare_node_input(self) -> NodeConfigList:
         """Prepare node input from node settings and history"""
         structure = self._get_node_settings()
         node_input = self._extract_node_input_from_conversation(structure)
 
-        if isinstance(node_input, str):
-            node_input = strip_markdown_fences(node_input)
-            log.info("the tool input is", tool_input=node_input)
-            node_input = json.loads(node_input)
-
         return node_input
 
-    def _get_node_settings(self) -> dict[str, Any]:
-        """Get node configuration settings"""
+    def _get_node_settings(self) -> NodeConfigList:
+        """Get node configuration settings
 
-        hardcoded_input = [
-            {
-                "label": "api_key",
-                "value": "",
-                "value_type": "string",
-                "example_value": "",
-                "description": "The API key for the downstream weather api",
-                "from_conversation": False,
-            },
-            {
-                "label": "timezone",
-                "value": [],
-                "value_type": "list",
-                "value_options": ["GMT", "GMT+1"],
-                "example_value": "GMT+1",
-                "description": "The timezone for the downstream weather API",
-                "from_conversation": True,
-            },
-            {
-                "label": "location",
-                "value": "",
-                "value_type": "string",
-                "description": "The location which the weather API would like to get weather for",
-                "example_value": "Rio de Jeneiro",
-                "from_conversation": True,
-            },
-        ]
-
-        correct_input = dict()
-
-        try:
-            for part in hardcoded_input:
-                correct_input[part["label"]] = part
-        except:
-            pass
-
-        return correct_input
+        The db stores it as a list of values
+        However, Idara implemented it as a dictionary
+        Now this is bringing great confusion to my lowly brain
+        """
 
         row = self.context.db_service.fetch_single_row(
-            query=get_flaky_skill_config, params=(self.context.standard_msg.agent_id,)
+            query=workflow_queries.get_skill_config,
+            params=(self.context.current_node.id,),
         )
         config = row.get("config")
 
-        if isinstance(config, memoryview):
-            return dict()
+        if isinstance(config, str):
+            try:
+                config = json.loads(config)
+            except json.JSONDecodeError:
+                config = list()
 
-        return config or dict()
+        return NodeConfigList(config_list=config)
 
     def _extract_node_input_from_conversation(
-        self, structure: dict[str, Any]
+        self, structure: NodeConfigList
     ) -> dict[str, Any]:
-        """Extract tool input using LLM from conversation history"""
+        """Extract tool input from conversation history or context"""
         # input_list = [{"role": "system", "content": "json"}]
-        input_list=[]
-        input_list.extend(self.context.history_list)
 
-        stringified_structure = json.dumps(structure)
+        if structure.contains_previous_node_requirement:
+            workflow_execution_nodes_context = []
+
+            with self.context.db_service.get_session() as session:
+                statement = select(WorkflowExecution).where(
+                    WorkflowExecution.id == self.context.execution_id
+                )
+                workflow_execution = session.exec(statement).first()
+
+                if workflow_execution.context:
+                    workflow_execution_nodes_context = workflow_execution.context
+
+            full_nodes_output = FullNodesOutput(
+                context=workflow_execution_nodes_context
+            )
+            last_output = full_nodes_output.last_output.value
+            structure.load_previous_output(last_output)
+
+            return structure
 
         system_prompt = f"""
             You are given an object schema like the one below:
             
-            {stringified_structure} 
+            {structure.to_json()} 
             
             Instructions:
 
@@ -318,10 +317,10 @@ class A2ANodeExecutor:
             2. Always return the full object with updated values.
             3. Give priority to the latest entries in the conversation
             """
-        
+
         response = self.context.llm_service.openai_client.responses.create(
             model=self.context.config.openai_function_calls_model,
-            input=input_list,
+            input=self.context.history_list,
             # text={"format": {"type": "json_object"}},
             instructions=system_prompt,
         )
@@ -330,12 +329,19 @@ class A2ANodeExecutor:
         if response.output and response.output[0].content:
             final_text = response.output[0].content[0].text
 
-        return strip_markdown_fences(final_text)
+        stripped_ai_response = strip_markdown_fences(final_text)
 
-    def _create_a2a_message(self, node_input: dict[str, Any]) -> a2a.Message:
+        try:
+            json_form = json.loads(stripped_ai_response)
+            return NodeConfigList(config_list=json_form)
+
+        except json.JSONDecodeError:
+            pass
+
+    def _create_a2a_message(self, node_input: NodeConfigList) -> a2a.Message:
         """Create A2A message with tool input"""
         msg_parts = (
-            [a2a.DataPart(data=node_input)]
+            [a2a.DataPart(data=node_input.to_dict())]
             if node_input
             else [a2a.DataPart(data=dict())]
         )
@@ -359,7 +365,8 @@ class A2ANodeExecutor:
         )
 
         api_key_fetch = self.context.db_service.fetch_single_row(
-            fetch_api_key_from_agent_id, params=(self.context.standard_msg.agent_id,)
+            integration_queries.fetch_api_key_from_agent_id,
+            params=(self.context.standard_msg.agent_id,),
         )
 
         return a2a.SendMessageRequest(
@@ -379,7 +386,7 @@ class A2ANodeExecutor:
             )
         )
 
-    def _process_a2a_response(self, response_json: dict[str, Any]):
+    def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
         """Process A2A response and update context"""
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
 
@@ -388,6 +395,8 @@ class A2ANodeExecutor:
                 a2a_response, self.context.standard_msg, reset_existing_content=True
             )
         )
+
+        actual_response = self.context.standard_msg.message
 
         workflow_update = (
             self.context.response_manager.get_workflow_update_from_a2a_response(
@@ -398,6 +407,8 @@ class A2ANodeExecutor:
 
         state_manager = WorkflowExecutionDBStateManager(self.context)
         state_manager.update_workflow_execution(workflow_update)
+
+        return actual_response
 
 
 class MessageOutputHandler:
@@ -551,11 +562,22 @@ class OrchestratorExecutorService:
 
             # Move to next node if children exist
             if context.current_node.children:
-                context.current_node = context.current_node.children[0]
+                self._update_current_node(context)
             else:
                 break
 
         return "[Executor]: Completed workflow execution"
+
+    def _update_current_node(self, context):
+        context.current_node = context.current_node.children[0]
+
+        with self.db_service.get_session() as session:
+            statement = (
+                update(WorkflowExecution)
+                .where(WorkflowExecution.id == context.execution_id)
+                .values(current_step_name=context.current_node.name)
+            )
+            session.exec(statement)
 
     def _create_execution_context(
         self,
@@ -595,7 +617,9 @@ class OrchestratorExecutorService:
 
     def fetch_next_execution(self):
         """Fetch next pending execution from queue"""
-        return self.db_service.fetch_rows(queue_pending_scheduled_tasks)
+        return self.db_service.fetch_rows(
+            workflow_queries.queue_pending_scheduled_tasks
+        )
 
 
 if __name__ == "__main__":
@@ -616,7 +640,8 @@ if __name__ == "__main__":
 
     a2a_node_executor = A2ANodeExecutor(context)
 
-    node_input = a2a_node_executor._prepare_node_input()
-    a2a_msg = a2a_node_executor._create_a2a_message(node_input)
-    send_request = a2a_node_executor._create_send_request(a2a_msg)
-    
+    node_input = a2a_node_executor._get_node_settings()
+
+    print(node_input)
+    # a2a_msg = a2a_node_executor._create_a2a_message(node_input)
+    # send_request = a2a_node_executor._create_send_request(a2a_msg)

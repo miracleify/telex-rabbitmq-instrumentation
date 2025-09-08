@@ -1,10 +1,13 @@
 """
 @file telex_queue_processor/models/orchestrator.py
 """
-
+import json
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from enum import Enum
 from typing import Literal, Any, Union, Optional
+from pydantic.dataclasses import dataclass
+from dataclasses import field
+import dataclasses
 
 from sqlmodel import (
     Session,
@@ -20,6 +23,9 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from telex_queue_processor.config.app_config import config
 
+    
+NodeConfigValueType = Literal["string", "number", "list"]
+NodeConfigValue = Union[str, int, float]
 
 class ResponseMode(str, Enum):
     streaming = "streaming"
@@ -258,3 +264,62 @@ class StepExecution(SQLModel, table=True):
 
     error_message: Optional[str] = SQLModelField(default=None, sa_column=Column(Text))
 
+class NodeOutput(BaseModel):
+    nodename: Optional[str] = None
+    value: Optional[NodeConfigValue] = None
+
+@dataclass
+class FullNodesOutput:
+    """
+    {
+        "node": "node name",
+        "value": "node output"
+    }
+    """
+
+    context: list[NodeOutput]
+
+    @property
+    def last_output(self):
+        if self.context:
+            last = self.context[-1]
+            return last
+        
+        return NodeOutput()
+
+class NodeConfig(BaseModel):
+    label: Optional[str] = None
+    value: NodeConfigValue = ""
+    value_type: NodeConfigValueType = "string"
+    example_value: NodeConfigValue = ""
+    description: str
+    from_conversation: bool = False
+    use_previous_node_output: bool = False
+
+    
+
+@dataclass
+class NodeConfigList:
+    config_list: list[NodeConfig]
+    config_dict: Optional[dict[str, NodeConfig]] = field(default_factory=dict)
+
+    @property
+    def contains_previous_node_requirement(self) -> bool:
+        for config in self.config_list:
+            if config.use_previous_node_output:
+                return True
+        return False
+
+    def to_dict(self) -> dict[str, NodeConfig]:
+        for item in self.config_list:
+            self.config_dict[item.label] = item
+
+        return self.config_dict
+    
+    def load_previous_output(self, node_input: NodeConfigValue):
+        for config in self.config_list:
+            if config.use_previous_node_output:
+                if node_input: config.value = node_input
+
+    def to_json(self, indent=0):
+        return [cfg.model_dump() for cfg in self.config_list]

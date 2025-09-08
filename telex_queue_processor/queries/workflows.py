@@ -32,5 +32,9 @@ get_flaky_skill_config = """
 
 # using node id here
 get_skill_config = """
-   SELECT config FROM agent_skills where id=%s; 
+   SELECT config FROM agent_skills where skill_id=%s; 
+"""
+
+get_workflow_node_outputs = """
+    SELECT context FROM workflow_executions where id=%s;
 """

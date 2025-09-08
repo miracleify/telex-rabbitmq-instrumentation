@@ -179,7 +179,7 @@ class DMProcessor:
 
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)
-        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+        # self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
         if not dm_context.agent.workflow:
             return

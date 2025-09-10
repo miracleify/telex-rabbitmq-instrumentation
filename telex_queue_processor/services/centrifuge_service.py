@@ -171,6 +171,7 @@ class CentrifugeService:
             )
         
         log.info("Streamed Avatar url", url=standard_msg.avatar_url)
+        log.info("Streamed thread id", t=standard_msg.thread_id)
 
      
         data = {

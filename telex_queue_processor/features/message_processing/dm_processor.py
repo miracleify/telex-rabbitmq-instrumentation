@@ -148,6 +148,8 @@ class DMProcessor:
         final_text = ""
         thread_id = str(uuid4())
 
+        log.info("Original thread id", t=dm_context.standard_msg.thread_id)
+
         async with agent.run_stream(
             dm_context.message_text, message_history=message_history
         ) as response:
@@ -178,6 +180,7 @@ class DMProcessor:
 
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)
+        log.info("Final thread id", t=dm_context.standard_msg.thread_id)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
 

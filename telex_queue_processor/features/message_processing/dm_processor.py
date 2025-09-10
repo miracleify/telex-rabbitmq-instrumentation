@@ -176,7 +176,7 @@ class DMProcessor:
                 await self.centrifuge_service.disconnect()
 
 
-        log.info("Final Avatar url", url=dm_context.standard_msg.avatar_url)
+        # log.info("Final Avatar url", url=dm_context.standard_msg.avatar_url)
 
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)

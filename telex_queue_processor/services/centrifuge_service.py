@@ -170,8 +170,8 @@ class CentrifugeService:
                 f"Not connected. Call `connect({standard_msg.channel_id})` first."
             )
         
-        log.info("Streamed Avatar url", url=standard_msg.avatar_url)
-        log.info("Streamed thread id", t=standard_msg.thread_id)
+        # log.info("Streamed Avatar url", url=standard_msg.avatar_url)
+        log.info("Streamed thread id", t=thread_id if thread_id else standard_msg.thread_id)
 
      
         data = {

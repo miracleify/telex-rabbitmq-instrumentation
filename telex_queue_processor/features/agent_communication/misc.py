@@ -314,25 +314,7 @@ a2a_workflow= {
         -32
       ],
       "parameters": {
-        "url": "https://agents.telex.im/weather-a2a/",
-        "subskill_schema": {
-          "id": "weather",
-          "name": "Get current Weather",
-          "tags": None,
-          "examples": [
-            "Abuja",
-            "Paris",
-            "Rio de Janeiro",
-            "Rome"
-          ],
-          "inputModes": [
-            "text/plain"
-          ],
-          "description": "Responds with the current weather.",
-          "outputModes": [
-            "text/plain"
-          ]
-        }
+        "url": "https://agents.telex.im/weather-a2a/"
       },
       "typeVersion": 1
     }

@@ -158,7 +158,7 @@ class MessageSender:
         self.config = config
         self.logger = logger or globals()["logger"]
 
-    def send_to_dm_channel(self, standard_msg: TelexStandardFormatModel):
+    def send_to_dm_channel(self, standard_msg: TelexStandardFormatModel, as_agent=True):
         """
         Send message to DM channel
 
@@ -169,6 +169,10 @@ class MessageSender:
             target_url = URLManager.get_return_url(
                 environment=self.config.app_env, url_type=TargetURLType.DM
             )
+
+            if as_agent:
+                standard_msg.user_id = None
+                standard_msg.user_type = "bot"
 
             self.logger.info(
                 f"Sending to dm channel with target url {target_url}"

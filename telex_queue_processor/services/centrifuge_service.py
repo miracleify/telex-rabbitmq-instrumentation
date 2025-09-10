@@ -169,6 +169,9 @@ class CentrifugeService:
             raise RuntimeError(
                 f"Not connected. Call `connect({standard_msg.channel_id})` first."
             )
+        
+        log.info("Streamed Avatar url", url=standard_msg.avatar_url)
+
      
         data = {
             "channel_id": standard_msg.channel_id,

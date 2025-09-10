@@ -128,11 +128,12 @@ WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsM
 class WorkflowNode(BaseModel):
     id: str
     name: str
+    type: str
+
+    typeVersion: float = "1.0.0"
     description: Optional[str] = ""
     webhookId: Optional[str] = None
-    type: str
     url: Optional[str] = None
-    typeVersion: float
     parameters: Optional[WorkflowNodeParameters] = None
     children: Optional[list["WorkflowNode"]] = list()
     a2a_id: Optional[str] = None
@@ -172,8 +173,10 @@ class WorkflowNode(BaseModel):
 
 class Workflow(BaseModel):
     name: str
-    id: Optional[str] = None
     nodes: list[WorkflowNode]
+
+
+    id: Optional[str] = None
     connections: dict[str, Connection]
     settings: Optional[WorkflowSettings] = None
     active: bool = False

@@ -80,7 +80,7 @@ class OrchestratorService:
         async with app.setup():
             await workflow_coordinator.apply_async(
                 args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump], 
-                # queue="workflows_queue_staging"
+                queue="workflows_queue_staging"
             )
 
         #     if self.config.is_staging:

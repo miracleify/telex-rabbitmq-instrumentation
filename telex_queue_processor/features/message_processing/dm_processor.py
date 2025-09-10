@@ -187,44 +187,44 @@ class DMProcessor:
         if not dm_context.agent.workflow:
             return
         
-        # new_message_history = self.llm_service.attach_latest_response(
-        #     message_history=message_history, latest_response=final_text
-        # )
+        new_message_history = self.llm_service.attach_latest_response(
+            message_history=message_history, latest_response=final_text
+        )
 
-        # workflow_check_agent = PydanticAgent(
-        #     self.llm_service.pydantic_openai_model,
-        #     system_prompt=f"""
-        #     Based on the conversation so far, should we run a workflow?
+        workflow_check_agent = PydanticAgent(
+            self.llm_service.pydantic_openai_model,
+            system_prompt=f"""
+            Based on the conversation so far, should we run a workflow?
              
-        #     ----------------------------------------------------------
-        #     A workflow is a combination of several skills that an can do. 
-        #     An example is a Gmail skill. 
-        #     The Gmail skill allows an agent to send emails.
-        #     A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
-        #     ----------------------------------------------------------
+            ----------------------------------------------------------
+            A workflow is a combination of several skills that an can do. 
+            An example is a Gmail skill. 
+            The Gmail skill allows an agent to send emails.
+            A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
+            ----------------------------------------------------------
 
-        #     Here's the workflow name and description that is attached to you:
+            Here's the workflow name and description that is attached to you:
 
-        #     name: {dm_context.agent.workflow.name}
-        #     description: {dm_context.agent.workflow.description}
-        #     """,
-        #     output_type=ShouldRunWorkflow,
-        # )
+            name: {dm_context.agent.workflow.name}
+            description: {dm_context.agent.workflow.description}
+            """,
+            output_type=ShouldRunWorkflow,
+        )
 
-        # workflow_check = await workflow_check_agent.run(
-        #     final_text, message_history=new_message_history
-        # )
+        workflow_check = await workflow_check_agent.run(
+            final_text, message_history=new_message_history
+        )
 
-        # log.info("Should run workflow", run=workflow_check.output.should_run)
-        # history_list = self.llm_service.elastic_output_to_openai_format(
-        #     raw_conversation
-        # )
-        # if workflow_check.output.should_run:
-        #     await self.orchestrator_service.register_workflow(
-        #         validated_workflow=dm_context.agent.workflow,
-        #         standard_msg=dm_context.standard_msg,
-        #         message_history=history_list,
-        #     )
+        log.info("Should run workflow", run=workflow_check.output.should_run)
+        history_list = self.llm_service.elastic_output_to_openai_format(
+            raw_conversation
+        )
+        if workflow_check.output.should_run:
+            await self.orchestrator_service.register_workflow(
+                validated_workflow=dm_context.agent.workflow,
+                standard_msg=dm_context.standard_msg,
+                message_history=history_list,
+            )
 
     def get_tool_input_function_style(self, input_list: dict[str, Any]):
         tools = [

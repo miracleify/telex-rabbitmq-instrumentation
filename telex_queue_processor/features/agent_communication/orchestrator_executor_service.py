@@ -265,9 +265,12 @@ class A2ANodeExecutor:
 
         row = self.context.db_service.fetch_single_row(
             query=workflow_queries.get_skill_config,
-            params=(self.context.current_node.id,),
+            params=(self.context.current_node.id, self.context.standard_msg.agent_id,),
         )
+        
         config = row.get("config")
+
+        log.info("This is the config: ", config=config)
 
         if isinstance(config, str):
             try:

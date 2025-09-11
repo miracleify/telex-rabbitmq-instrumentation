@@ -83,11 +83,11 @@ class OrchestratorService:
                 queue="workflows_queue_staging"
             )
 
-        #     if self.config.is_staging:
-        #         await workflow_coordinator.apply_async(
-        #             args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump],
-        #             queue="workflows_dummy_queue" 
-        #         )
+            if self.config.is_staging:
+                await workflow_coordinator.apply_async(
+                    args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump],
+                    queue="workflows_dummy_queue" 
+                )
 
         LoggingManager.workflow_log_entry(
             channel_id=standard_msg.channel_id,

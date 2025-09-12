@@ -265,9 +265,12 @@ class A2ANodeExecutor:
 
         row = self.context.db_service.fetch_single_row(
             query=workflow_queries.get_skill_config,
-            params=(self.context.current_node.id, self.context.standard_msg.agent_id,),
+            params=(
+                self.context.current_node.id,
+                self.context.standard_msg.agent_id,
+            ),
         )
-        
+
         config = row.get("config")
 
         log.info("This is the config: ", config=config)
@@ -413,7 +416,7 @@ class A2ANodeExecutor:
         state_manager.update_workflow_execution(workflow_update)
 
         return actual_response
-    
+
 
 class N8NNodeExecutor:
     """Handles execution of N8N agent nodes"""
@@ -428,10 +431,12 @@ class N8NNodeExecutor:
         a2a_message = self._create_n8n_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
-        LoggingManager.agent_log_entry(
+        LoggingManager.workflow_log_entry(
             self.context.standard_msg.channel_id,
-            "Node Execution Request",
-            send_request.model_dump()
+            self.context.execution_id,
+            label="n8n_a2a_request",
+            agent=None,
+            data=send_request.model_dump(),
         )
 
         response = self.context.http_client.post(
@@ -491,11 +496,13 @@ class N8NNodeExecutor:
 
         row = self.context.db_service.fetch_single_row(
             query=workflow_queries.get_skill_config,
-            params=(self.context.current_node.id, self.context.standard_msg.agent_id,),
+            params=(
+                self.context.current_node.id,
+                self.context.standard_msg.agent_id,
+            ),
         )
-        
-        config = row.get("config")
 
+        config = row.get("config")
 
         # log.info("This is the config: ", config=config)
 
@@ -513,7 +520,7 @@ class N8NNodeExecutor:
         """Extract n8n node input from conversation history or context"""
         # input_list = [{"role": "system", "content": "json"}]
 
-        #if the node gets its input from the previous node , get the context(containing the previous input) from 
+        # if the node gets its input from the previous node , get the context(containing the previous input) from
         # the workflow execution instance in the db and use it
         if node_settings_structure.uses_previous_node_output:
             workflow_execution_nodes_context = []
@@ -569,64 +576,59 @@ class N8NNodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_n8n_a2a_message(self, populated_node_parameters: NodeConfigList, user_inputs: list = []) -> a2a.Message:
+    def _create_n8n_a2a_message(
+        self, populated_node_parameters: NodeConfigList, user_inputs: list = []
+    ) -> a2a.Message:
         """Create A2A message for the n8n node with the processed node input"""
 
         node_name = self.context.current_node.parameters.n8n_node_name
         log.info("n8n node name: ", name=node_name)
 
-        #The n8n node executor is actually expecting 3 parts
+        # The n8n node executor is actually expecting 3 parts
 
-        #1. A text part containing the node name
-        node_name_part = a2a.TextPart(
-            text=node_name, 
-            metadata={
-                "name": "node_name"
-            })
-        
+        # 1. A text part containing the node name
+        node_name_part = a2a.TextPart(text=node_name, metadata={"name": "node_name"})
+
         # 2. A data part containing the raw user input
         # i actually think i should just write a function to extract this from the message history, maybe combine it with the other llm calls in future
-        user_inputs = self._extract_raw_data_inputs_from_history(populated_node_parameters=populated_node_parameters)
-        user_input_data = [
-            {
-                "json": {
-                    "data": user_input
-                }
-            } for user_input in user_inputs
-        ]
+        user_inputs = self._extract_raw_data_inputs_from_history(
+            populated_node_parameters=populated_node_parameters
+        )
+        user_input_data = [{"json": {"data": user_input}} for user_input in user_inputs]
         user_input_part = a2a.DataPart(data=user_input_data, metadata={"name": "input"})
 
         # 3. A data part containing the AI populated parameters
         data_for_now = {
-                        "keepOnlySet": False,
-                        "textsWithManipulations": {
-                            "textsWithManipulationsValues": [
+            "keepOnlySet": False,
+            "textsWithManipulations": {
+                "textsWithManipulationsValues": [
+                    {
+                        "dataSources": {
+                            "dataSource": [
                                 {
-                                    "dataSources": {
-                                        "dataSource": [
-                                            {
-                                                "readOperation": "fromJSON",
-                                                "sourceKey": "data",
-                                                "writeOperation": "toJSON",
-                                                "destinationKey": "processed"
-                                            }
-                                        ]
-                                    },
-                                    "manipulations": {
-                                        "manipulation": [
-                                            {
-                                                "action": "letterCase",
-                                                "caseType": "upperCase"
-                                            }
-                                        ]
-                                    }
+                                    "readOperation": "fromJSON",
+                                    "sourceKey": "data",
+                                    "writeOperation": "toJSON",
+                                    "destinationKey": "processed",
                                 }
                             ]
-                        }
+                        },
+                        "manipulations": {
+                            "manipulation": [
+                                {"action": "letterCase", "caseType": "upperCase"}
+                            ]
+                        },
                     }
-        
-        parameters_part = a2a.DataPart(data=data_for_now, metadata={"name": "parameters"}) if populated_node_parameters else a2a.DataPart(data=dict())
-        
+                ]
+            },
+        }
+
+        parameters_part = (
+            a2a.DataPart(data=data_for_now, metadata={"name": "parameters"})
+            # if populated_node_parameters
+            # else a2a.DataPart(data=dict())
+        )
+
         msg_parts = [node_name_part, user_input_part, parameters_part]
         log.info("Message parts", parts=msg_parts)
 
@@ -641,38 +643,37 @@ class N8NNodeExecutor:
                 "org_id": self.context.standard_msg.org_id,
             },
         )
-    
-    def _extract_raw_data_inputs_from_history(self, populated_node_parameters: NodeConfigList) -> list[str]:
-        """ Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
+
+    def _extract_raw_data_inputs_from_history(
+        self, populated_node_parameters: NodeConfigList
+    ) -> list[str]:
+        """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
         data_inputs = []
 
         populated_node_parameters = {
-                        "keepOnlySet": False,
-                        "textsWithManipulations": {
-                            "textsWithManipulationsValues": [
+            "keepOnlySet": False,
+            "textsWithManipulations": {
+                "textsWithManipulationsValues": [
+                    {
+                        "dataSources": {
+                            "dataSource": [
                                 {
-                                    "dataSources": {
-                                        "dataSource": [
-                                            {
-                                                "readOperation": "fromJSON",
-                                                "sourceKey": "data",
-                                                "writeOperation": "toJSON",
-                                                "destinationKey": "processed"
-                                            }
-                                        ]
-                                    },
-                                    "manipulations": {
-                                        "manipulation": [
-                                            {
-                                                "action": "letterCase",
-                                                "caseType": "upperCase"
-                                            }
-                                        ]
-                                    }
+                                    "readOperation": "fromJSON",
+                                    "sourceKey": "data",
+                                    "writeOperation": "toJSON",
+                                    "destinationKey": "processed",
                                 }
                             ]
-                        }
+                        },
+                        "manipulations": {
+                            "manipulation": [
+                                {"action": "letterCase", "caseType": "upperCase"}
+                            ]
+                        },
                     }
+                ]
+            },
+        }
 
         prompt = f"""
             You are extracting raw data inputs that a tool will process based on conversation context and tool settings.
@@ -721,7 +722,6 @@ class N8NNodeExecutor:
 
         except json.JSONDecodeError:
             pass
-        
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""

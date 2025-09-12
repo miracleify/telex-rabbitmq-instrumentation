@@ -1028,7 +1028,7 @@ class LoggingManager:
     def workflow_log_entry(
         channel_id: str,
         execution_id: str,
-        label: Literal["initiation", "request", "immediate response", "webhook response"],
+        label: Literal["initiation", "request", "immediate response", "webhook response", "n8n_a2a_request"],
         agent: Optional[Agent] = None,
         data: Optional[Any] = None,
     ):

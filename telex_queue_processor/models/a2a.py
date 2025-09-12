@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Optional, Literal, Self
+from typing import Annotated, Any, Optional, Literal, Self, Union
 from uuid import uuid4
 
 from pydantic import (
@@ -64,7 +64,7 @@ class FilePart(BaseModel):
 
 class DataPart(BaseModel):
     kind: Literal['data'] = 'data'
-    data: dict[str, Any]
+    data: Union[dict[str, Any], list]
     metadata: dict[str, Any] | None = None
 
 

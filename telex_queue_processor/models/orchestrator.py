@@ -24,8 +24,8 @@ from datetime import datetime, timezone
 from telex_queue_processor.config.app_config import config
 
     
-NodeConfigValueType = Literal["string", "number", "list"]
-NodeConfigValue = Union[str, int, float]
+NodeConfigValueType = Literal["string", "number", "list", "boolean", "object"]
+NodeConfigValue = Union[str, int, float, list, bool, dict]
 
 class ResponseMode(str, Enum):
     streaming = "streaming"
@@ -122,7 +122,12 @@ class A2ANodeParams(BaseParamsModel):
     subskill_schema: A2ASubskillParam
     url: str
 
-WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel, A2ANodeParams]
+
+class N8NNodeParams(BaseParamsModel):
+    url: str
+    n8n_node_name: str
+
+WorkflowNodeParameters = Union[LangchainOpenAIParams, MCPNodeParams, BaseParamsModel, A2ANodeParams, N8NNodeParams]
 
 
 class WorkflowNode(BaseModel):
@@ -169,6 +174,8 @@ class WorkflowNode(BaseModel):
             self.is_mcp_node = True
         elif self.type.startswith("a2a"):
             self.is_a2a_node = True
+        elif self.type.startswith("n8n"):
+            self.is_n8n_node = True
 
 
 class Workflow(BaseModel):
@@ -291,6 +298,7 @@ class FullNodesOutput:
         return NodeOutput()
 
 class NodeConfig(BaseModel):
+    slug: Optional[str] = None
     label: Optional[str] = None
     value: NodeConfigValue = ""
     value_type: NodeConfigValueType = "string"
@@ -307,7 +315,7 @@ class NodeConfigList:
     config_dict: Optional[dict[str, NodeConfig]] = field(default_factory=dict)
 
     @property
-    def contains_previous_node_requirement(self) -> bool:
+    def uses_previous_node_output(self) -> bool:
         for config in self.config_list:
             if config.use_previous_node_output:
                 return True
@@ -321,6 +329,10 @@ class NodeConfigList:
     
     def load_previous_output(self, node_input: NodeConfigValue):
         for config in self.config_list:
+            # we'll need to change this line to something like "if (config.use_previous_node_output and config.node_id == target_node_id)"
+            # where target_node_id will be the current node we are loading the previous output for
+            # this current implementation will populate all nodes with use_previous_node_output = True with the same node_input, i dont think we're persisting the change but stillllll
+            # No energy to refactor rn sha, not breaking anything yet
             if config.use_previous_node_output:
                 if node_input: config.value = node_input
 

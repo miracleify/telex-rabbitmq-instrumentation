@@ -286,7 +286,7 @@ class A2ANodeExecutor:
         """Extract tool input from conversation history or context"""
         # input_list = [{"role": "system", "content": "json"}]
 
-        if structure.contains_previous_node_requirement:
+        if structure.uses_previous_node_output:
             workflow_execution_nodes_context = []
 
             with self.context.db_service.get_session() as session:
@@ -391,6 +391,363 @@ class A2ANodeExecutor:
 
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
         """Process A2A response and update context"""
+        log.info("A2A RESPONSE: ", res=response_json)
+        a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+
+        self.context.standard_msg = (
+            self.context.response_manager.preload_standard_msg_with_a2a_parts(
+                a2a_response, self.context.standard_msg, reset_existing_content=True
+            )
+        )
+
+        actual_response = self.context.standard_msg.message
+
+        workflow_update = (
+            self.context.response_manager.get_workflow_update_from_a2a_response(
+                a2a_response=a2a_response,
+                workflow_tree=self.context.workflow_tree,
+            )
+        )
+
+        state_manager = WorkflowExecutionDBStateManager(self.context)
+        state_manager.update_workflow_execution(workflow_update)
+
+        return actual_response
+    
+
+class N8NNodeExecutor:
+    """Handles execution of N8N agent nodes"""
+
+    def __init__(self, context: WorkflowExecutionContext):
+        self.context = context
+
+    def execute(self):
+        """Execute N8N node and update context"""
+        log.info("Executing N8N node ", NODE_NAME=self.context.current_node.name)
+        node_input = self._prepare_node_input()
+        a2a_message = self._create_n8n_a2a_message(node_input)
+        send_request = self._create_send_request(a2a_message)
+
+        response = self.context.http_client.post(
+            self.context.current_node.parameters.url, json=send_request.model_dump()
+        )
+
+        if not response.ok:
+            log.warning(
+                "A2A request failed",
+                status_code=response.status_code,
+                response_text=response.text,
+            )
+
+        if not response.text or response.text == "null":
+            # let the agent know that we could not complete the A2A request
+            self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
+            return
+
+        actual_response = self._process_a2a_response(response.json())
+
+        with self.context.db_service.get_session() as session:
+            workflow_execution: WorkflowExecution = session.get(
+                WorkflowExecution, self.context.execution_id
+            )
+            if not workflow_execution:
+                raise ValueError(
+                    f"No workflow execution found with id {self.context.execution_id}"
+                )
+
+            current_val = workflow_execution.context
+            new_entry = {
+                "node": self.context.current_node.name,
+                "value": actual_response,
+            }
+
+            if current_val:
+                current_val.extend([new_entry])
+            else:
+                workflow_execution.context = [new_entry]
+
+            session.commit()
+
+    def _prepare_node_input(self) -> NodeConfigList:
+        """Prepare node input from node settings and history"""
+        node_settings_structure = self._get_node_settings()
+        node_input = self._extract_node_input_from_conversation(node_settings_structure)
+
+        return node_input
+
+    def _get_node_settings(self) -> NodeConfigList:
+        """Get node configuration settings(or parameters since it's n8n)
+
+        The db stores it as a list of values
+        However, Idara implemented it as a dictionary
+        Now this is bringing great confusion to my lowly brain - Shush
+        """
+
+        row = self.context.db_service.fetch_single_row(
+            query=workflow_queries.get_skill_config,
+            params=(self.context.current_node.id, self.context.standard_msg.agent_id,),
+        )
+        
+        config = row.get("config")
+
+
+        # log.info("This is the config: ", config=config)
+
+        if isinstance(config, str):
+            try:
+                config = json.loads(config)
+            except json.JSONDecodeError:
+                config = list()
+
+        return NodeConfigList(config_list=config)
+
+    def _extract_node_input_from_conversation(
+        self, node_settings_structure: NodeConfigList
+    ) -> dict[str, Any]:
+        """Extract n8n node input from conversation history or context"""
+        # input_list = [{"role": "system", "content": "json"}]
+
+        #if the node gets its input from the previous node , get the context(containing the previous input) from 
+        # the workflow execution instance in the db and use it
+        if node_settings_structure.uses_previous_node_output:
+            workflow_execution_nodes_context = []
+
+            with self.context.db_service.get_session() as session:
+                statement = select(WorkflowExecution).where(
+                    WorkflowExecution.id == self.context.execution_id
+                )
+                workflow_execution = session.exec(statement).first()
+
+                if workflow_execution.context:
+                    workflow_execution_nodes_context = workflow_execution.context
+
+            combined_node_outputs = FullNodesOutput(
+                context=workflow_execution_nodes_context
+            )
+            last_output = combined_node_outputs.last_output.value
+            node_settings_structure.load_previous_output(last_output)
+
+            return node_settings_structure
+
+        system_prompt = f"""
+            You are given an object schema like the one below:
+            
+            {node_settings_structure.to_json()} 
+            
+            Instructions:
+
+            1. Fill in only the fields where "from_conversation": true using information provided in the conversation.
+                - If the user provides a matching value, insert it into the "value" field.
+                - If the "value_type" is "list", select the closest matching option from "value_options".
+                - Keep "value" empty if the conversation does not provide the required information.
+            2. Always return the full object with updated values.
+            3. Give priority to the latest entries in the conversation
+            """
+
+        response = self.context.llm_service.openai_client.responses.create(
+            model=self.context.config.openai_function_calls_model,
+            input=self.context.history_list,
+            instructions=system_prompt,
+        )
+
+        final_text = None
+        if response.output and response.output[0].content:
+            final_text = response.output[0].content[0].text
+
+        stripped_ai_response = strip_markdown_fences(final_text)
+
+        try:
+            json_form = json.loads(stripped_ai_response)
+            return NodeConfigList(config_list=json_form)
+
+        except json.JSONDecodeError:
+            pass
+
+    def _create_n8n_a2a_message(self, populated_node_parameters: NodeConfigList, user_inputs: list = []) -> a2a.Message:
+        """Create A2A message for the n8n node with the processed node input"""
+
+        node_name = self.context.current_node.parameters.n8n_node_name
+        log.info("n8n node name: ", name=node_name)
+
+        #The n8n node executor is actually expecting 3 parts
+
+        #1. A text part containing the node name
+        node_name_part = a2a.TextPart(
+            text=node_name, 
+            metadata={
+                "name": "node_name"
+            })
+        
+        # 2. A data part containing the raw user input
+        # i actually think i should just write a function to extract this from the message history, maybe combine it with the other llm calls in future
+        user_inputs = self._extract_raw_data_inputs_from_history(populated_node_parameters=populated_node_parameters)
+        user_input_data = [
+            {
+                "json": {
+                    "data": user_input
+                }
+            } for user_input in user_inputs
+        ]
+        user_input_part = a2a.DataPart(data=user_input_data, metadata={"name": "input"})
+
+        # 3. A data part containing the AI populated parameters
+        data_for_now = {
+                        "keepOnlySet": False,
+                        "textsWithManipulations": {
+                            "textsWithManipulationsValues": [
+                                {
+                                    "dataSources": {
+                                        "dataSource": [
+                                            {
+                                                "readOperation": "fromJSON",
+                                                "sourceKey": "data",
+                                                "writeOperation": "toJSON",
+                                                "destinationKey": "processed"
+                                            }
+                                        ]
+                                    },
+                                    "manipulations": {
+                                        "manipulation": [
+                                            {
+                                                "action": "letterCase",
+                                                "caseType": "upperCase"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+        
+        parameters_part = a2a.DataPart(data=data_for_now, metadata={"name": "parameters"}) if populated_node_parameters else a2a.DataPart(data=dict())
+        
+        msg_parts = [node_name_part, user_input_part, parameters_part]
+        log.info("Message parts", parts=msg_parts)
+
+        return a2a.Message(
+            role="user",
+            messageId=self.context.standard_msg.id or uuid4().hex,
+            taskId=self.context.a2a_task_id,
+            parts=msg_parts,
+            metadata={
+                "telex_user_id": self.context.standard_msg.user_id,
+                "telex_channel_id": self.context.standard_msg.channel_id,
+                "org_id": self.context.standard_msg.org_id,
+            },
+        )
+    
+    def _extract_raw_data_inputs_from_history(self, populated_node_parameters: NodeConfigList) -> list[str]:
+        """ Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
+        data_inputs = []
+
+        populated_node_parameters = {
+                        "keepOnlySet": False,
+                        "textsWithManipulations": {
+                            "textsWithManipulationsValues": [
+                                {
+                                    "dataSources": {
+                                        "dataSource": [
+                                            {
+                                                "readOperation": "fromJSON",
+                                                "sourceKey": "data",
+                                                "writeOperation": "toJSON",
+                                                "destinationKey": "processed"
+                                            }
+                                        ]
+                                    },
+                                    "manipulations": {
+                                        "manipulation": [
+                                            {
+                                                "action": "letterCase",
+                                                "caseType": "upperCase"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+
+        prompt = f"""
+            You are extracting raw data inputs that a tool will process based on conversation context and tool settings.
+
+            TASK: Identify the specific text/data from the user's messages that the tool should operate on.
+
+            CONVERSATION HISTORY:
+            {self.context.history_list}
+
+            TOOL SETTINGS:
+            {populated_node_parameters}
+
+            INSTRUCTIONS:
+            1. Analyze the tool settings to understand what type of operation this tool performs
+            2. Look through the conversation history to find content that matches what this tool should process
+            3. Extract only the raw text/data that the tool will directly operate on (not metadata, instructions, or context)
+            4. Focus on user-provided content, not agent responses
+            5. If the tool processes multiple pieces of data, include each as a separate array item
+
+            EXAMPLES OF WHAT TO EXTRACT:
+            - For a translation tool: the specific text to translate
+            - For a summary tool: the content to summarize  
+            - For a code analysis tool: the actual code snippets
+            - For a data processing tool: the raw data values
+
+            RESPONSE FORMAT: Return a JSON array of strings, where each string is raw data the tool should process.
+
+        """
+
+        response = self.context.llm_service.openai_client.responses.create(
+            model=self.context.config.openai_function_calls_model,
+            input=self.context.history_list,
+            instructions=prompt,
+        )
+
+        log.info("AI response is: ", ai_response=response.output)
+
+        if response.output and response.output[0].content:
+            final_text = response.output[0].content[0].text
+
+        stripped_ai_response = strip_markdown_fences(final_text)
+
+        try:
+            data_inputs = json.loads(stripped_ai_response)
+            return data_inputs
+
+        except json.JSONDecodeError:
+            pass
+        
+
+    def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
+        """Create A2A send message request"""
+        webhook_url = URLManager.get_workflow_webhook_url(
+            self.context.config.app_env, self.context.execution_id
+        )
+
+        api_key_fetch = self.context.db_service.fetch_single_row(
+            integration_queries.fetch_api_key_from_agent_id,
+            params=(self.context.standard_msg.agent_id,),
+        )
+
+        return a2a.SendMessageRequest(
+            params=a2a.MessageSendParams(
+                message=a2a_message,
+                configuration=a2a.MessageSendConfiguration(
+                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                    pushNotificationConfig=a2a.PushNotificationConfig(
+                        url=webhook_url,
+                        authentication=a2a.PushNotificationAuthenticationInfo(
+                            credentials=api_key_fetch.get("api_key", None),
+                            schemes=["TelexApiKey"],
+                        ),
+                    ),
+                    blocking=False,
+                ),
+            )
+        )
+
+    def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
+        """Process A2A response and update context"""
+        log.info("A2A RESPONSE: ", res=response_json)
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
 
         self.context.standard_msg = (
@@ -458,6 +815,7 @@ class WorkflowNodeRouter:
         self.llm_executor = LLMNodeExecutor(context)
         self.mcp_executor = MCPNodeExecutor(context)
         self.a2a_executor = A2ANodeExecutor(context)
+        self.n8n_executor = N8NNodeExecutor(context)
 
     async def execute_current_node(self):
         """Execute the current node based on its type"""
@@ -469,6 +827,9 @@ class WorkflowNodeRouter:
 
         elif self.context.current_node.is_mcp_node:
             self.context.skill_output = self.mcp_executor.execute()
+
+        elif self.context.current_node.is_n8n_node:
+            self.context.skill_output = self.n8n_executor.execute()
 
         else:
             # A2A Agent execution

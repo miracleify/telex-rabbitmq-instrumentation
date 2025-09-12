@@ -148,15 +148,13 @@ class DMProcessor:
         final_text = ""
         thread_id = str(uuid4())
 
-        log.info(
-            "Running stream with",
-            message_text=dm_context.message_text,
-            message_history=message_history,
-        )
+        log.info("Original thread id", t=dm_context.standard_msg.thread_id)
+
         async with agent.run_stream(
             dm_context.message_text, message_history=message_history
         ) as response:
             try:
+                
                 is_connected = await self.centrifuge_service.connect(
                     dm_context.channel_id
                 )
@@ -177,13 +175,18 @@ class DMProcessor:
             finally:
                 await self.centrifuge_service.disconnect()
 
+
+        # log.info("Final Avatar url", url=dm_context.standard_msg.avatar_url)
+
         dm_context.set_message(final_text)
         dm_context.set_thread_id(thread_id)
-        # self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+        log.info("Final thread id", t=dm_context.standard_msg.thread_id)
+        self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
 
         if not dm_context.agent.workflow:
             return
-
+        
         new_message_history = self.llm_service.attach_latest_response(
             message_history=message_history, latest_response=final_text
         )
@@ -326,18 +329,18 @@ class DMProcessor:
     def _attach_agent_to_context(self, context: DMContext):
         """Fetch agent details from database"""
         query = queries.fetch_telex_agent_by_agent_and_org_id
-
         params = (context.agent_id, context.org_id)
 
-        context.agent = self.db_service.fetch_single_row(
+        fetched_agent =  self.db_service.fetch_single_row(
             query=query,
             model_class=TelexAgent,
             params=params,
         )
 
-        if not context.agent:
+        if not fetched_agent:
             raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
 
+        context.agent = fetched_agent
         if context.standard_msg:
             context.standard_msg.agent_id = context.agent.id
             context.standard_msg.agent_name = context.agent.name

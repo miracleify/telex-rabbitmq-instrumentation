@@ -31,8 +31,10 @@ get_flaky_skill_config = """
 """
 
 # using node id here
+# Node id isn't unique on the table
+# adding agent id so it fetches the exact copy of the skill attached to the current agent
 get_skill_config = """
-   SELECT config FROM agent_skills where skill_id=%s; 
+   SELECT config FROM agent_skills where skill_id=%s and agent_id=%s; 
 """
 
 get_workflow_node_outputs = """

@@ -428,6 +428,12 @@ class N8NNodeExecutor:
         a2a_message = self._create_n8n_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
+        LoggingManager.agent_log_entry(
+            self.context.standard_msg.channel_id,
+            "Node Execution Request",
+            send_request.model_dump()
+        )
+
         response = self.context.http_client.post(
             self.context.current_node.parameters.url, json=send_request.model_dump()
         )

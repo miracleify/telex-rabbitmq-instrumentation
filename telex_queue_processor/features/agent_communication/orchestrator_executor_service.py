@@ -703,7 +703,7 @@ class N8NNodeExecutor:
             instructions=system_prompt,
         )
 
-        log.info("AI RESPONSE: ", response=response.output)
+        # log.info("AI RESPONSE: ", response=response.output)
 
 
         final_text = None
@@ -865,7 +865,7 @@ class N8NNodeExecutor:
             instructions=prompt,
         )
 
-        log.info("AI response is: ", ai_response=response.output)
+        # log.info("AI response is: ", ai_response=response.output)
 
         if response.output and response.output[0].content:
             final_text = response.output[0].content[0].text
@@ -911,6 +911,17 @@ class N8NNodeExecutor:
         """Process A2A response and update context"""
         log.info("A2A RESPONSE: ", res=response_json)
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+        log.info("A2A RESPONSE AFTER: ", res=response_json)
+
+        # A VERY HACKY HACK
+        # DONT TRY THIS AT HOME
+        # VICRADON IS SENDING ME Weird FORMAT FROM THE NODE EXECUTOR, SO TILL THAT'S FIXED, HERE WE GO
+
+        initial_artifacts = a2a_response.result.artifacts[0].parts
+
+        message = initial_artifacts[0].data[0][0]["json"]["data"]
+        new_part_message = a2a.TextPart(text=message)
+        a2a_response.result.artifacts[0].parts = [new_part_message]
 
         self.context.standard_msg = (
             self.context.response_manager.preload_standard_msg_with_a2a_parts(
@@ -919,6 +930,8 @@ class N8NNodeExecutor:
         )
 
         actual_response = self.context.standard_msg.message
+
+        log.info("The aactual A2A response message", response=actual_response)
 
         workflow_update = (
             self.context.response_manager.get_workflow_update_from_a2a_response(
@@ -941,11 +954,15 @@ class MessageOutputHandler:
 
     async def send_skill_output(self):
         """Send skill output with streaming if available"""
+        log.info("i'm actually getting here")
+        log.info("The message is: ", message=self.context.standard_msg.message)
+
         if not self.context.standard_msg.message:
             return
 
         thread_id = uuid4().__str__()
         try:
+            log.info("IM ALSO GETTING HERE")
             await self.context.centrifuge_service.connect(
                 self.context.standard_msg.channel_id
             )

@@ -41,6 +41,7 @@ class AppConfig(BaseSettings):
     # OpenAI
     openai_model:str = "gpt-4o"
     openai_function_calls_model: str = "gpt-4o-mini"
+    openai_model_for_n8n: str = "gpt-4.1-mini"
     openai_api_key: Optional[str] = None
 
     # OpenRouter

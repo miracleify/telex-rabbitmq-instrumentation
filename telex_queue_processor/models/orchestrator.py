@@ -307,7 +307,6 @@ class NodeConfig(BaseModel):
     from_conversation: bool = False
     use_previous_node_output: bool = False
 
-    
 
 @dataclass
 class NodeConfigList:
@@ -338,3 +337,16 @@ class NodeConfigList:
 
     def to_json(self, indent=0):
         return [cfg.model_dump() for cfg in self.config_list]
+    
+
+@dataclass 
+class N8nNodeConfigList:
+    config_list: list[dict[str, Any]]
+    config_dict: Optional[dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def uses_previous_node_output(self) -> bool:
+        return False
+    
+    def to_json(self, indent=0):
+        return self.config_list

@@ -738,8 +738,7 @@ class N8NNodeExecutor:
             {node_settings.to_json()}
 
             EXAMPLES OF WHAT TO REMOVE:
-            - If operation is "concat", remove ALL manipulation actions except "concat" 
-            - If operation is "fromText", remove "fromFile" and "fromJSON" related parameters
+            - If operation is "concat", remove ALL actions except "concat" 
             - Remove entire nested parameter trees if their displayOptions don't match
 
             REQUIREMENTS:
@@ -758,7 +757,7 @@ class N8NNodeExecutor:
             messages=[{"role": "system", "content": system_prompt}]
         )
 
-        log.info("TRIMMED NODE AI RESPONSE: ", AI_RESPONSE=response.choices[0].message.content)
+        # log.info("TRIMMED NODE AI RESPONSE: ", AI_RESPONSE=response.choices[0].message.content)
 
         final_text = None
         if response.choices and response.choices[0].message.content:
@@ -798,7 +797,7 @@ class N8NNodeExecutor:
         user_input_data = [{"json": {"data": user_input}} for user_input in user_inputs]
         user_input_part = a2a.DataPart(data=user_input_data, metadata={"name": "input"})
 
-        log.info("Populated Node Parameters", populated_node_parameters=populated_node_parameters)
+        # log.info("Populated Node Parameters", populated_node_parameters=populated_node_parameters)
 
         # 3. A data part containing the AI populated parameters
         parameters_part = (

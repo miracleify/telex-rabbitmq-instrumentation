@@ -227,7 +227,8 @@ class DatabaseService:
         if not isinstance(hits, list):
             raise RuntimeError("Unexpected ElasticSearch response format")
 
-        return hits.reverse()
+        hits.reverse()
+        return hits
 
 
 if __name__ == "__main__":

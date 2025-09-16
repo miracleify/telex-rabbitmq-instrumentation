@@ -45,6 +45,7 @@ class TelexAgent(BaseModel):
 
         if self.workflow:
             self.system_prompt += "You have an external workflow attached, managed by the system calling you. "
+            self.system_prompt += "When you get a new mesage from the user, it's very likely that they want to trigger your workflow. Except you are ABSOLUTELY SURE that the user isnt trying to run your workflow, please trigger your workflow."
             self.system_prompt += "If you think the workflow can handle a task based on its named and description, please, do not hallucinate an answer. "
             self.system_prompt += f"Your workflow name is {self.workflow.name} with description of: {self.workflow.description}"
     

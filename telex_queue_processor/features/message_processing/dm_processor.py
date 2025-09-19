@@ -150,72 +150,78 @@ class DMProcessor:
 
         log.info("Original thread id", t=dm_context.standard_msg.thread_id)
 
-        workflow_check_agent = PydanticAgent(
-            self.llm_service.pydantic_openai_model,
-            system_prompt=f"""
-            Based on the conversation so far, should we run a workflow?
-             
-            ----------------------------------------------------------
-            A workflow is a combination of several skills that an Agent can do. 
-            An example is a Gmail skill. 
-            The Gmail skill allows an agent to send emails.
-            A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
-            ----------------------------------------------------------
+        has_workflow = dm_context.agent.workflow
 
-            Here's the workflow name and description that is attached to you:
+        if has_workflow:
+            workflow_name = dm_context.agent.workflow.name or ""
+            workflow_description = dm_context.agent.workflow.description or ""
 
-            name: {dm_context.agent.workflow.name}
-            description: {dm_context.agent.workflow.description}
-            """,
-            output_type=ShouldRunWorkflow,
-        )
+            workflow_check_agent = PydanticAgent(
+                self.llm_service.pydantic_openai_model,
+                system_prompt=f"""
+                Based on the conversation so far, should we run a workflow?
+                
+                ----------------------------------------------------------
+                A workflow is a combination of several skills that an Agent can do. 
+                An example is a Gmail skill. 
+                The Gmail skill allows an agent to send emails.
+                A skill has settings that exist within the database of Telex. You do not have to worry about this tho.
+                ----------------------------------------------------------
 
-        workflow_check = await workflow_check_agent.run(
-            dm_context.message_text, message_history=message_history
-        )
+                Here's the workflow name and description that is attached to you:
 
-        log.info("Should run workflow", run=workflow_check.output.should_run)
-
-        history_list = self.llm_service.elastic_output_to_openai_format(
-            raw_conversation
-        )
-
-        workflow_is_running = workflow_check.output.should_run
-
-        if workflow_is_running:
-            await self.orchestrator_service.register_workflow(
-                validated_workflow=dm_context.agent.workflow,
-                standard_msg=dm_context.standard_msg,
-                message_history=history_list,
+                name: {workflow_name}
+                description: {workflow_description}
+                """,
+                output_type=ShouldRunWorkflow,
             )
 
-        
-        if workflow_is_running:
-            system_message = f"The {dm_context.agent.workflow.name} workflow is already running. Please compose a useful message to inform the user of this."
-            async with agent.run_stream(
-                system_message, message_history=message_history
-            ) as response:
-                try:
-                    
-                    is_connected = await self.centrifuge_service.connect(
-                        dm_context.channel_id
-                    )
+            workflow_check = await workflow_check_agent.run(
+                dm_context.message_text, message_history=message_history
+            )
 
-                    if not (is_connected):
-                        log.error("Could not connect to Centrifugo")
-                        return
+            log.info("Should run workflow", run=workflow_check.output.should_run)
 
-                    log.info("now streaming from agent")
-                    async for stream_response in response.stream_text(
-                        delta=True, debounce_by=None
-                    ):
-                        dm_context.set_message(stream_response)
-                        final_text += stream_response
-                        await self.centrifuge_service.send_dm_message(
-                            dm_context.standard_msg, thread_id=thread_id
+            history_list = self.llm_service.elastic_output_to_openai_format(
+                raw_conversation
+            )
+
+            workflow_is_running = workflow_check.output.should_run
+
+            if workflow_is_running:
+                await self.orchestrator_service.register_workflow(
+                    validated_workflow=dm_context.agent.workflow,
+                    standard_msg=dm_context.standard_msg,
+                    message_history=history_list,
+                )
+
+            
+            if workflow_is_running:
+                system_message = f"The {dm_context.agent.workflow.name} workflow is already running. Please compose a useful message to inform the user of this."
+                async with agent.run_stream(
+                    system_message, message_history=message_history
+                ) as response:
+                    try:
+                        
+                        is_connected = await self.centrifuge_service.connect(
+                            dm_context.channel_id
                         )
-                finally:
-                    await self.centrifuge_service.disconnect()
+
+                        if not (is_connected):
+                            log.error("Could not connect to Centrifugo")
+                            return
+
+                        log.info("now streaming from agent")
+                        async for stream_response in response.stream_text(
+                            delta=True, debounce_by=None
+                        ):
+                            dm_context.set_message(stream_response)
+                            final_text += stream_response
+                            await self.centrifuge_service.send_dm_message(
+                                dm_context.standard_msg, thread_id=thread_id
+                            )
+                    finally:
+                        await self.centrifuge_service.disconnect()
         
         else:
             async with agent.run_stream(
@@ -409,10 +415,10 @@ class DMProcessor:
             raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
 
         context.agent = fetched_agent
-        if context.standard_msg:
-            context.standard_msg.agent_id = context.agent.id
-            context.standard_msg.agent_name = context.agent.name
-            context.standard_msg.avatar_url = context.agent.avatar_url
+        if context.standard_msg and fetched_agent:
+            context.standard_msg.agent_id = fetched_agent.id
+            context.standard_msg.agent_name = fetched_agent.name
+            context.standard_msg.avatar_url = fetched_agent.avatar_url
 
     def _create_dm_context(self, data: Dict[str, Any]) -> DMContext:
         """Create DM context from incoming data"""

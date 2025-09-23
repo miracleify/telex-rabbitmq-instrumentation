@@ -350,3 +350,8 @@ class N8nNodeConfigList:
     
     def to_json(self, indent=0):
         return self.config_list
+
+class ParamsCheck(BaseModel):
+    should_change_parameters: bool
+    operation: Optional[str] = None
+    reason_for_changing_parameters: Optional[str] = None

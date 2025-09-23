@@ -1,4 +1,5 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
+from pprint import pprint
 import sys
 from typing import Any, Optional
 import json
@@ -26,6 +27,7 @@ from telex_queue_processor.models.orchestrator import (
     WorkflowNode,
     WorkflowExecution,
     WorkflowExecutionStatus,
+    ParamsCheck
 )
 from telex_queue_processor.models.workflow_tree import WorkflowTree
 from telex_queue_processor.utils.string_utils import strip_markdown_fences
@@ -43,6 +45,56 @@ from telex_queue_processor.utils.async_utils import iterated_string
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
+
+# NODE_PARAMETERS = 
+# {
+#     "resource": "timeMachine",
+#     "latitude": 12.5244,
+#     "longitude": 23.3792,
+#     "time": "2025-09-15T00:00:00",
+#     # "latitude": 6.5244,
+#     # "longitude": 3.3792,
+#     "additionalFields": {
+#         "lang": "en",
+#         "units": "si"
+#     },
+#     "requestOptions": {}
+      
+# }
+
+# NODE_PARAMETERS =
+# {
+#   "keepOnlySet": False,
+#   "textsWithManipulations": {
+#     "textsWithManipulationsValues": [
+#       {
+#         "dataSources": {
+#           "dataSource": [
+#             {
+#               "readOperation": "fromJSON",
+#               "sourceKey": "data",
+#               "writeOperation": "toJSON",
+#               "destinationKey": "processed",
+#             },
+#           ],
+#         },
+#         "manipulations": {
+#           "manipulation": [
+#             {
+#               "action": "letterCase",
+#               "caseType": "upperCase",
+#             },
+#           ],
+#         },
+#       },
+#     ],
+#   },
+# }
+
+data_paths_for_nodes = {
+    "n8n-nodes-pirate-weather.pirateWeather.js": ["json", "currently", "summary"],
+    "n8n-nodes-text-manipulation.textManipulation.js": ["json", "data"],
+}
 
 class AgentCommunicationError(Exception):
     """Base exception for agent communication errors"""
@@ -277,6 +329,9 @@ class A2ANodeExecutor:
 
         log.info("This is the config: ", config=config)
 
+        if not config:
+            config = list()
+
         if isinstance(config, str):
             try:
                 config = json.loads(config)
@@ -421,7 +476,7 @@ class A2ANodeExecutor:
 
 
 class N8NNodeExecutor:
-    """Handles execution of N8N agent nodes"""
+    """Handles execution of N8N nodes"""
 
     def __init__(self, context: WorkflowExecutionContext):
         self.context = context
@@ -429,9 +484,12 @@ class N8NNodeExecutor:
     def execute(self):
         """Execute N8N node and update context"""
         log.info("Executing N8N node ", NODE_NAME=self.context.current_node.name)
-        tool_operation, node_input = self._prepare_node_input()
-        a2a_message = self._create_n8n_a2a_message(node_input, tool_operation)
+
+        node_params = self._prepare_node_input()
+        a2a_message = self._create_n8n_a2a_message(node_params)
         send_request = self._create_send_request(a2a_message)
+        log.info("N8N A2A request")
+        pprint(send_request.model_dump(mode="json"))
 
         LoggingManager.workflow_log_entry(
             self.context.standard_msg.channel_id,
@@ -482,28 +540,51 @@ class N8NNodeExecutor:
             session.commit()
 
     def _prepare_node_input(self) -> NodeConfigList:
-        """Prepare node input from node settings and history"""
-        node_settings_structure = self._get_node_settings()
-        skills_list = self._get_subskills_list(node_settings_structure=node_settings_structure)
-        tool_operation = self._decipher_operation_to_be_carried_out(skills_list=skills_list)
-        # next step, trim the parameters based on the operation, forming the node settings input. 
-        #  we'd use the tool operation to get the raw user data input
-        trimmed_node_input = self._trim_node_settings(
-            operation=tool_operation, node_settings=node_settings_structure
-        )
-        # node_input = self._extract_node_input_from_conversation(node_settings_structure)
+        """Prepare node input from node parameters, properties and conversation history"""
+        # New flow
+        # First AI call to figure out if the parameters and the users request are the same
+        # Second call, if the either build a new parameters object or populate the initial one with user values.
 
-        return tool_operation, trimmed_node_input
+        node_parameters, node_properties = self._get_node_parameters_and_properties()
+        parameters_check: ParamsCheck = self._check_if_user_request_matches_parameters(node_properties, node_parameters)
 
-    def _get_node_settings(self) -> N8nNodeConfigList:
-        """Get node configuration settings(or parameters since it's n8n)
+        params = {}
 
-        The db stores it as a list of values
-        However, Idara implemented it as a dictionary
-        Now this is bringing great confusion to my lowly brain - Shush
-        """
+        if parameters_check.should_change_parameters:
+            #call function to dynamically build parameters
+            params = self._build_new_node_params(node_properties=node_properties, former_node_params=node_parameters)
+        else:
+            #populate the existing parameters with relevant values
+            params = self._populate_existing_params(node_parameters=node_parameters)
 
-        row = self.context.db_service.fetch_single_row(
+        return params
+    
+    def properperties_to_parameters(self, property_list):
+        properties_json = property_list
+
+        if (isinstance(property_list, str)):
+            try:
+                properties_json = json.loads(property_list)
+            except json.JSONDecodeError:
+                log.error("Failed to convert properties to json")
+                return {}
+            
+        output = {}
+
+        for ppt in properties_json:
+            name = ppt.get("name", None)
+            default_set_value = ppt.get("default", None)
+            
+            if name:
+                output[name] = default_set_value
+
+        return output
+
+
+    def _get_node_parameters_and_properties(self) -> N8nNodeConfigList:
+        """Get node parameters along with the node properties."""
+
+        filled_properties_row = self.context.db_service.fetch_single_row(
             query=workflow_queries.get_skill_config,
             params=(
                 self.context.current_node.id,
@@ -511,190 +592,99 @@ class N8NNodeExecutor:
             ),
         )
 
-        config = row.get("config")
+        log.info("node id, agent id", node_id=[self.context.current_node.id, self.context.standard_msg.agent_id])
+        # log.info("Fetched node properties", properties_row=properties_row)
+
+        properties_config = filled_properties_row.get("config")
+        parameters_config = self.properperties_to_parameters(properties_config)
 
         # log.info("This is the config: ", config=config)
 
-        if isinstance(config, str):
-            try:
-                config = json.loads(config)
-            except json.JSONDecodeError:
-                config = list()
-
-        return N8nNodeConfigList(config_list=config)
+        return parameters_config, N8nNodeConfigList(config_list=properties_config)
     
-    def _get_subskills_list(
-        self, node_settings_structure: N8nNodeConfigList
-    ) -> list[str]:
-        """
-        Proof of concept for using AI to extract skills from the parameters. Will be done at the point of skill creation subsequently.
-        """
 
-        system_prompt = f"""
-            You are analyzing n8n node parameter definitions to extract actionable operations.
-
-            TASK: Find all actions this node can perform on input data from the JSON structure below.
-
-            JSON STRUCTURE TO ANALYZE:
-            {node_settings_structure.to_json()}
-
-            WHAT TO LOOK FOR:
-
-            1. OPERATION PARAMETERS:
-            - Find JSON objects where "name" equals "operation" 
-            - Look inside their "options" array
-            - Extract the "value" field from each option (these are actions)
-            - Also check "displayName" field as backup
-
-            2. ACTION PARAMETERS:
-            - Find JSON objects where "name" equals "action"
-            - Look inside their "options" array  
-            - Extract the "value" field from each option
-
-            3. NESTED STRUCTURES:
-            - Look inside "fixedCollection" and "collection" type parameters
-            - Check nested "options" arrays for actions
-            - Look for "routing.request.method" values (GET, POST, PUT, DELETE indicate actions)
-
-            4. SPECIFIC JSON PATTERNS:
-            ```json
-            {{"name": "operation", "type": "options", "options": [{{"value": "create"}}, {{"value": "update"}}]}}
-            ```
-            Extract: ["create", "update"]
-
-            IGNORE THESE:
-            - Parameters with names like: "units", "language", "encoding", "format", "version"
-            - Configuration options that don't perform actions
-            - Display/UI related parameters
-
-            OUTPUT FORMAT:
-            Return ONLY a JSON array of action strings:
-            ["action1", "action2", "action3"]
-
-            If no actions found, return: []
-
-            EXAMPLES:
-            - If you find operation values: "create", "update", "delete" → ["create", "update", "delete"]  
-            - If you find action values: "concat", "replace", "trim" → ["concat", "replace", "trim"]
-            - If you find routing methods: POST, GET, DELETE → ["post", "get", "delete"]
-        """
-
-        response = self.context.llm_service.openai_client.chat.completions.create(
-            model=self.context.config.openai_model_for_n8n,
-            messages=[{"role": "system", "content": system_prompt}]
-        )
-
-        # log.info("AI RESPONSE: ", AI_RESPONSE=response.choices[0].message.content)
-
-        final_text = None
-        if response.choices and response.choices[0].message.content:
-            final_text = response.choices[0].message.content
-
-        stripped_ai_response = strip_markdown_fences(final_text)
-
-        try:
-            json_form = json.loads(stripped_ai_response)
-            log.info("NODE OPERATIONS: ", node_operations=json_form)
-            return json_form
-
-        except json.JSONDecodeError:
-            pass
-
-    def _extract_node_input_from_conversation(
-        self, node_settings_structure: NodeConfigList
-    ) -> dict[str, Any]:
-        """Extract n8n node input from conversation history or context"""
-
-        # if the node gets its input from the previous node , get the context(containing the previous input) from
-        # the workflow execution instance in the db and use it
-        if node_settings_structure.uses_previous_node_output:
-            workflow_execution_nodes_context = []
-
-            with self.context.db_service.get_session() as session:
-                statement = select(WorkflowExecution).where(
-                    WorkflowExecution.id == self.context.execution_id
-                )
-                workflow_execution = session.exec(statement).first()
-
-                if workflow_execution.context:
-                    workflow_execution_nodes_context = workflow_execution.context
-
-            combined_node_outputs = FullNodesOutput(
-                context=workflow_execution_nodes_context
-            )
-            last_output = combined_node_outputs.last_output.value
-            node_settings_structure.load_previous_output(last_output)
-
-            return node_settings_structure
+    def _build_new_node_params(self, node_properties, former_node_params)-> dict[str, Any]:
+        """Dynamically build n8n node parameters from conversation history or context"""
         
-        log.info("Node settings structure json", node_settings=node_settings_structure.to_json())
+        # log.info("Node parameters json", node_params=former_node_params)
 
         system_prompt = f"""
-            You are given an object schema like the one below:
-            
-            {node_settings_structure.to_json()} 
-            
-            Instructions:
+            You are an n8n parameter constructor that dynamically builds a parameters object by adapting 
+            the existing structure to support the user's intended operation.
 
-            1. Fill in only the fields where "from_conversation": true using information provided in the conversation.
-                - If the user provides a matching value, insert it into the "value" field.
-                - If the "value_type" is "list", select the closest matching option from "value_options".
-                - Keep "value" empty if the conversation does not provide the required information.
-            2. Always return the full object with updated values(if any).
-            3. Give priority to the latest entries in the conversation
-            """
+            ## CONTEXT
+            The existing parameters object doesn't match the user's intent. Use its structure as a 
+            foundation but modify the operation, values, and schema to properly support their desired operation.
 
-        response = self.context.llm_service.openai_client.responses.create(
-            model=self.context.config.openai_function_calls_model,
-            input=self.context.history_list,
-            instructions=system_prompt,
-        )
-
-        log.info("Extracted node input", populated_node_settings=response.output)
-
-        final_text = None
-        if response.output and response.output[0].content:
-            final_text = response.output[0].content[0].text
-
-        stripped_ai_response = strip_markdown_fences(final_text)
-
-        try:
-            json_form = json.loads(stripped_ai_response)
-            return NodeConfigList(config_list=json_form)
-
-        except json.JSONDecodeError:
-            pass
-
-    def _decipher_operation_to_be_carried_out(
-        self, skills_list:  list[str]
-    ):
-        # log.info("Node settings structure json", node_settings=node_settings_structure.to_json())
-
-        system_prompt = f"""
-            You are analyzing conversation context and a list of tool operations to determine which tool operation to execute.
-
+            ## INPUT DATA
             CONVERSATION HISTORY:
             {self.context.history_list}
 
-            TOOL OPERATIONS:
-            {skills_list}
+            N8N NODE PROPERTIES:
+            {node_properties.to_json()}
 
-            TASK:
-            Identify which specific operation the user wants based on their most recent messages.
+            CURRENT PARAMETERS STRUCTURE:
+            {former_node_params}
 
-            ANALYSIS STEPS:
-            1. Review the latest user messages to understand their intent
-            2. Match the user's request to one of the available operations in the list
-            3. Suggest a suitable operation if theres is no explicit intent
+            ## TASK
+            Adapt the existing parameters structure to create a new object that enables the user's intended operation, 
+            using the current structure as a structural template and the node properties as reference for information about other operations.
 
-            IMPORTANT RULES:
-            - Prioritize the most recent conversation entries
-            - Exclude any operations that don't match the user's intent
+            ## CONSTRUCTION APPROACH
 
-            RESPONSE FORMAT:
-            Return ONLY the selected operation as valid string, with no extra text.
+            ### 1. ANALYZE EXISTING STRUCTURE
+            - Examine the current parameter schema and field organization
+            - Identify which structural elements can be reused
+            - Note the general pattern and nesting levels
 
-            Selected operation:
+            ### 2. IDENTIFY REQUIRED CHANGES
+            - Determine the correct operation for user intent
+            - Identify which parameters need different values
+            - Find which new parameters must be added
+            - Decide which existing parameters should be removed
+
+            ### 3. STRUCTURAL ADAPTATION
+            - **Keep compatible structure**: Maintain organization that works for the target operation
+            - **Modify operation/resource**: Change to match user intent
+            - **Update field values**: Replace with conversation-derived values
+            - **Add missing fields**: Include any parameters required by the new operation
+            - **Remove incompatible fields**: Drop parameters not supported by target operation
+
+            ### 4. INTELLIGENT PRESERVATION
+            - Preserve structural patterns that work for the target operation
+            - Keep nested object organization where applicable
+            - Maintain array structures if they suit the new operation
+            - Retain compatible configuration sections
+
+            ## ADAPTATION RULES
+
+            ### STRUCTURE REUSE
+            - Use the same nesting levels where possible
+            - Keep field groupings that make sense for the new operation
+            - Preserve object/array patterns that work
+
+            ### OPERATION SWITCHING
+            - Change resource/operation fields to match user intent
+            - Update method/action parameters as needed
+            - Modify endpoint or request type if applicable
+
+            ### VALUE UPDATING
+            - Replace all values with conversation-appropriate data
+            - Convert formats as needed (city → coordinates, etc.)
+            - Update nested object values while preserving structure
+
+            ## EXAMPLE TRANSFORMATION
+            FROM: {{"resource": "timeMachine", "latitude": 6.5244, ...}}
+            TO:   {{"resource": "forecast", "latitude": 6.5244, ...}}  # Keep structure, change operation
+
+            ## OUTPUT REQUIREMENTS
+            - Adapt existing structure to new operation requirements
+            - Update all values based on conversation context
+            - Ensure compatibility with target operation from node properties
+            - Maintain structural elegance of the original where possible
+
+            ## RESPONSE FORMAT
+            Return only valid JSON with no additional text
         """
 
         response = self.context.llm_service.openai_client.responses.create(
@@ -703,7 +693,179 @@ class N8NNodeExecutor:
             instructions=system_prompt,
         )
 
-        # log.info("AI RESPONSE: ", response=response.output)
+
+        final_text = None
+        if response.output and response.output[0].content:
+            final_text = response.output[0].content[0].text
+
+        stripped_ai_response = strip_markdown_fences(final_text)
+        log.info("DYNAMICALLY BUILT node PARAMS", dynamic_node_params=stripped_ai_response)
+
+        try:
+            json_form = json.loads(stripped_ai_response)
+            log.info("JSON node input", json_node_params=response.output)
+            return json_form
+
+        except json.JSONDecodeError as e:
+            log.info("And the error is: ", err=e)
+            pass
+
+
+    def _populate_existing_params(
+        self, node_parameters: dict
+    ) -> dict[str, Any]:
+        """Populate n8n node parameters with input from conversation history or context"""
+        
+        log.info("Node parameters json", node_params=node_parameters)
+
+        system_prompt = f"""
+            You are an n8n parameter populator. Given a parameter schema object, fill in values that can be derived from the conversation history.
+
+            ## PARAMETER SCHEMA
+            {node_parameters}
+
+            ## CONVERSATION HISTORY
+            {self.context.history_list}
+
+            ## INSTRUCTIONS
+
+            ### 1. PARAMETER ANALYSIS
+            - Examine each field in the schema, including nested objects and arrays
+            - Identify which parameters can be populated from conversation context
+            - Handle both simple fields (strings, numbers) and complex nested structures
+
+            ### 2. VALUE DERIVATION RULES
+            - **Direct Mapping**: Use explicit values mentioned by the user
+            - **Intelligent Conversion**: Convert related information (e.g., city → lat/lng coordinates)
+            - **Context Inference**: Derive values from user intent and context
+            - **Preserve Structure**: Maintain the exact schema structure and data types
+
+            ### 3. PRIORITY RULES
+            - Prioritize the most recent conversation entries
+            - More specific/recent information overrides older/general information
+            - Preserve existing values unless user explicitly requests changes
+
+            ### 4. HANDLING COMPLEX STRUCTURES
+            - For nested objects: populate individual fields while preserving structure
+            - For arrays: add/modify array items as needed based on user input
+            - For conditional fields: only populate if user intent supports that configuration
+
+            ### 5. EXAMPLES OF INTELLIGENT CONVERSION
+            - City name → latitude/longitude coordinates
+            - Relative time ("tomorrow") → specific timestamps
+            - Natural language → appropriate enum values
+            - User descriptions → technical parameter names
+
+            ## OUTPUT REQUIREMENTS
+            - Return the COMPLETE parameter object with all original structure intact
+            - Update only fields that can be derived from conversation
+            - Maintain exact data types (strings, numbers, booleans, arrays, objects)
+            - Preserve any existing values not mentioned in conversation
+
+            ## RESPONSE FORMAT
+            Return only valid JSON with no additional text:
+            ```json
+            {json.dumps(node_parameters)}
+        """
+
+        response = self.context.llm_service.openai_client.responses.create(
+            model=self.context.config.openai_function_calls_model,
+            input=self.context.history_list,
+            instructions=system_prompt,
+        )
+
+
+        final_text = None
+        if response.output and response.output[0].content:
+            final_text = response.output[0].content[0].text
+
+        stripped_ai_response = strip_markdown_fences(final_text)
+        # log.info("POPULATED node PARAMS", populated_node_settings=stripped_ai_response)
+
+        try:
+            json_form = json.loads(stripped_ai_response)
+            log.info("POPULATED node input", populated_node_settings=response.output)
+            return json_form
+
+        except json.JSONDecodeError as e:
+            log.info("And the error is: ", err=e)
+            pass
+
+
+    def _check_if_user_request_matches_parameters(
+        self, node_properties:  N8nNodeConfigList, node_parameters: dict
+    )-> ParamsCheck:
+
+        system_prompt = f"""
+            You are an n8n operation matcher that analyzes conversation context to determine if a user's intent can be achieved using 
+            the STRUCTURE and KEYS of the current parameters object, ignoring all parameter values.
+
+            ## CONTEXT
+            - N8N NODE PROPERTIES: Available operations for this node
+            - CURRENT PARAMETERS: Current parameter structure (keys only - values will be populated separately)
+            - CONVERSATION HISTORY: User's messages showing their intent
+
+            ## INPUT DATA
+            CONVERSATION HISTORY:
+            {self.context.history_list}
+
+            N8N NODE PROPERTIES:
+            {node_properties.to_json()}
+
+            CURRENT PARAMETERS OBJECT:
+            {node_parameters}
+
+            ## TASK
+            Analyze user intent and determine if the KEYS and STRUCTURE in the current parameters can support the user's desired outcome. 
+            COMPLETELY IGNORE all parameter values - focus only on whether the right fields/keys exist.
+
+            ## ANALYSIS APPROACH
+
+            ### DECLARATIVE NODES (HTTP Request, Database, API nodes, etc.)
+            - Check if the parameter structure supports the user's intended operation
+            - Verify required keys exist for the operation (ignore their current values)
+            - Example: For weather data, check if latitude/longitude keys exist (not their values)
+
+            ### PROGRAMMATIC NODES (Code, Function, Set, etc.)
+            - Assess if parameter structure can achieve user's transformation goal
+            - Check if necessary configuration keys are present
+
+            ## ANALYSIS STEPS
+            1. **Identify User Intent**: What specific outcome does the user want?
+            2. **Check Parameter Structure**: Do the current parameter keys support this intent?
+            3. **Ignore All Values**: Do not evaluate whether current values are correct - only check if the right keys exist
+            4. **Match to Operations**: Identify which operation from properties matches the user's intent
+
+            ## KEY PRINCIPLE
+            **VALUES DON'T MATTER** - they will be populated later. Only evaluate:
+            - Presence of required parameter keys
+            - Parameter structure compatibility with user intent
+            - Whether the current schema can support the desired operation
+
+            ## DECISION LOGIC
+            - `should_change_parameters = false`: Current parameter structure has the right keys for user intent
+            - `should_change_parameters = true`: Need different parameter structure/keys or different operation
+
+            ## OUTPUT FORMAT
+            Return only valid JSON:
+            ```json
+            {{
+                "should_change_parameters": boolean,
+                "reason_for_changing_parameters": "explain based on structure/keys only, not values" | null,
+                "operation": "operation_name_from_properties"
+            }}
+
+            CRITICAL RULE
+            Never mention specific parameter values in your reasoning. Focus only on parameter structure and key availability.
+        """
+
+        response = self.context.llm_service.openai_client.responses.create(
+            model=self.context.config.openai_model_for_n8n,
+            input=self.context.history_list,
+            instructions=system_prompt,
+        )
+
+        # log.info("AI MATCH PARAMS RESPONSE: ", response=response.output)
 
 
         final_text = None
@@ -712,63 +874,10 @@ class N8NNodeExecutor:
 
         stripped_ai_response = strip_markdown_fences(final_text)
 
-        log.info("TOOL OPERATION: ", operation=stripped_ai_response)
-        return stripped_ai_response
-    
-    def _trim_node_settings(
-        self, operation: str, node_settings: N8nNodeConfigList
-    ):
-        system_prompt = f"""
-            You are an n8n workflow automation expert. Your task is to aggressively filter node parameter definitions based on the selected operation.
-
-            OBJECTIVE:
-            Remove ALL parameters and nested options that are not directly relevant to the user's selected operation "{operation}".
-
-            CRITICAL FILTERING RULES:
-            1. ALWAYS KEEP: Parameters without 'displayOptions' (base parameters)
-            2. REMOVE COMPLETELY: Any parameter where displayOptions.show does NOT include "{operation}"
-            3. REMOVE COMPLETELY: Any nested options/values where displayOptions.show does NOT include "{operation}"
-            4. DEEP FILTERING: Apply filtering recursively to ALL nested levels (options.values, fixedCollection.values, etc.)
-            5. REMOVE OPTIONS ARRAYS: In option lists, remove individual options where the value doesn't match "{operation}"
-            6. NO EXCEPTIONS: If a parameter/option isn't explicitly shown for "{operation}", remove it entirely
-
-            SELECTED OPERATION: {operation}
-
-            NODE PARAMETERS TO FILTER:
-            {node_settings.to_json()}
-
-            EXAMPLES OF WHAT TO REMOVE:
-            - If operation is "concat", remove ALL actions except "concat" 
-            - Remove entire nested parameter trees if their displayOptions don't match
-
-            REQUIREMENTS:
-            • Be extremely aggressive - when in doubt, remove the parameter
-            • Apply filtering at ALL nesting levels, not just top level
-            • Maintain JSON structure but drastically reduce content
-            • Remove unused options from dropdown lists
-            • The result should be minimal and focused only on "{operation}"
-
-            OUTPUT:
-            Return the heavily filtered JSON containing ONLY parameters directly needed for operation "{operation}".
-        """
-
-        response = self.context.llm_service.openai_client.chat.completions.create(
-            model=self.context.config.openai_model_for_n8n,
-            messages=[{"role": "system", "content": system_prompt}]
-        )
-
-        # log.info("TRIMMED NODE AI RESPONSE: ", AI_RESPONSE=response.choices[0].message.content)
-
-        final_text = None
-        if response.choices and response.choices[0].message.content:
-            final_text = response.choices[0].message.content
-
-        stripped_ai_response = strip_markdown_fences(final_text)
-
         try:
             json_form = json.loads(stripped_ai_response)
-            log.info("TRIMMED NODE OPERATIONS: ", node_operations=json_form)
-            return json_form
+            log.info("AI MATCH PARAMS RESPONSE: ", response=json_form)
+            return ParamsCheck.model_validate(json_form)
 
         except json.JSONDecodeError:
             pass
@@ -777,7 +886,7 @@ class N8NNodeExecutor:
     
 
     def _create_n8n_a2a_message(
-        self, populated_node_parameters: N8nNodeConfigList, tool_operation: str
+        self, populated_node_parameters: dict
     ) -> a2a.Message:
         """Create A2A message for the n8n node with the processed node input"""
 
@@ -792,18 +901,16 @@ class N8NNodeExecutor:
         # 2. A data part containing the raw user input
         # i actually think i should just write a function to extract this from the message history, maybe combine it with the other llm calls in future
         user_inputs = self._extract_raw_data_inputs_from_history(
-            populated_node_parameters=populated_node_parameters, tool_operation=tool_operation
+            populated_node_parameters=populated_node_parameters
         )
         user_input_data = [{"json": {"data": user_input}} for user_input in user_inputs]
         user_input_part = a2a.DataPart(data=user_input_data, metadata={"name": "input"})
 
-        # log.info("Populated Node Parameters", populated_node_parameters=populated_node_parameters)
+        log.info("Populated Node Parameters", populated_node_parameters=populated_node_parameters)
 
         # 3. A data part containing the AI populated parameters
         parameters_part = (
             a2a.DataPart(data=populated_node_parameters, metadata={"name": "parameters"})
-            # if populated_node_parameters
-            # else a2a.DataPart(data=dict())
         )
 
         msg_parts = [node_name_part, user_input_part, parameters_part]
@@ -821,42 +928,60 @@ class N8NNodeExecutor:
             },
         )
 
+
     def _extract_raw_data_inputs_from_history(
-        self, populated_node_parameters: N8nNodeConfigList, tool_operation: str
+        self, populated_node_parameters: N8nNodeConfigList
     ) -> list[str]:
         """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
         data_inputs = []
 
         prompt = f"""
-            You are extracting raw data inputs that a tool will process based on conversation context, tool settings 
-            and the tool operation to be carried out on the data.
+            You are extracting raw data inputs for an n8n tool based on conversation context and populated tool parameters.
 
-            TASK: Identify the specific text/data from the user's messages that the tool should operate on.
+            ## CONTEXT
+            The tool parameters have already been configured. Now you need to identify the specific content/data from the conversation that this tool should process.
 
+            ## INPUT DATA
             CONVERSATION HISTORY:
             {self.context.history_list}
 
-            TOOL_OPERATION:
-            {tool_operation}
-
-            TOOL SETTINGS:
+            POPULATED TOOL PARAMETERS:
             {populated_node_parameters}
 
-            INSTRUCTIONS:
-            1. Analyze the tool settings to understand what type of operation this tool performs
-            2. Look through the conversation history to find content that matches what this tool should process
-            3. Extract only the raw text/data that the tool will directly operate on (not metadata, instructions, or context)
-            4. Focus on user-provided content, not agent responses
-            5. If the tool processes multiple pieces of data, include each as a separate array item
+            ## TASK
+            Extract the raw text/data from user messages that this specific n8n tool should operate on, based on its configured parameters.
 
-            EXAMPLES OF WHAT TO EXTRACT:
-            - For a translation tool: the specific text to translate
-            - For a summary tool: the content to summarize  
-            - For a code analysis tool: the actual code snippets
-            - For a data processing tool: the raw data values
+            ## ANALYSIS STEPS
+            1. **Understand Tool Operation**: Examine the populated parameters to determine exactly what this tool does
+            2. **Identify Target Content**: Find conversation content that matches the tool's expected input type
+            3. **Extract Raw Data**: Pull only the actual content to be processed (no instructions or metadata)
+            4. **Prioritize User Content**: Focus on user-provided data, not agent responses
+            5. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
 
-            RESPONSE FORMAT: Return a JSON array of strings, where each string is raw data the tool should process.
+            ## EXTRACTION GUIDELINES
 
+            ### WHAT TO EXTRACT
+            - **Direct Content**: Specific text, data, or values user wants processed
+            - **User-Generated**: Content created or provided by the user
+            - **Operation-Relevant**: Data that matches what the configured tool actually processes
+
+            ### WHAT TO EXCLUDE
+            - **Instructions**: User commands about what to do with the data
+            - **Context**: Background information or explanations
+            - **Agent Responses**: AI-generated content or suggestions
+            - **Metadata**: Information about the data rather than the data itself
+
+            ## EXAMPLES BY TOOL TYPE
+            - **Text Processing**: Extract the actual text to transform/analyze
+            - **Data Transformation**: Extract raw data values, JSON objects, arrays
+            - **API Operations**: Extract data payloads, query parameters
+            - **Code Tools**: Extract actual code snippets, not descriptions
+            - **Translation Tools**: Extract source text, not language preferences
+
+            ## RESPONSE FORMAT
+            Return only a JSON array where each element is raw data for processing:
+            ```json
+            ["raw_data_item_1", "raw_data_item_2", ...]
         """
 
         response = self.context.llm_service.openai_client.responses.create(
@@ -878,6 +1003,7 @@ class N8NNodeExecutor:
 
         except json.JSONDecodeError:
             pass
+
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""
@@ -907,21 +1033,50 @@ class N8NNodeExecutor:
             )
         )
 
+
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
-        """Process A2A response and update context"""
-        log.info("A2A RESPONSE: ", res=response_json)
+        """Process n8n A2A response and update context"""
+
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
         log.info("A2A RESPONSE AFTER: ", res=response_json)
 
-        # A VERY HACKY HACK
-        # DONT TRY THIS AT HOME
-        # VICRADON IS SENDING ME Weird FORMAT FROM THE NODE EXECUTOR, SO TILL THAT'S FIXED, HERE WE GO
+        parts = a2a_response.result.artifacts[0].parts
 
-        initial_artifacts = a2a_response.result.artifacts[0].parts
+        try:
+            message = parts[0].data[0][0]
+        except Exception as e:
+            message = [part for part in parts]
+            log.error("A terrible error occurred: ", error=e)
 
-        message = initial_artifacts[0].data[0][0]["json"]["data"]
-        new_part_message = a2a.TextPart(text=message)
+
+        try:
+            node_name = self.context.current_node.parameters.n8n_node_name
+            data_path = data_paths_for_nodes.get(node_name, None)
+            actual_result = message
+
+            if data_path:
+                for key in data_path:
+                    actual_result = actual_result[key]
+                    # if isinstance(actual_result, dict) and key in actual_result:
+                    # else:
+                    #     break
+            
+        except Exception as e:
+            log.error("Error orrcured", error = str(e))
+            new_part_message = a2a.TextPart(text="There was a problem parsing your response")
+
+        if isinstance(actual_result, str):
+            new_part_message = a2a.TextPart(text=actual_result)
+        elif isinstance(actual_result, (dict, list)):
+            new_part_message = a2a.DataPart(data=actual_result)
+        else:
+            # Convert other types to string
+            new_part_message = a2a.TextPart(text=str(actual_result))
+
+        log.info("Final message extracted from response: ", final_message=new_part_message)
+        
         a2a_response.result.artifacts[0].parts = [new_part_message]
+
 
         self.context.standard_msg = (
             self.context.response_manager.preload_standard_msg_with_a2a_parts(
@@ -932,6 +1087,85 @@ class N8NNodeExecutor:
         actual_response = self.context.standard_msg.message
 
         log.info("The aactual A2A response message", response=actual_response)
+
+    # def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
+    #     """Process n8n A2A response and update context with improved parsing"""
+        
+    #     a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+    #     log.info("A2A RESPONSE AFTER: ", res=response_json)
+
+    #     initial_artifacts = a2a_response.result.artifacts[0].parts
+    #     message = initial_artifacts[0].data[0][0]
+        
+    #     def extract_data_from_message(msg):
+    #         """
+    #         Recursively extract meaningful data from various message formats
+    #         """
+    #         # If message has 'json' field, start there
+    #         if 'json' in msg:
+    #             json_content = msg['json']
+                
+    #             # Case 1: json field contains the actual data (Variant 1)
+    #             if isinstance(json_content, dict) and 'latitude' in json_content:
+    #                 # This looks like weather data or similar structured content
+    #                 return json_content
+    #             elif isinstance(json_content, dict) and 'data' in json_content:
+    #                 # This looks like a simple data wrapper
+    #                 return json_content['data']
+    #             elif isinstance(json_content, list):
+    #                 # Case 2: json field contains array of objects (Variant 2)
+    #                 extracted_items = []
+    #                 for item in json_content:
+    #                     if isinstance(item, dict) and 'json' in item:
+    #                         # Recursively extract from nested json
+    #                         nested_data = extract_data_from_message(item)
+    #                         extracted_items.append(nested_data)
+    #                     else:
+    #                         extracted_items.append(item)
+    #                 return extracted_items
+    #             else:
+    #                 # json field contains direct data
+    #                 return json_content
+                    
+    #         # If message has 'data' field, try that
+    #         elif 'data' in msg:
+    #             return msg['data']
+            
+    #         # If no standard fields, return the whole message
+    #         else:
+    #             return msg
+
+    #     try:
+    #         final_message = extract_data_from_message(message)
+            
+    #         # Create appropriate message part based on data type
+    #         if isinstance(final_message, str):
+    #             new_part_message = a2a.TextPart(text=final_message)
+    #         elif isinstance(final_message, (dict, list)):
+    #             new_part_message = a2a.DataPart(data=final_message)
+    #         else:
+    #             # Convert other types to string
+    #             new_part_message = a2a.TextPart(text=str(final_message))
+                
+    #         log.info("Successfully extracted data", final_message=final_message, type=type(final_message))
+            
+    #     except Exception as e:
+    #         log.error("Error occurred during parsing", error=str(e), message_structure=message)
+    #         new_part_message = a2a.TextPart(text=f"There was a problem parsing your response: {str(e)}")
+
+    #     log.info("Final message extracted from response: ", final_message=new_part_message)
+        
+    #     # Update the response with the extracted data
+    #     a2a_response.result.artifacts[0].parts = [new_part_message]
+
+    #     self.context.standard_msg = (
+    #         self.context.response_manager.preload_standard_msg_with_a2a_parts(
+    #             a2a_response, self.context.standard_msg, reset_existing_content=True
+    #         )
+    #     )
+
+    #     actual_response = self.context.standard_msg.message
+    #     log.info("The actual A2A response message", response=actual_response)
 
         workflow_update = (
             self.context.response_manager.get_workflow_update_from_a2a_response(

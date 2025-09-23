@@ -91,6 +91,11 @@ from ...services.mcp_service import MCPClient
 #   },
 # }
 
+data_paths_for_nodes = {
+    "n8n-nodes-pirate-weather.pirateWeather.js": ["json", "currently", "summary"],
+    "n8n-nodes-text-manipulation.textManipulation.js": ["json", "data"],
+}
+
 class AgentCommunicationError(Exception):
     """Base exception for agent communication errors"""
 
@@ -1029,129 +1034,49 @@ class N8NNodeExecutor:
         )
 
 
-    # def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
-    #     """Process n8n A2A response and update context"""
-
-    #     a2a_response = a2a.SendMessageResponse.model_validate(response_json)
-    #     log.info("A2A RESPONSE AFTER: ", res=response_json)
-
-    #     initial_artifacts = a2a_response.result.artifacts[0].parts
-
-    #     message = initial_artifacts[0].data[0][0]
-        
-    #     possible_data_locations_dict = {
-    #         "json": "json",
-    #         "data": "data",
-    #         "json_and_data": ["json", "data"],
-    #     }
-
-    #     final_message = message
-    #     try:
-    #         for location_key, location_value in possible_data_locations_dict.items():
-    #             if isinstance(location_value, list):
-    #                 for loc in location_value:
-    #                     final_message = final_message.get(loc, {})
-
-    #             else:
-    #                 final_message = message.get(location_value, {})
-
-    #         if final_message:
-    #             if isinstance(final_message, str):
-    #                 new_part_message = a2a.TextPart(text=message)
-    #             elif isinstance(final_message, dict) or isinstance(final_message, list):
-    #                 new_part_message = a2a.DataPart(data=final_message)
-
-    #         else:
-    #             raise Exception(f"No value for final message, this is what we have {final_message} ")
-            
-    #     except Exception as e:
-    #         log.error("Error orrcured", error = str(e))
-    #         new_part_message = a2a.TextPart(text="There was a problem parsing your response")
-
-    #     log.info("Final message extracted from response: ", final_message=new_part_message)
-        
-    #     a2a_response.result.artifacts[0].parts = [new_part_message]
-
-
-    #     self.context.standard_msg = (
-    #         self.context.response_manager.preload_standard_msg_with_a2a_parts(
-    #             a2a_response, self.context.standard_msg, reset_existing_content=True
-    #         )
-    #     )
-
-    #     actual_response = self.context.standard_msg.message
-
-    #     log.info("The aactual A2A response message", response=actual_response)
-
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
-        """Process n8n A2A response and update context with improved parsing"""
-        
+        """Process n8n A2A response and update context"""
+
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
         log.info("A2A RESPONSE AFTER: ", res=response_json)
 
-        initial_artifacts = a2a_response.result.artifacts[0].parts
-        message = initial_artifacts[0].data[0][0]
-        
-        def extract_data_from_message(msg):
-            """
-            Recursively extract meaningful data from various message formats
-            """
-            # If message has 'json' field, start there
-            if 'json' in msg:
-                json_content = msg['json']
-                
-                # Case 1: json field contains the actual data (Variant 1)
-                if isinstance(json_content, dict) and 'latitude' in json_content:
-                    # This looks like weather data or similar structured content
-                    return json_content
-                elif isinstance(json_content, dict) and 'data' in json_content:
-                    # This looks like a simple data wrapper
-                    return json_content['data']
-                elif isinstance(json_content, list):
-                    # Case 2: json field contains array of objects (Variant 2)
-                    extracted_items = []
-                    for item in json_content:
-                        if isinstance(item, dict) and 'json' in item:
-                            # Recursively extract from nested json
-                            nested_data = extract_data_from_message(item)
-                            extracted_items.append(nested_data)
-                        else:
-                            extracted_items.append(item)
-                    return extracted_items
-                else:
-                    # json field contains direct data
-                    return json_content
-                    
-            # If message has 'data' field, try that
-            elif 'data' in msg:
-                return msg['data']
-            
-            # If no standard fields, return the whole message
-            else:
-                return msg
+        parts = a2a_response.result.artifacts[0].parts
 
         try:
-            final_message = extract_data_from_message(message)
-            
-            # Create appropriate message part based on data type
-            if isinstance(final_message, str):
-                new_part_message = a2a.TextPart(text=final_message)
-            elif isinstance(final_message, (dict, list)):
-                new_part_message = a2a.DataPart(data=final_message)
-            else:
-                # Convert other types to string
-                new_part_message = a2a.TextPart(text=str(final_message))
-                
-            log.info("Successfully extracted data", final_message=final_message, type=type(final_message))
+            message = parts[0].data[0][0]
+        except Exception as e:
+            message = [part for part in parts]
+            log.error("A terrible error occurred: ", error=e)
+
+
+        try:
+            node_name = self.context.current_node.parameters.n8n_node_name
+            data_path = data_paths_for_nodes.get(node_name, None)
+            actual_result = message
+
+            if data_path:
+                for key in data_path:
+                    actual_result = actual_result[key]
+                    # if isinstance(actual_result, dict) and key in actual_result:
+                    # else:
+                    #     break
             
         except Exception as e:
-            log.error("Error occurred during parsing", error=str(e), message_structure=message)
-            new_part_message = a2a.TextPart(text=f"There was a problem parsing your response: {str(e)}")
+            log.error("Error orrcured", error = str(e))
+            new_part_message = a2a.TextPart(text="There was a problem parsing your response")
+
+        if isinstance(actual_result, str):
+            new_part_message = a2a.TextPart(text=actual_result)
+        elif isinstance(actual_result, (dict, list)):
+            new_part_message = a2a.DataPart(data=actual_result)
+        else:
+            # Convert other types to string
+            new_part_message = a2a.TextPart(text=str(actual_result))
 
         log.info("Final message extracted from response: ", final_message=new_part_message)
         
-        # Update the response with the extracted data
         a2a_response.result.artifacts[0].parts = [new_part_message]
+
 
         self.context.standard_msg = (
             self.context.response_manager.preload_standard_msg_with_a2a_parts(
@@ -1160,7 +1085,87 @@ class N8NNodeExecutor:
         )
 
         actual_response = self.context.standard_msg.message
-        log.info("The actual A2A response message", response=actual_response)
+
+        log.info("The aactual A2A response message", response=actual_response)
+
+    # def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
+    #     """Process n8n A2A response and update context with improved parsing"""
+        
+    #     a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+    #     log.info("A2A RESPONSE AFTER: ", res=response_json)
+
+    #     initial_artifacts = a2a_response.result.artifacts[0].parts
+    #     message = initial_artifacts[0].data[0][0]
+        
+    #     def extract_data_from_message(msg):
+    #         """
+    #         Recursively extract meaningful data from various message formats
+    #         """
+    #         # If message has 'json' field, start there
+    #         if 'json' in msg:
+    #             json_content = msg['json']
+                
+    #             # Case 1: json field contains the actual data (Variant 1)
+    #             if isinstance(json_content, dict) and 'latitude' in json_content:
+    #                 # This looks like weather data or similar structured content
+    #                 return json_content
+    #             elif isinstance(json_content, dict) and 'data' in json_content:
+    #                 # This looks like a simple data wrapper
+    #                 return json_content['data']
+    #             elif isinstance(json_content, list):
+    #                 # Case 2: json field contains array of objects (Variant 2)
+    #                 extracted_items = []
+    #                 for item in json_content:
+    #                     if isinstance(item, dict) and 'json' in item:
+    #                         # Recursively extract from nested json
+    #                         nested_data = extract_data_from_message(item)
+    #                         extracted_items.append(nested_data)
+    #                     else:
+    #                         extracted_items.append(item)
+    #                 return extracted_items
+    #             else:
+    #                 # json field contains direct data
+    #                 return json_content
+                    
+    #         # If message has 'data' field, try that
+    #         elif 'data' in msg:
+    #             return msg['data']
+            
+    #         # If no standard fields, return the whole message
+    #         else:
+    #             return msg
+
+    #     try:
+    #         final_message = extract_data_from_message(message)
+            
+    #         # Create appropriate message part based on data type
+    #         if isinstance(final_message, str):
+    #             new_part_message = a2a.TextPart(text=final_message)
+    #         elif isinstance(final_message, (dict, list)):
+    #             new_part_message = a2a.DataPart(data=final_message)
+    #         else:
+    #             # Convert other types to string
+    #             new_part_message = a2a.TextPart(text=str(final_message))
+                
+    #         log.info("Successfully extracted data", final_message=final_message, type=type(final_message))
+            
+    #     except Exception as e:
+    #         log.error("Error occurred during parsing", error=str(e), message_structure=message)
+    #         new_part_message = a2a.TextPart(text=f"There was a problem parsing your response: {str(e)}")
+
+    #     log.info("Final message extracted from response: ", final_message=new_part_message)
+        
+    #     # Update the response with the extracted data
+    #     a2a_response.result.artifacts[0].parts = [new_part_message]
+
+    #     self.context.standard_msg = (
+    #         self.context.response_manager.preload_standard_msg_with_a2a_parts(
+    #             a2a_response, self.context.standard_msg, reset_existing_content=True
+    #         )
+    #     )
+
+    #     actual_response = self.context.standard_msg.message
+    #     log.info("The actual A2A response message", response=actual_response)
 
         workflow_update = (
             self.context.response_manager.get_workflow_update_from_a2a_response(

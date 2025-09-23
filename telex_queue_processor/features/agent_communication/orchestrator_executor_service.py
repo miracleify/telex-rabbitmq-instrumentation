@@ -324,6 +324,9 @@ class A2ANodeExecutor:
 
         log.info("This is the config: ", config=config)
 
+        if not config:
+            config = list()
+
         if isinstance(config, str):
             try:
                 config = json.loads(config)
@@ -550,12 +553,33 @@ class N8NNodeExecutor:
             params = self._populate_existing_params(node_parameters=node_parameters)
 
         return params
+    
+    def properperties_to_parameters(self, property_list):
+        properties_json = property_list
+
+        if (isinstance(property_list, str)):
+            try:
+                properties_json = json.loads(property_list)
+            except json.JSONDecodeError:
+                log.error("Failed to convert properties to json")
+                return {}
+            
+        output = {}
+
+        for ppt in properties_json:
+            name = ppt.get("name", None)
+            default_set_value = ppt.get("default", None)
+            
+            if name:
+                output[name] = default_set_value
+
+        return output
 
 
     def _get_node_parameters_and_properties(self) -> N8nNodeConfigList:
         """Get node parameters along with the node properties."""
 
-        params_row = self.context.db_service.fetch_single_row(
+        filled_properties_row = self.context.db_service.fetch_single_row(
             query=workflow_queries.get_skill_config,
             params=(
                 self.context.current_node.id,
@@ -563,19 +587,11 @@ class N8NNodeExecutor:
             ),
         )
 
-        parameters_config = params_row.get("config")
-
-        properties_row = self.context.db_service.fetch_single_row(
-            query=workflow_queries.get_skill_properties,
-            params=(
-                self.context.current_node.id,
-            ),
-        )
-
         log.info("node id, agent id", node_id=[self.context.current_node.id, self.context.standard_msg.agent_id])
         # log.info("Fetched node properties", properties_row=properties_row)
 
-        properties_config = properties_row.get("config")
+        properties_config = filled_properties_row.get("config")
+        parameters_config = self.properperties_to_parameters(properties_config)
 
         # log.info("This is the config: ", config=config)
 

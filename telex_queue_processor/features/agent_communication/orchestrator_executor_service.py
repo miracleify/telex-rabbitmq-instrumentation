@@ -45,38 +45,10 @@ from telex_queue_processor.utils.async_utils import iterated_string
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
-# NODE_PARAMETERS =
-# {
-#   "keepOnlySet": False,
-#   "textsWithManipulations": {
-#     "textsWithManipulationsValues": [
-#       {
-#         "dataSources": {
-#           "dataSource": [
-#             {
-#               "readOperation": "fromJSON",
-#               "sourceKey": "data",
-#               "writeOperation": "toJSON",
-#               "destinationKey": "processed",
-#             },
-#           ],
-#         },
-#         "manipulations": {
-#           "manipulation": [
-#             {
-#               "action": "letterCase",
-#               "caseType": "upperCase",
-#             },
-#           ],
-#         },
-#       },
-#     ],
-#   },
-# }
 
 data_paths_for_nodes = {
     "n8n-nodes-pirate-weather.pirateWeather.js": ["json", "currently", "summary"],
-    "n8n-nodes-text-manipulation.textManipulation.js": ["json", "data"],
+    "n8n-nodes-text-manipulation.textManipulation.js": ["json", "processed"],
 }
 
 class AgentCommunicationError(Exception):

@@ -46,6 +46,8 @@ from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.core.database import DatabaseService
 
 from telex_queue_processor.config.app_config import AppConfig
+from minio import Minio
+# from repositories.env import MINIO_ENDPOINT, MINIO_BUCKET_ACCESS_KEY, MINIO_BUKCET_SECRET_KEY
 
 app_config = AppConfig()
 
@@ -899,6 +901,27 @@ class ResponseManager:
             self.add_part_to_standard_msg(standard_msg, part, italic=False)
 
         return standard_msg
+    
+    # def upload_files_to_minio(
+    #     self,
+    #     message_parts: List[a2a.Part],
+    # ):
+
+    #     minio_client = Minio(
+    #         MINIO_ENDPOINT,
+    #         access_key=MINIO_BUCKET_ACCESS_KEY,
+    #         secret_key=MINIO_BUKCET_SECRET_KEY,
+    #     )
+
+    #     minio_client.fput_object(
+    #         MINIO_BUCKET_NAME,
+    #         destination_file,
+    #         source_file,
+    #     )
+
+    #     image_url = f"https://media.tifi.tv/{MINIO_BUCKET_NAME}/{destination_file}"
+
+    #     return image_url
 
     def handle_send_message_success_response(
         self,

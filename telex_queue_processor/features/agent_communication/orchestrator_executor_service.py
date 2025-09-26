@@ -45,23 +45,6 @@ from telex_queue_processor.utils.async_utils import iterated_string
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
-
-# NODE_PARAMETERS = 
-# {
-#     "resource": "timeMachine",
-#     "latitude": 12.5244,
-#     "longitude": 23.3792,
-#     "time": "2025-09-15T00:00:00",
-#     # "latitude": 6.5244,
-#     # "longitude": 3.3792,
-#     "additionalFields": {
-#         "lang": "en",
-#         "units": "si"
-#     },
-#     "requestOptions": {}
-      
-# }
-
 # NODE_PARAMETERS =
 # {
 #   "keepOnlySet": False,
@@ -559,7 +542,7 @@ class N8NNodeExecutor:
 
         return params
     
-    def properperties_to_parameters(self, property_list):
+    def properties_to_parameters(self, property_list):
         properties_json = property_list
 
         if (isinstance(property_list, str)):
@@ -584,8 +567,8 @@ class N8NNodeExecutor:
     def _get_node_parameters_and_properties(self) -> N8nNodeConfigList:
         """Get node parameters along with the node properties."""
 
-        filled_properties_row = self.context.db_service.fetch_single_row(
-            query=workflow_queries.get_skill_config,
+        skill_row = self.context.db_service.fetch_single_row(
+            query=workflow_queries.get_skill_properties_and_parameters,
             params=(
                 self.context.current_node.id,
                 self.context.standard_msg.agent_id,
@@ -595,10 +578,15 @@ class N8NNodeExecutor:
         log.info("node id, agent id", node_id=[self.context.current_node.id, self.context.standard_msg.agent_id])
         # log.info("Fetched node properties", properties_row=properties_row)
 
-        properties_config = filled_properties_row.get("config")
-        parameters_config = self.properperties_to_parameters(properties_config)
+        properties_config = skill_row.get("config")
+        parameters_config = skill_row.get("parameters")
+
+        if len(parameters_config) > 0:
+            parameters_config = parameters_config[0]
 
         # log.info("This is the config: ", config=config)
+
+        pprint(parameters_config)
 
         return parameters_config, N8nNodeConfigList(config_list=properties_config)
     
@@ -699,11 +687,11 @@ class N8NNodeExecutor:
             final_text = response.output[0].content[0].text
 
         stripped_ai_response = strip_markdown_fences(final_text)
-        log.info("DYNAMICALLY BUILT node PARAMS", dynamic_node_params=stripped_ai_response)
+        # log.info("DYNAMICALLY BUILT node PARAMS", dynamic_node_params=stripped_ai_response)
 
         try:
             json_form = json.loads(stripped_ai_response)
-            log.info("JSON node input", json_node_params=response.output)
+            log.info("DYNAMICALLY BUILT node PARAMS", json_node_params=json_form)
             return json_form
 
         except json.JSONDecodeError as e:
@@ -743,6 +731,8 @@ class N8NNodeExecutor:
             ### 3. PRIORITY RULES
             - Prioritize the most recent conversation entries
             - More specific/recent information overrides older/general information
+            - Handle conflicting requests by prioritizing recency: if the user has made multiple different requests or provided different data inputs throughout the conversation, 
+            focus exclusively on their most recent request and ignore any earlier conflicting instructions or data
             - Preserve existing values unless user explicitly requests changes
 
             ### 4. HANDLING COMPLEX STRUCTURES

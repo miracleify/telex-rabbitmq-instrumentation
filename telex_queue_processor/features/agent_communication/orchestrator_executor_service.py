@@ -441,6 +441,11 @@ class N8NNodeExecutor:
         log.info("Executing N8N node ", NODE_NAME=self.context.current_node.name)
 
         node_params = self._prepare_node_input()
+
+        #currently doing this to send credentials error message to the FE, will find a better way soon
+        if not node_params:
+            return
+        
         a2a_message = self._create_n8n_a2a_message(node_params)
         send_request = self._create_send_request(a2a_message)
         log.info("N8N A2A request")
@@ -500,10 +505,15 @@ class N8NNodeExecutor:
         # First AI call to figure out if the parameters and the users request are the same
         # Second call, if the either build a new parameters object or populate the initial one with user values.
 
-        node_parameters, node_properties = self._get_node_parameters_and_properties()
-        parameters_check: ParamsCheck = self._check_if_user_request_matches_parameters(node_properties, node_parameters)
+        node_parameters, node_properties, requires_extra_input = self._get_node_parameters_and_properties()
 
         params = {}
+
+        if requires_extra_input is True:
+            return params
+        
+        parameters_check: ParamsCheck = self._check_if_user_request_matches_parameters(node_properties, node_parameters)
+
 
         if parameters_check.should_change_parameters:
             #call function to dynamically build parameters
@@ -550,17 +560,38 @@ class N8NNodeExecutor:
         log.info("node id, agent id", node_id=[self.context.current_node.id, self.context.standard_msg.agent_id])
         # log.info("Fetched node properties", properties_row=properties_row)
 
+        requires_extra_input: bool = False
         properties_config = skill_row.get("config")
         parameters_config = skill_row.get("parameters")
 
         if len(parameters_config) > 0:
             parameters_config = parameters_config[0]
+        else:
+            parameters_config = {}
+
+        #CHECK IF CREDENTIALS ARE PRESENT
+        if properties_config and parameters_config:
+            for prop in properties_config:
+                if prop.get("name", None) == "credentials":
+                    
+                    credentials = prop.get("default", None)
+
+                    if not credentials and prop.get("required") == True:
+                        log.error("N8N Node credentials are required but not set in properties")
+
+                        # let the user know that we need credentials for the N8n node
+                        self.context.standard_msg.message = f"Credentials are required but not set for the {self.context.current_node.name} skill in your workflow. Please set your credentials to continue"
+                        self.context.should_exit = True
+                        requires_extra_input = True
+
+                        return parameters_config, N8nNodeConfigList(config_list=properties_config), requires_extra_input
+                        
 
         # log.info("This is the config: ", config=config)
 
         pprint(parameters_config)
 
-        return parameters_config, N8nNodeConfigList(config_list=properties_config)
+        return parameters_config, N8nNodeConfigList(config_list=properties_config), requires_extra_input
     
 
     def _build_new_node_params(self, node_properties, former_node_params)-> dict[str, Any]:
@@ -1298,6 +1329,10 @@ class OrchestratorExecutorService:
         while True:
             await node_router.execute_current_node()
             await message_handler.send_skill_output()
+
+            if context.should_exit:
+                log.info("Exiting for some reason... bye!")
+                return
 
             # Move to next node if children exist
             if context.current_node.children:

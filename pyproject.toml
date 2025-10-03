@@ -36,6 +36,7 @@ dependencies = [
     "genkit>=0.4.0",
     "genkit-plugin-google-genai>=0.4.0",
     "gevent>=24.11.1",
+    "google-genai>=1.25.0",
     "greenlet==3.1.1",
     "greenletio>=0.11.0",
     "httpx>=0.28.1",
@@ -83,3 +84,8 @@ dependencies = [
 
 [tool.setuptools]
 packages = ["telex_queue_processor"]
+
+[dependency-groups]
+dev = [
+    "fastapi>=0.118.0",
+]

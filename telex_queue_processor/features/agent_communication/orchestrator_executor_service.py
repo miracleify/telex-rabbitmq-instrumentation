@@ -1,12 +1,12 @@
 # telex_queue_processor/features/agent_communication/orchestrator_executor_service.py
 from pprint import pprint
-import sys
+import sys, re
 from typing import Any, Optional
 import json
 import copy
 from uuid import uuid4
 from sqlmodel import select, update
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.core.helpers import (
@@ -105,6 +105,7 @@ class WorkflowExecutionContext:
     previous_node: Optional[WorkflowNode] = None
     skill_output: str = ""
     should_exit: bool = False
+    node_outputs: dict[str, Any] = field(default_factory=dict)
 
 
 class WorkflowExecutionDBStateManager:
@@ -474,6 +475,7 @@ class N8NNodeExecutor:
 
         actual_response = self._process_a2a_response(response.json())
 
+        # save the node output to the workflow execution context column in the db
         with self.context.db_service.get_session() as session:
             workflow_execution: WorkflowExecution = session.get(
                 WorkflowExecution, self.context.execution_id
@@ -485,7 +487,7 @@ class N8NNodeExecutor:
 
             current_val = workflow_execution.context
             new_entry = {
-                "node": self.context.current_node.name,
+                "node": self.context.current_node.id,
                 "value": actual_response,
             }
 
@@ -496,7 +498,7 @@ class N8NNodeExecutor:
 
             session.commit()
 
-    def _prepare_node_input(self) -> NodeConfigList:
+    def _prepare_node_input(self) -> dict:
         """Prepare node input from node parameters, properties and conversation history and workflow context :-("""
         # New flow
         # First AI call to figure out if the parameters and the users request are the same
@@ -505,7 +507,28 @@ class N8NNodeExecutor:
         node_parameters = self._get_node_parameters_and_properties()
 
         params = {}
+
+        # Optionally inspect placeholders before execution
+        placeholders = self.find_placeholders_in_node(self.context.current_node.model_dump())
+
+        if placeholders:
+            print(f"  Found placeholders: {placeholders}")
+        else:
+            log.info("No placeholders found.")
         
+
+        # Get the previous node’s output (if any)
+        previous_node = self.context.previous_node
+        previous_output = self.context.node_outputs.get(previous_node.id) if previous_node else None
+
+        # Resolve expressions inside parameters
+        processed_params = self.resolve_expressions(
+            node_parameters, previous_output, None
+        )
+
+        print(f"  Resolved parameters:")
+        pprint(processed_params)
+
         # parameters_check: ParamsCheck = self._check_if_user_request_matches_parameters(node_properties, node_parameters)
 
 
@@ -515,7 +538,7 @@ class N8NNodeExecutor:
         # else:
             #populate the existing parameters with relevant values
 
-        params = self._populate_existing_params(node_parameters=node_parameters)
+        params = self._populate_existing_params(node_parameters=processed_params)
 
         return params
 
@@ -763,7 +786,7 @@ class N8NNodeExecutor:
 
         try:
             json_form = json.loads(stripped_ai_response)
-            log.info("POPULATED node input", populated_node_settings=response.output)
+            # log.info("POPULATED node input", populated_node_settings=response.output)
             return json_form
 
         except json.JSONDecodeError as e:
@@ -879,9 +902,12 @@ class N8NNodeExecutor:
         node_name_part = a2a.TextPart(text=f"{node_name}.js", metadata={"name": "node_name"})
 
         # 2. A data part containing the raw user input
-        # i actually think i should just write a function to extract this from the message history, maybe combine it with the other llm calls in future
+        previous_node_output = {}
+        if self.context.node_outputs and self.context.previous_node:
+            previous_node_output = self.context.node_outputs.get(self.context.previous_node.id, {})
+
         user_inputs = self._extract_raw_data_inputs_from_history(
-            populated_node_parameters=populated_node_parameters
+            populated_node_parameters=populated_node_parameters, previous_node_output=previous_node_output
         )
         user_input_data = [{"json": {"data": user_input}} for user_input in user_inputs]
         user_input_part = a2a.DataPart(data=user_input_data, metadata={"name": "input"})
@@ -894,7 +920,7 @@ class N8NNodeExecutor:
         )
 
         msg_parts = [node_name_part, user_input_part, parameters_part]
-        log.info("Message parts", parts=msg_parts)
+        # log.info("Message parts", parts=msg_parts)
 
         return a2a.Message(
             role="user",
@@ -910,33 +936,35 @@ class N8NNodeExecutor:
 
 
     def _extract_raw_data_inputs_from_history(
-        self, populated_node_parameters: N8nNodeConfigList
+        self, populated_node_parameters: dict, previous_node_output: dict
     ) -> list[str]:
         """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
         data_inputs = []
 
         prompt = f"""
-            You are extracting raw data inputs for an n8n tool based on conversation context and populated tool parameters.
+            You are extracting raw data inputs for an n8n tool based on conversation context, populated tool parameters and the outputs from the previous node.
 
             ## CONTEXT
-            The tool parameters have already been configured. Now you need to identify the specific content/data from the conversation that this tool should process.
+            The tool parameters have already been configured. Now you need to identify the specific content/data that this tool should process.
 
             ## INPUT DATA
             CONVERSATION HISTORY:
             {self.context.history_list}
 
+            PREVIOUS NODE OUTPUTS:
+            {previous_node_output}
+
             POPULATED TOOL PARAMETERS:
             {populated_node_parameters}
 
             ## TASK
-            Extract the raw text/data from user messages that this specific n8n tool should operate on, based on its configured parameters.
+            Extract the raw text/data from the populated parameters that this specific n8n tool should operate on, based on its configured parameters
 
             ## ANALYSIS STEPS
             1. **Understand Tool Operation**: Examine the populated parameters to determine exactly what this tool does
-            2. **Identify Target Content**: Find conversation content that matches the tool's expected input type
+            2. **Identify Target Content**: Find the part of the populated parameters that matches the tool's expected input type
             3. **Extract Raw Data**: Pull only the actual content to be processed (no instructions or metadata)
-            4. **Prioritize User Content**: Focus on user-provided data, not agent responses
-            5. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
+            4. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
 
             ## EXTRACTION GUIDELINES
 
@@ -1024,11 +1052,23 @@ class N8NNodeExecutor:
 
         try:
             message = parts[0].data[0][0]
+
+            # SAVE THE RAW NODE OUTPUT TO THE CONTEXT
+            self.context.node_outputs[self.context.current_node.id] = message.get("json", message)
+
         except Exception as e:
             message = [part for part in parts]
+
+            if len(message) > 0 and isinstance(message[0], dict):
+                self.context.node_outputs[self.context.current_node.id] = message[0]
+            else:
+                self.context.node_outputs[self.context.current_node.id] = message
+
             log.error("A terrible error occurred: ", error=e)
 
-
+        log.info("NODE OUTPUTS SO FAR: ")
+        pprint(self.context.node_outputs)
+        
         try:
             node_type = self.context.current_node.type
             data_path = data_paths_for_nodes.get(node_type, None)
@@ -1079,6 +1119,92 @@ class N8NNodeExecutor:
         state_manager.update_workflow_execution(workflow_update)
 
         return actual_response
+    
+    
+    def find_placeholders_in_node(self, node):
+        """
+        Recursively scan a node’s parameters for placeholders like {{ $json.key }}.
+        """
+        placeholders = []
+
+        def traverse(obj, path=None):
+            if path is None:
+                path = []
+
+            if isinstance(obj, dict):
+                for key, value in obj.items():
+                    current_path = path + [key]
+                    if isinstance(value, str) and "{{" in value:
+                        match = re.search(r"\$json\.(\w+)", value)
+                        placeholders.append({
+                            "path": current_path,
+                            "expression": value,
+                            "field": match.group(1) if match else None
+                        })
+                    elif isinstance(value, (dict, list)):
+                        traverse(value, current_path)
+            elif isinstance(obj, list):
+                for index, item in enumerate(obj):
+                    traverse(item, path + [index])
+
+        traverse(node.get("parameters", {}))
+        return placeholders
+    
+
+    def resolve_expressions_old(self, params, previous_output=None, initial_input=None):
+        """
+        Replace {{ $json.key }} expressions with data from the previous node’s output.
+        """
+        params_str = json.dumps(params)
+
+        def replacer(match):
+            key = match.group(1)
+            if previous_output and key in previous_output:
+                return json.dumps(previous_output[key])
+            return match.group(0)  # Keep original text if value not found
+
+        resolved = re.sub(r"\{\{\s*\$json\.(\w+)\s*\}\}", replacer, params_str)
+
+        return json.loads(resolved)
+    
+
+
+    def resolve_expressions(self, params, previous_output=None, initial_input=None):
+
+        # PLACEHOLDER_RE = re.compile(r"\{\{\s*\$json\.(\w+)\s*\}\}")
+        PLACEHOLDER_RE = re.compile(r"=?\{\{\s*\$json\.([\w.]+)\s*\}\}")
+
+        def _resolve(obj):
+            if isinstance(obj, dict):
+                return {k: _resolve(v) for k, v in obj.items()}
+            if isinstance(obj, list):
+                return [_resolve(v) for v in obj]
+            if isinstance(obj, str):
+                # If the whole string is exactly a single placeholder, return the actual value (preserve type)
+                m_full = PLACEHOLDER_RE.fullmatch(obj.strip())
+                if m_full:
+                    key = m_full.group(1)
+                    log.info("PREV OUTPUT AND KEY", previous_output=previous_output, key=key)
+                    if previous_output and key in previous_output:
+                        return previous_output[key]
+                    return obj
+
+                # Otherwise replace any placeholders embedded in this string.
+                def repl(match):
+                    key = match.group(1)
+                    if previous_output and key in previous_output:
+                        val = previous_output[key]
+                        # If value is complex, insert its JSON text, else insert string form
+                        return json.dumps(val) if isinstance(val, (dict, list)) else str(val)
+                    return match.group(0)
+
+                return PLACEHOLDER_RE.sub(repl, obj)
+
+            # non-str scalar (int, float, None, bool): return as-is
+            return obj
+
+        return _resolve(params)
+
 
 
 class MessageOutputHandler:
@@ -1089,8 +1215,8 @@ class MessageOutputHandler:
 
     async def send_skill_output(self):
         """Send skill output with streaming if available"""
-        log.info("i'm actually getting here")
-        log.info("The message is: ", message=self.context.standard_msg.message)
+
+        log.info("i'm actually getting here, The message is: ", message=self.context.standard_msg.message)
 
         if not self.context.standard_msg.message:
             return

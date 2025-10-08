@@ -45,7 +45,8 @@ from telex_queue_processor.utils.async_utils import iterated_string
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ...services.mcp_service import MCPClient
 
-N8N_NODE_EXECUTOR_URL = "https://agents.telex.im/n8n-node-executor"
+N8N_NODE_EXECUTOR_URL = AppConfig().n8n_node_executor_url
+
 data_paths_for_nodes = {
     "n8n/n8n-nodes-pirate-weather.pirateWeather": ["json", "currently", "summary"],
     "n8n/n8n-nodes-text-manipulation.textManipulation": ["json", "processed"],
@@ -498,21 +499,17 @@ class N8NNodeExecutor:
 
             session.commit()
 
-    def _prepare_node_input(self) -> dict:
-        """Prepare node input from node parameters, properties and conversation history and workflow context :-("""
-        # New flow
-        # First AI call to figure out if the parameters and the users request are the same
-        # Second call, if the either build a new parameters object or populate the initial one with user values.
+    def  _prepare_node_input(self) -> dict:
+        """Prepare node input from node parameters, properties and conversation history and workflow context"""
 
         node_parameters = self._get_node_parameters_and_properties()
 
         params = {}
 
-        # Optionally inspect placeholders before execution
         placeholders = self.find_placeholders_in_node(self.context.current_node.model_dump())
 
         if placeholders:
-            print(f"  Found placeholders: {placeholders}")
+            print(f"  Found placeholders: {placeholders}")   
         else:
             log.info("No placeholders found.")
         
@@ -522,23 +519,15 @@ class N8NNodeExecutor:
         previous_output = self.context.node_outputs.get(previous_node.id) if previous_node else None
 
         # Resolve expressions inside parameters
-        processed_params = self.resolve_expressions(
+        params = self.resolve_expressions(
             node_parameters, previous_output, None
         )
 
         print(f"  Resolved parameters:")
-        pprint(processed_params)
+        pprint(params)
 
-        # parameters_check: ParamsCheck = self._check_if_user_request_matches_parameters(node_properties, node_parameters)
-
-
-        # if parameters_check.should_change_parameters:
-        #     #call function to dynamically build parameters
-        #     params = self._build_new_node_params(node_properties=node_properties, former_node_params=node_parameters)
-        # else:
-            #populate the existing parameters with relevant values
-
-        params = self._populate_existing_params(node_parameters=processed_params)
+        if not self.context.node_outputs:
+            params = self._populate_existing_params(node_parameters=params)
 
         return params
 
@@ -1151,27 +1140,9 @@ class N8NNodeExecutor:
         return placeholders
     
 
-    def resolve_expressions_old(self, params, previous_output=None, initial_input=None):
-        """
-        Replace {{ $json.key }} expressions with data from the previous node’s output.
-        """
-        params_str = json.dumps(params)
 
-        def replacer(match):
-            key = match.group(1)
-            if previous_output and key in previous_output:
-                return json.dumps(previous_output[key])
-            return match.group(0)  # Keep original text if value not found
+    def resolve_expressions(self, params, previous_output=None, initial_input=None, path=None):
 
-        resolved = re.sub(r"\{\{\s*\$json\.(\w+)\s*\}\}", replacer, params_str)
-
-        return json.loads(resolved)
-    
-
-
-    def resolve_expressions(self, params, previous_output=None, initial_input=None):
-
-        # PLACEHOLDER_RE = re.compile(r"\{\{\s*\$json\.(\w+)\s*\}\}")
         PLACEHOLDER_RE = re.compile(r"=?\{\{\s*\$json\.([\w.]+)\s*\}\}")
 
         def _resolve(obj):

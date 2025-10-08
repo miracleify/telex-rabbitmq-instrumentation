@@ -85,6 +85,9 @@ class AppConfig(BaseSettings):
     # A2A
     consider_a2a_status_parts: bool = False
 
+    #N8N
+    n8n_node_executor_url: str = "https://agents.telex.im/n8n-node-executor"
+
     model_config = SettingsConfigDict(
         env_file=".env",  # overridden dynamically in __init__
         env_file_encoding="utf-8",

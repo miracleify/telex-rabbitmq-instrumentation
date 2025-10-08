@@ -25,8 +25,17 @@ HistoryList = list[Union[ModelRequest, ModelResponse]]
 
 
 class OpenAIConversationStructure(BaseModel):
-    role: Literal["user", "assistant"]
+    role: Literal["user", "assistant", "developer", "system"]
     content: str
+
+    def __iter__(self):
+        return iter(self.model_dump().items())
+    
+    def keys(self):
+        return self.model_dump().keys()
+    
+    def __getitem__(self, key):
+        return self.model_dump()[key]
 
 class OpenAIConversationList(RootModel[list["OpenAIConversationStructure"]]):
     def __iter__(self):

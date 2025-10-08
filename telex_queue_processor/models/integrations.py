@@ -41,32 +41,10 @@ class TelexAgent(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     def model_post_init(self, _):
-        self.system_prompt = f"Your name is {self.name} and your job is {self.description}. "
-
-        if self.workflow:
-            self.system_prompt += "You have an external workflow attached, managed by the system calling you. "
-            self.system_prompt += "When you get a new mesage from the user, it's very likely that they want to trigger your workflow. Except you are ABSOLUTELY SURE that the user isnt trying to run your workflow, please trigger your workflow."
-            self.system_prompt += "If you think the workflow can handle a task based on its named and description, please, do not hallucinate an answer. "
-            self.system_prompt += f"Your workflow name is {self.workflow.name} with description of: {self.workflow.description}"
-    
-        '''
         if self.system_prompts:
-            # self.system_prompt = self.system_prompts[0].content
-            self.system_prompt = f"Your name is {self.name} and your job is {self.description}"
-
-            if self.workflow:
-                self.system_prompt += "You have an external workflow attached, managed by the system calling you"
-                self.system_prompt += "If you think the workflow can handle a task based on its named and description, please, do not hallucinate an answer."
-                self.system_prompt += f"Your workflow name is {self.workflow.name} and the description is {self.workflow.description}"
+            self.system_prompt = self.system_prompts[0].content
         else:
-            self.system_prompt = f"Your name is {self.name}."
-
-            if self.description:
-                self.system_prompt += f"You can do: {self.description}. " 
-            else:
-                self.system_prompt += "You are a helpful assistant."
-        '''
-
+            self.system_prompt = "You are a helpful assistant"
 
 class Integration(QueryResult):
     id: str

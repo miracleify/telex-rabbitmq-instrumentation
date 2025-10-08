@@ -208,19 +208,13 @@ class DMProcessor:
 
             try:
                 log.info("now streaming from agent")
-                index = 0
                 offset = 5
-                while index + offset <= len(should_run_reason):
-                    dm_context.set_message(should_run_reason[index: index + offset])
+                for i in range(0, len(should_run_reason), offset):
+                    dm_context.set_message(should_run_reason[i: i + offset])
                     await self.centrifuge_service.send_dm_message(
                         dm_context.standard_msg, thread_id=thread_id
                     )
-                    index += offset
 
-                dm_context.set_message(should_run_reason[index:] or "")
-                await self.centrifuge_service.send_dm_message(
-                        dm_context.standard_msg, thread_id=thread_id
-                    )
             finally:
                 await self.centrifuge_service.disconnect()
 

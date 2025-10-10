@@ -37,6 +37,14 @@ get_skill_config = """
    SELECT config FROM agent_skills where skill_id=%s and agent_id=%s; 
 """
 
+get_skill_properties_and_parameters = """
+   SELECT config, parameters FROM agent_skills where skill_id=%s and agent_id=%s; 
+"""
+
 get_workflow_node_outputs = """
     SELECT context FROM workflow_executions where id=%s;
+"""
+
+get_default_skill_parameters = """
+   SELECT parameters FROM agent_skills where node_type=%s and agent_id=%s; 
 """

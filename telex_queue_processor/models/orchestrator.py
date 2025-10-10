@@ -149,7 +149,7 @@ class WorkflowNode(BaseModel):
     is_a2a_node: bool = False
     is_mcp_node: bool = False
 
-    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
+    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger", "n8n-nodes -base.manualTrigger"]
 
     next_node: Optional["WorkflowNode"] = None
 
@@ -176,7 +176,8 @@ class WorkflowNode(BaseModel):
             self.is_a2a_node = True
         elif self.type.startswith("n8n"):
             self.is_n8n_node = True
-
+        elif "n8n" in self.type:
+            self.is_n8n_node = True
 
 class Workflow(BaseModel):
     name: str
@@ -307,7 +308,6 @@ class NodeConfig(BaseModel):
     from_conversation: bool = False
     use_previous_node_output: bool = False
 
-    
 
 @dataclass
 class NodeConfigList:
@@ -338,3 +338,21 @@ class NodeConfigList:
 
     def to_json(self, indent=0):
         return [cfg.model_dump() for cfg in self.config_list]
+    
+
+@dataclass 
+class N8nNodeConfigList:
+    config_list: list[dict[str, Any]]
+    config_dict: Optional[dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def uses_previous_node_output(self) -> bool:
+        return False
+    
+    def to_json(self, indent=0):
+        return self.config_list
+
+class ParamsCheck(BaseModel):
+    should_change_parameters: bool
+    operation: Optional[str] = None
+    reason_for_changing_parameters: Optional[str] = None

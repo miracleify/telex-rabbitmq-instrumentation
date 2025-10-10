@@ -41,6 +41,7 @@ class AppConfig(BaseSettings):
     # OpenAI
     openai_model:str = "gpt-4o"
     openai_function_calls_model: str = "gpt-4o-mini"
+    openai_model_for_n8n: str = "gpt-4.1-mini"
     openai_api_key: Optional[str] = None
 
     # OpenRouter
@@ -83,6 +84,9 @@ class AppConfig(BaseSettings):
 
     # A2A
     consider_a2a_status_parts: bool = False
+
+    #N8N
+    n8n_node_executor_url: str = "https://agents.telex.im/n8n-node-executor"
 
     model_config = SettingsConfigDict(
         env_file=".env",  # overridden dynamically in __init__

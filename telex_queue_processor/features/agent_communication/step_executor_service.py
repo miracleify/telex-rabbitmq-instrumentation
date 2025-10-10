@@ -1,10 +1,7 @@
-# telex_queue_processor/features/agent_communication/step_executor_service.py
-
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.services.http_client import HttpClient
-
 
 class StepExecutorService:
     def __init__(

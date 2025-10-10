@@ -199,14 +199,15 @@ class DatabaseService:
         channel_id: str,
         source_type: Literal["messages", "threads"],
         limit=20,
-        order="asc",
-    ) -> dict[str, Any]:
+        order="desc",
+    ) -> list[dict[str, Any]]:
         if source_type == "messages":
             index = "messages"
             sort_field = "created_at"
         elif source_type == "threads":
             index = "threads"
-            sort_field = "last_reply"
+            # sort_field = "last_reply" # not sure why we used this
+            sort_field = "created_at"
         else:
             raise ValueError(f"Unknown type: {source_type}")
 
@@ -218,5 +219,23 @@ class DatabaseService:
                 "sort": [{sort_field: {"order": order}}],
             },
         )
-        return resp["hits"]["hits"]
 
+        try:        
+            hits = resp.get("hits", {}).get("hits", [])
+            if not isinstance(hits, list):
+                raise RuntimeError("Unexpected ElasticSearch response format")
+
+            hits.reverse()
+            return hits
+        except:
+            return []
+
+
+if __name__ == "__main__":
+    from telex_queue_processor.config.app_config import config
+    db_service = DatabaseService(config)
+
+    last_n_messages = db_service.get_last_n_messages(channel_id="01991823-6be8-7d9f-90c4-93674124a2cc", source_type="threads")
+
+    import json
+    print(json.dumps(last_n_messages, indent=2))

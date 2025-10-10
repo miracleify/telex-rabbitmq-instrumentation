@@ -21,7 +21,7 @@ jobs:
             cd /var/www/telex_queue_processor || exit
             git reset --hard
             git pull origin main
-            uv sync
+            uv sync --no-dev
             make alembic_upgrade
             chmod +x execute.sh
             sudo systemctl restart telex_queue_processor_prod.service

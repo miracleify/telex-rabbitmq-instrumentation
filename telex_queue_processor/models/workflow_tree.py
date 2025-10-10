@@ -5,7 +5,7 @@ from telex_queue_processor.models.orchestrator import (
     WorkflowNode,
     Connection,
 )
-
+from telex_queue_processor.config.structlogging import log
 
 class AgentNode:
     def __init__(self, agent: Agent):
@@ -29,7 +29,7 @@ class WorkflowTree:
 
     def _build_tree(self):
         for node in self.workflow.nodes:
-            if node.is_trigger_node:
+            if node and node.is_trigger_node:
                 tree = self._walk_tree(node)
                 self.roots.append(tree)
 

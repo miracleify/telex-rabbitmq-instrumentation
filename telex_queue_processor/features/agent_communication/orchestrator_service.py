@@ -1,14 +1,11 @@
 from telex_queue_processor.core.database import DatabaseService
 from telex_queue_processor.services.http_client import HttpClient
-from pydantic_ai import Agent
 from uuid import uuid4
 from sqlmodel import select
-from pydantic import BaseModel, ConfigDict, TypeAdapter
-from pydantic_ai.models.gemini import GeminiModel
-from pydantic_ai.providers.google_gla import GoogleGLAProvider
+from pydantic import TypeAdapter
 from telex_queue_processor.config.app_config import AppConfig
 from telex_queue_processor.models.orchestrator import Workflow
-from typing import Any, Union, Optional
+from typing import Optional
 from telex_queue_processor.models.orchestrator import WorkflowExecution
 from telex_queue_processor.core.helpers import ResponseManager, LoggingManager
 from telex_queue_processor.models.integrations import (

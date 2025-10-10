@@ -164,6 +164,8 @@ class DMProcessor:
 
         history_list.append({"role":"user", "content":dm_context.message_text})
 
+        should_run = False
+        should_run_reason = ""
 
         if has_workflow:
             workflow_name = dm_context.agent.workflow.name or ""
@@ -190,9 +192,6 @@ class DMProcessor:
                 instructions=dm_context.agent.system_prompt,                
                 input=history_list,
             )
-
-            should_run = False
-            should_run_reason = ""
 
             if should_run_response.output:
                 raw_result = should_run_response.output[0].content[0].text

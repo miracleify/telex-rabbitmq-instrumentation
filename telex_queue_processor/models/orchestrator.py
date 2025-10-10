@@ -149,7 +149,7 @@ class WorkflowNode(BaseModel):
     is_a2a_node: bool = False
     is_mcp_node: bool = False
 
-    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger"]
+    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger", "n8n-nodes -base.manualTrigger"]
 
     next_node: Optional["WorkflowNode"] = None
 
@@ -176,7 +176,8 @@ class WorkflowNode(BaseModel):
             self.is_a2a_node = True
         elif self.type.startswith("n8n"):
             self.is_n8n_node = True
-
+        elif "n8n" in self.type:
+            self.is_n8n_node = True
 
 class Workflow(BaseModel):
     name: str

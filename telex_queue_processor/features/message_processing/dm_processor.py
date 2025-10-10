@@ -220,6 +220,7 @@ class DMProcessor:
 
 
             if should_run:
+                history_list.pop()
                 await self.orchestrator_service.register_workflow(
                     validated_workflow=dm_context.agent.workflow,
                     standard_msg=dm_context.standard_msg,

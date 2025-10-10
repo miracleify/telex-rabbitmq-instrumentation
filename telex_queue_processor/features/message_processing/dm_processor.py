@@ -57,7 +57,10 @@ from telex_queue_processor.features.agent_communication.orchestrator_service imp
     OrchestratorService,
 )
 from telex_queue_processor.models.workflow_tree import WorkflowTree
-from telex_queue_processor.core.types.llm_types import OpenAIConversationStructure as Convo
+from telex_queue_processor.core.types.llm_types import (
+    OpenAIConversationStructure as Convo,
+)
+
 
 class DMProcessor:
     """Processes direct messages to agents"""
@@ -145,15 +148,14 @@ class DMProcessor:
         raw_conversation: Optional[dict[str, Any]],
     ):
         centrifuge_is_connected = False
-        
+
         try:
             centrifuge_is_connected = await self.centrifuge_service.connect(
                 dm_context.channel_id
             )
-        except:
-            log.error("Failed to connect to Centrifugo")
+        except Exception as e:
+            log.error("Failed to connect to Centrifugo", e=str(e))
 
-        final_text = ""
         thread_id = str(uuid4())
 
         has_workflow = dm_context.agent.workflow
@@ -162,74 +164,97 @@ class DMProcessor:
             raw_conversation
         )
 
-        history_list.append({"role":"user", "content":dm_context.message_text})
+        history_list.append({"role": "user", "content": dm_context.message_text})
 
-        should_run = False
-        should_run_reason = ""
+        should_run, should_run_reason = await self._check_should_run(
+            has_workflow=has_workflow, history_list=history_list, dm_context=dm_context
+        )
 
-        if has_workflow:
-            workflow_name = dm_context.agent.workflow.name or ""
-            workflow_description = dm_context.agent.workflow.description or ""
+        try:
+            log.info("now streaming from agent")
+            offset = 5
+            for i in range(0, len(should_run_reason), offset):
+                dm_context.set_message(should_run_reason[i : i + offset])
+                await self.centrifuge_service.send_dm_message(
+                    dm_context.standard_msg, thread_id=thread_id
+                )
 
-            developer_prompt = f"""
-            You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
-            This workflow can be triggered by the system on behalf of the user if you say so. 
-            You should answer with true if there is sufficient input to run the workflow, else, answer with false.
-            Ensure your reason sounds like feedback to the user so they can respond appropriately or provide necessary input if need be.
-            
-            Now, based on the conversation so far, should we run this workflow?
-            
-            Output must be json in this form:
-            """
-            
-            developer_prompt += "{should_run: true|false, reason: string}"
+        finally:
+            await self.centrifuge_service.disconnect()
 
-            history_list.append({"role":"developer", "content": developer_prompt})
-
-
-            should_run_response = self.llm_service.openai_client.responses.create(
-                model=self.config.openai_function_calls_model,
-                instructions=dm_context.agent.system_prompt,                
-                input=history_list,
+        if should_run:
+            history_list.pop()
+            await self.orchestrator_service.register_workflow(
+                validated_workflow=dm_context.agent.workflow,
+                standard_msg=dm_context.standard_msg,
+                message_history=history_list,
             )
 
-            if should_run_response.output:
-                raw_result = should_run_response.output[0].content[0].text
-                json_string_result = strip_markdown_fences(raw_result)
-
-                try:
-                    json_result = json.loads(json_string_result)
-                    should_run = json_result.get("should_run")
-                    should_run_reason = json_result.get("reason")
-
-                except json.JSONDecodeError:
-                    log.error("Failed to parse should run response")
-
-            try:
-                log.info("now streaming from agent")
-                offset = 5
-                for i in range(0, len(should_run_reason), offset):
-                    dm_context.set_message(should_run_reason[i: i + offset])
-                    await self.centrifuge_service.send_dm_message(
-                        dm_context.standard_msg, thread_id=thread_id
-                    )
-
-            finally:
-                await self.centrifuge_service.disconnect()
-
-
-            if should_run:
-                history_list.pop()
-                await self.orchestrator_service.register_workflow(
-                    validated_workflow=dm_context.agent.workflow,
-                    standard_msg=dm_context.standard_msg,
-                    message_history=history_list,
-                )
-            
         dm_context.set_message(should_run_reason)
         dm_context.set_thread_id(thread_id)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
+    async def _check_should_run(
+        self, has_workflow: bool, history_list: list, dm_context: DMContext
+    ) -> Tuple[bool, str]:
+        should_run = False
+        should_run_reason = "Empty"
+
+        if not has_workflow:
+            log.info("Agent has no workflow — generating response from system prompt.")
+            try:
+                chat_response = self.llm_service.openai_client.responses.create(
+                    model=self.config.openai_function_calls_model,
+                    instructions=dm_context.agent.system_prompt,
+                    input=history_list,
+                )
+                if chat_response.output:
+                    should_run_reason = chat_response.output[0].content[0].text
+            except Exception as e:
+                log.error(f"Failed to generate normal response: {e}")
+                should_run_reason = "I'm sorry, I couldn't process your message."
+
+            return False, should_run_reason
+
+        workflow_name = dm_context.agent.workflow.name or ""
+        workflow_description = dm_context.agent.workflow.description or ""
+
+        developer_prompt = f"""
+        You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
+        This workflow can be triggered by the system on behalf of the user if you say so. 
+        You should answer with true if there is sufficient input to run the workflow, else, answer with false.
+        Ensure your reason sounds like feedback to the user so they can respond appropriately or provide necessary input if need be.
+        
+        Now, based on the conversation so far, should we run this workflow?
+        
+        Output must be json in this form:
+        """
+
+        developer_prompt += "{should_run: true|false, reason: string}"
+
+        history_list.append({"role": "developer", "content": developer_prompt})
+
+        should_run_response = self.llm_service.openai_client.responses.create(
+            model=self.config.openai_function_calls_model,
+            instructions=dm_context.agent.system_prompt,
+            input=history_list,
+        )
+
+        if should_run_response.output:
+            raw_result = should_run_response.output[0].content[0].text
+            json_string_result = strip_markdown_fences(raw_result)
+
+            try:
+                json_result = json.loads(json_string_result)
+                should_run = json_result.get("should_run")
+                should_run_reason = json_result.get("reason")
+
+                return should_run, should_run_reason
+
+            except json.JSONDecodeError:
+                log.error("Failed to parse should run response")
+
+        return should_run, should_run_reason
 
     def get_tool_input_function_style(self, input_list: dict[str, Any]):
         tools = [
@@ -283,14 +308,16 @@ class DMProcessor:
         query = queries.fetch_telex_agent_by_agent_and_org_id
         params = (context.agent_id, context.org_id)
 
-        fetched_agent =  self.db_service.fetch_single_row(
+        fetched_agent = self.db_service.fetch_single_row(
             query=query,
             model_class=TelexAgent,
             params=params,
         )
 
         if not fetched_agent:
-            raise AgentNotFoundError(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
+            raise AgentNotFoundError(
+                f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
+            )
 
         context.agent = fetched_agent
         if context.standard_msg and fetched_agent:

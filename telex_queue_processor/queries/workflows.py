@@ -48,3 +48,7 @@ get_workflow_node_outputs = """
 get_default_skill_parameters = """
    SELECT parameters FROM agent_skills where node_type=%s and agent_id=%s; 
 """
+
+get_node_credentials = """
+    SELECT credentials FROM credentials where id=%s; 
+"""

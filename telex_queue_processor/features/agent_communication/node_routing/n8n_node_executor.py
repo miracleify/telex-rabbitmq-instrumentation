@@ -24,6 +24,7 @@ from telex_queue_processor.features.agent_communication.helper_classes.orchestra
 from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
 from ..state_management.workflow import WorkflowExecutionDBStateManager
 import telex_queue_processor.queries.workflows as workflow_queries
+from telex_queue_processor.core.cryptography.aes_256 import CredentialCrypto
 
 class N8NNodeExecutor:
     """Handles execution of N8N nodes"""
@@ -520,7 +521,13 @@ class N8NNodeExecutor:
             data=populated_node_parameters, metadata={"name": "parameters"}
         )
 
-        msg_parts = [node_name_part, user_input_part, parameters_part]
+        # 4. A datapart containing credentials
+        credentials = self._get_credentials_from_parameters(parameters=populated_node_parameters)
+        credentials_part = a2a.DataPart(
+            data=credentials, metadata={"name": "credentials"}
+        )
+
+        msg_parts = [node_name_part, user_input_part, parameters_part, credentials_part]
         # log.info("Message parts", parts=msg_parts)
 
         return a2a.Message(
@@ -612,6 +619,43 @@ class N8NNodeExecutor:
         except json.JSONDecodeError:
             pass
 
+
+    def _get_credentials_from_parameters(self, parameters: dict)-> dict: 
+
+        credentials = {}
+
+        credentials_info = parameters.get("credentials", None)
+
+        if not credentials_info:
+            return credentials
+        
+        credential_id = ""
+        
+        for k, v in credentials_info.items():
+            credential_id = v.get("id", None)
+
+        if not credential_id:
+            log.error("Credential_id not found")
+            return credentials
+        
+
+        credentials_row = self.context.db_service.fetch_single_row(
+            query=workflow_queries.get_node_credentials,
+            params=(credential_id,),
+        )
+
+        encrypted_credentials = credentials_row.get("credentials", {})
+        encrypted_credentials = bytes(encrypted_credentials)
+
+        # decode
+        crypto = CredentialCrypto(self.context.config.credential_encryption_key)
+        credentials = crypto.decrypt(encrypted_credentials)
+
+        log.info("Fetched node credentials: ", node_creds=credentials)
+
+        return credentials
+    
+
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""
         webhook_url = URLManager.get_workflow_webhook_url(
@@ -664,8 +708,8 @@ class N8NNodeExecutor:
 
             log.error("A terrible error occurred: ", error=e)
 
-        log.info("NODE OUTPUTS SO FAR: ")
-        pprint(self.context.node_outputs)
+        log.info("NODE OUTPUTS SO FAR: ", node_outputs=self.context.node_outputs)
+        # pprint(self.context.node_outputs)
 
         try:
             node_type = self.context.current_node.type

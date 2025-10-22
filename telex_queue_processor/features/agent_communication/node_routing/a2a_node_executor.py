@@ -1,3 +1,4 @@
+from pprint import pprint
 from typing import Any
 import json
 from uuid import uuid4
@@ -16,6 +17,7 @@ from telex_queue_processor.config.structlogging import log
 import telex_queue_processor.queries.integrations as integration_queries
 import telex_queue_processor.queries.workflows as workflow_queries
 from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
+from ..state_management.workflow import WorkflowExecutionDBStateManager
 
 
 class A2ANodeExecutor:
@@ -30,8 +32,10 @@ class A2ANodeExecutor:
         a2a_message = self._create_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
+        pprint(send_request)
+
         response = self.context.http_client.post(
-            self.context.current_node.parameters.url, json=send_request.model_dump()
+            self.context.current_node.url, json=send_request.model_dump()
         )
 
         if not response.ok:
@@ -70,12 +74,90 @@ class A2ANodeExecutor:
 
             session.commit()
 
-    def _prepare_node_input(self) -> NodeConfigList:
+    def _prepare_node_input(self) -> list:
         """Prepare node input from node settings and history"""
-        structure = self._get_node_settings()
-        node_input = self._extract_node_input_from_conversation(structure)
+        # structure = self._get_node_settings()
+        # node_input = self._extract_node_input_from_conversation(structure)
+
+        node_input = self._extract_raw_data_inputs_from_history()
+        log.info("NODE INPUT", node_input=node_input)
 
         return node_input
+    
+    def _extract_raw_data_inputs_from_history(
+        self
+    ) -> list[str]:
+        """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
+        data_inputs = []
+
+        prompt = f"""
+            You are extracting raw data inputs for an a2a agent tool based on conversation context and the workflow being executed.
+
+            ## CONTEXT
+            The tool parameters have already been configured. Now you need to identify the specific content/data that this tool should process.
+
+            ## INPUT DATA
+            CONVERSATION HISTORY:
+            {self.context.history_list}
+
+            ## WORKFLOW DETAILS
+            {self.context.workflow.name}
+            {self.context.workflow.description}
+
+            ## TASK
+            Extract the raw text/data from the conversation history that this specific a2a tool should operate on, based on its workflow.
+
+            ## ANALYSIS STEPS
+            1. **Understand Tool Operation**: Examine the workflow details to determine exactly what this tool does
+            2. **Identify Target Content**: Find the part of the conversation history that matches the tool's expected input type
+            3. **Extract Raw Data**: Pull only the actual content to be processed (no instructions or metadata)
+            4. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
+
+            ## EXTRACTION GUIDELINES
+
+            ### WHAT TO EXTRACT
+            - **Direct Content**: Specific text, data, or values user wants processed
+            - **User-Generated**: Content created or provided by the user
+            - **Operation-Relevant**: Data that matches what the configured tool actually processes
+
+            ### WHAT TO EXCLUDE
+            - **Instructions**: User commands about what to do with the data
+            - **Context**: Background information or explanations
+            - **Agent Responses**: AI-generated content or suggestions
+            - **Metadata**: Information about the data rather than the data itself
+
+            ## EXAMPLES BY TOOL TYPE
+            - **Text Processing**: Extract the actual text to transform/analyze
+            - **Data Transformation**: Extract raw data values, JSON objects, arrays
+            - **API Operations**: Extract data payloads, query parameters
+            - **Code Tools**: Extract actual code snippets, not descriptions
+            - **Translation Tools**: Extract source text, not language preferences
+
+            ## RESPONSE FORMAT
+            Return only a JSON array where each element is raw data for processing:
+            ```json
+            ["raw_data_item_1", "raw_data_item_2", ...]
+        """
+
+        response = self.context.llm_service.openai_client.responses.create(
+            model=self.context.config.openai_function_calls_model,
+            input=self.context.history_list,
+            instructions=prompt,
+        )
+
+        # log.info("AI response is: ", ai_response=response.output)
+
+        if response.output and response.output[0].content:
+            final_text = response.output[0].content[0].text
+
+        stripped_ai_response = strip_markdown_fences(final_text)
+
+        try:
+            data_inputs = json.loads(stripped_ai_response)
+            return data_inputs
+
+        except json.JSONDecodeError:
+            pass
 
     def _get_node_settings(self) -> NodeConfigList:
         """Get node configuration settings
@@ -169,12 +251,12 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, node_input: NodeConfigList) -> a2a.Message:
+    def _create_a2a_message(self, node_input: list) -> a2a.Message:
         """Create A2A message with tool input"""
         msg_parts = (
-            [a2a.DataPart(data=node_input.to_dict())]
+            [a2a.DataPart(data=node_input)]
             if node_input
-            else [a2a.DataPart(data=dict())]
+            else [a2a.DataPart(data=list())]
         )
 
         return a2a.Message(
@@ -182,11 +264,11 @@ class A2ANodeExecutor:
             messageId=self.context.standard_msg.id or uuid4().hex,
             taskId=self.context.a2a_task_id,
             parts=msg_parts,
-            metadata={
-                "telex_user_id": self.context.standard_msg.user_id,
-                "telex_channel_id": self.context.standard_msg.channel_id,
-                "org_id": self.context.standard_msg.org_id,
-            },
+            # metadata={
+            #     "telex_user_id": self.context.standard_msg.user_id,
+            #     "telex_channel_id": self.context.standard_msg.channel_id,
+            #     "org_id": self.context.standard_msg.org_id,
+            # },
         )
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
@@ -203,17 +285,17 @@ class A2ANodeExecutor:
         return a2a.SendMessageRequest(
             params=a2a.MessageSendParams(
                 message=a2a_message,
-                configuration=a2a.MessageSendConfiguration(
-                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
-                    pushNotificationConfig=a2a.PushNotificationConfig(
-                        url=webhook_url,
-                        authentication=a2a.PushNotificationAuthenticationInfo(
-                            credentials=api_key_fetch.get("api_key", None),
-                            schemes=["TelexApiKey"],
-                        ),
-                    ),
-                    blocking=False,
-                ),
+                # configuration=a2a.MessageSendConfiguration(
+                #     acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                #     pushNotificationConfig=a2a.PushNotificationConfig(
+                #         url=webhook_url,
+                #         authentication=a2a.PushNotificationAuthenticationInfo(
+                #             credentials=api_key_fetch.get("api_key", None),
+                #             schemes=["TelexApiKey"],
+                #         ),
+                #     ),
+                #     blocking=False,
+                # ),
             )
         )
 

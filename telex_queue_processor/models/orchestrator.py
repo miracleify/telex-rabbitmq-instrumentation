@@ -185,7 +185,7 @@ class Workflow(BaseModel):
 
 
     id: Optional[str] = None
-    connections: Optional[dict[str, Connection]] = []
+    connections: Optional[dict[str, Connection]] = dict()
     settings: Optional[WorkflowSettings] = None
     active: bool = False
     tags: Optional[list[str]] = list()

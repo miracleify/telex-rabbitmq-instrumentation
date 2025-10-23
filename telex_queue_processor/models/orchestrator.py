@@ -8,6 +8,7 @@ from typing import Literal, Any, Union, Optional
 from pydantic.dataclasses import dataclass
 from dataclasses import field
 import dataclasses
+from urllib.parse import urljoin
 
 from sqlmodel import (
     Session,
@@ -22,7 +23,9 @@ from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timezone
 from telex_queue_processor.config.app_config import config
+from telex_queue_processor.services.http_client import HttpClient
 
+http_client = HttpClient()
     
 NodeConfigValueType = Literal["string", "number", "list", "boolean", "object"]
 NodeConfigValue = Union[str, int, float, list, bool, dict]
@@ -134,7 +137,6 @@ class WorkflowNode(BaseModel):
     id: str
     name: str
     type: str
-
     typeVersion: float = "1.0.0"
     description: Optional[str] = ""
     webhookId: Optional[str] = None
@@ -149,7 +151,10 @@ class WorkflowNode(BaseModel):
     is_a2a_node: bool = False
     is_mcp_node: bool = False
 
-    _trigger_nodes = ["@n8n/n8n-nodes-langchain.chatTrigger", "n8n-nodes -base.manualTrigger"]
+    _trigger_nodes = [
+        "@n8n/n8n-nodes-langchain.chatTrigger",
+        "n8n-nodes -base.manualTrigger",
+    ]
 
     next_node: Optional["WorkflowNode"] = None
 
@@ -178,6 +183,7 @@ class WorkflowNode(BaseModel):
             self.is_n8n_node = True
         elif "n8n" in self.type:
             self.is_n8n_node = True
+
 
 class Workflow(BaseModel):
     name: str

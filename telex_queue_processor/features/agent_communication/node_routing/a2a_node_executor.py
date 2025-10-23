@@ -32,10 +32,12 @@ class A2ANodeExecutor:
         a2a_message = self._create_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
-        pprint(send_request)
+        log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
         response = self.context.http_client.post(
-            self.context.current_node.url, json=send_request.model_dump()
+            self.context.current_node.url,
+            json=send_request.model_dump(exclude_none=True),
+            timeout=15,
         )
 
         if not response.ok:
@@ -83,10 +85,8 @@ class A2ANodeExecutor:
         log.info("NODE INPUT", node_input=node_input)
 
         return node_input
-    
-    def _extract_raw_data_inputs_from_history(
-        self
-    ) -> list[str]:
+
+    def _extract_raw_data_inputs_from_history(self) -> list[str]:
         """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
         data_inputs = []
 
@@ -251,13 +251,18 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, node_input: list) -> a2a.Message:
+    def _create_a2a_message(self, node_input) -> a2a.Message:
         """Create A2A message with tool input"""
-        msg_parts = (
-            [a2a.DataPart(data=node_input)]
-            if node_input
-            else [a2a.DataPart(data=list())]
-        )
+        # Normalize node_input to a string
+        if isinstance(node_input, list):
+            # join list items into a single string (handles multi-item lists)
+            text = " ".join(str(item) for item in node_input if item is not None)
+        elif node_input is None:
+            text = ""
+        else:
+            text = str(node_input)
+
+        msg_parts = [a2a.TextPart(text=text)]
 
         return a2a.Message(
             role="user",
@@ -323,6 +328,3 @@ class A2ANodeExecutor:
         state_manager.update_workflow_execution(workflow_update)
 
         return actual_response
-
-
-

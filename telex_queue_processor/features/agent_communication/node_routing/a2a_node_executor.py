@@ -328,3 +328,56 @@ class A2ANodeExecutor:
         state_manager.update_workflow_execution(workflow_update)
 
         return actual_response
+
+
+if __name__ == "__main__":
+    from telex_queue_processor.config.app_config import config
+    from telex_queue_processor.config.container import ServiceContainer
+    from telex_queue_processor.models.integrations import TelexStandardFormatModel
+
+    container = ServiceContainer(config)
+    
+    response_manager = container.get_response_manager_service()
+
+
+    a2a_response = {
+        "jsonrpc": "2.0",
+        "id": "6983964c-a1af-42b0-b099-6e409c734755",
+        "result": {
+            "id": "c7f076dd-9684-4b03-8090-bcec9c29cf8f",
+            "contextId": "10574788-3324-4390-96a4-16f7ad2a869f",
+            "status": {
+                "state": "completed",
+                "timestamp": "2025-10-23T06:28:19.899Z",
+                "message": {
+                    "messageId": "203f9c7c-12b4-4c70-85b8-4c1eb7320e6c",
+                    "role": "agent",
+                    "parts": [
+                        {
+                            "kind": "text",
+                            "text": "The temperature in Lagos is 26.4 degrees Celsius, but it feels like 32.1 degrees. The humidity is 91%, with overcast conditions and a wind speed of 5.9 m/s.\n",
+                        }
+                    ],
+                    "kind": "message",
+                },
+            },
+            "artifacts": [],
+            "history": [
+                {
+                    "kind": "message",
+                    "role": "user",
+                    "parts": [
+                        {"kind": "text", "text": "Lagos State, Nigeria temperature"}
+                    ],
+                    "messageId": "378f645f37a64f2e883a583ffe27d545",
+                }
+            ],
+            "kind": "task",
+        },
+    }
+
+    send_msg_response = a2a.SendMessageResponse.model_validate(a2a_response)
+    standard_msg = TelexStandardFormatModel(message="")
+    response_manager.preload_standard_msg_with_a2a_parts(send_msg_response, standard_msg)
+
+    print(standard_msg)

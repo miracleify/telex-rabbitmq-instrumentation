@@ -28,10 +28,32 @@ class WorkflowTree:
         self._build_tree()
 
     def _build_tree(self):
-        for node in self.workflow.nodes:
-            if node and node.is_trigger_node:
-                tree = self._walk_tree(node)
-                self.roots.append(tree)
+        # Case 1: There are defined connections → use normal connection-based tree building
+        if self.workflow.connections:
+            for node in self.workflow.nodes:
+                if node and node.is_trigger_node:
+                    tree = self._walk_tree(node)
+                    self.roots.append(tree)
+        else:
+            # Case 2: No connections → assume sequential linking
+            self._build_sequential_tree()
+
+    def _build_sequential_tree(self):
+        """Handles case when there are no explicit connections.
+        Nodes are assumed to follow each other in sequence.
+        """
+        if not self.workflow.nodes:
+            return
+
+        # Link nodes sequentially
+        for i, node in enumerate(self.workflow.nodes):
+            if i + 1 < len(self.workflow.nodes):
+                node.children = [self.workflow.nodes[i + 1]]
+            else:
+                node.children = []
+
+        # Assume the first node is the root
+        self.roots = [self.workflow.nodes[0]]
 
     def _walk_tree(self, root_node: WorkflowNode):
         name = root_node.name
@@ -52,10 +74,13 @@ class WorkflowTree:
                 return root_node
 
             except IndexError:
-                print("cannot go further in iteration")
+                print("Cannot go further in iteration.")
+        else:
+            # Fallback: no connection for this node, mark as leaf
+            root_node.children = []
+            return root_node
 
     async def get_settings():
-        
         return {
             "api_key": {
                 "value": "",
@@ -101,7 +126,7 @@ class WorkflowTree:
             # no children → end of path
             return None
 
-        # for now, pick the first child (can add branching logic later)
+        # pick the first child (can extend with branching logic later)
         next_node = self.current_node.children[0]
         self.current_node_name = next_node.name
         return next_node
@@ -123,7 +148,6 @@ class WorkflowTree:
         repr = []
         for root in self.roots:
             repr.extend(self._recursive_print(root))
-
         return "".join(repr)
 
     def __str__(self):

@@ -60,6 +60,7 @@ class AppConfig(BaseSettings):
 
     # Encryption
     telex_encryption_key: str
+    credential_encryption_key: str = Field(alias="CREDENTIAL_ENCRYPTION_KEY")
 
     # Agent URLs
     agent_urls: Dict[str, str] = {

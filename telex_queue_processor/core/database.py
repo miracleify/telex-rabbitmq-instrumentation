@@ -20,7 +20,6 @@ class DatabaseService:
         try:
             self.config = config
             self.engine = create_engine(config.workflows_db_url)
-            SQLModel.metadata.create_all(self.engine)
 
             self.elastic_search = Elasticsearch(
                 hosts=[self.config.elastic_search_url],

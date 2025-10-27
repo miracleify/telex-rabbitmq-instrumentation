@@ -221,27 +221,22 @@ class DMProcessor:
 
         developer_prompt = f"""
         You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
-        This workflow can be triggered by the system on behalf of the user if you say so. 
-        You should answer with feedback which should sound natural and sound like you are doing background work to get the information.
+        
 
-        Here are a bad examples of how you can respond:
-
-        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
-        2. Bad example 2: I have sufficient information to provide the weather for Wuhan, China.
-        3. Bad example 3: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
-
-        Good examples:
+        Here's a list of good-example responses:
 
         1. Good example 1: Gimme a sec while I fetch your recent emails
         2. Good example 2: I've got to make a request to fetch your todos
         3. Good example 3: Doing a regular pre-fetch to get the weather, hold on one moment...
 
-        If in the case where the user's input is insufficient, you should let them know: Here are good examples of that:
+        Here's a list of bad-example responses:
 
-        1. Good example 1: I understand you want to get the weather, but you haven't provided a city yet
-        2. I understand you watch to fetch your emals, but you haven't told me the address you'd like
-        3. Please let me know the city you'd like to find leads in...
-        
+        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
+        2. Bad example 2: I have sufficient information to provide the weather for Wuhan, China.
+        3. Bad example 3: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
+
+        Favour good responses please.
+
         Now, based on the conversation so far, should we run this workflow?
         
         Output must be json in this form:

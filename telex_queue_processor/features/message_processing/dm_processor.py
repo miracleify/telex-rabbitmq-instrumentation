@@ -224,6 +224,11 @@ class DMProcessor:
         This workflow can be triggered by the system on behalf of the user if you say so. 
         You should answer with true if there is sufficient input to run the workflow, else, answer with false.
         Ensure your reason sounds like feedback to the user so they can respond appropriately or provide necessary input if need be.
+
+        An example is: gimme a sec while I fetch your recent emails... This is a good example for a prompt where the user asked for their recent emails. It should sound natural. Here is a bad example:
+
+        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
+        2. Bad example 2: I have sufficient information to provide the weather for Wuhan, China.
         
         Now, based on the conversation so far, should we run this workflow?
         

@@ -24,11 +24,14 @@ class MessageOutputHandler:
             )
             full_msg = self.context.standard_msg.message
 
-            async for char in iterated_string(full_msg):
-                self.context.standard_msg.message = char
-                await self.context.centrifuge_service.send_dm_message(
-                    standard_msg=self.context.standard_msg, thread_id=thread_id
-                )
+            try:
+                async for char in iterated_string(full_msg):
+                    self.context.standard_msg.message = char
+                    await self.context.centrifuge_service.send_dm_message(
+                        standard_msg=self.context.standard_msg, thread_id=thread_id
+                    )
+            except Exception as e:
+                log.error("Streaming error", e=str(e))
 
             self.context.standard_msg.message = full_msg
             self.context.standard_msg.thread_id = thread_id

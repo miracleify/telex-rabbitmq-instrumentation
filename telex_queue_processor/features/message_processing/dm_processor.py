@@ -166,15 +166,15 @@ class DMProcessor:
 
         history_list.append({"role": "user", "content": dm_context.message_text})
 
-        should_run, should_run_reason, natural_sounding_reason = await self._check_should_run(
+        should_run, should_run_reason = await self._check_should_run(
             has_workflow=has_workflow, history_list=history_list, dm_context=dm_context
         )
 
         try:
             log.info("now streaming from agent")
             offset = 5
-            for i in range(0, len(natural_sounding_reason), offset):
-                dm_context.set_message(natural_sounding_reason[i : i + offset])
+            for i in range(0, len(should_run_reason), offset):
+                dm_context.set_message(should_run_reason[i : i + offset])
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
@@ -190,7 +190,7 @@ class DMProcessor:
                 message_history=history_list,
             )
 
-        dm_context.set_message(natural_sounding_reason)
+        dm_context.set_message(should_run_reason)
         dm_context.set_thread_id(thread_id)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
@@ -215,7 +215,7 @@ class DMProcessor:
                 should_run_reason = "I'm sorry, I couldn't process your message."
 
             return False, should_run_reason
-
+        
         workflow_name = dm_context.agent.workflow.name or ""
         workflow_description = dm_context.agent.workflow.description or ""
 
@@ -223,28 +223,34 @@ class DMProcessor:
         You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
         
 
-        Here's a list of good-example responses:
-
-        1. Good example 1: Gimme a sec while I fetch your recent emails
-        2. Good example 2: I've got to make a request to fetch your todos
-        3. Good example 3: Doing a regular pre-fetch to get the weather, hold on one moment...
-
-        Here's a list of bad-example responses:
-
-        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
-        2. Bad example 2: I have sufficient information to provide the weather for Wuhan, China.
-        3. Bad example 3: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
-
-        Favour good responses please.
-
         Now, based on the conversation so far, should we run this workflow?
         
         Output must be json in this form:
         """
 
-        developer_prompt += "{should_run: true|false, reason: string, natural_sounding_reason: string}"
+        developer_prompt += "{should_run: true|false}"
+
+        assistant_prompt = f"""
+        You are a naturally sounding assistant that speaks in first person. You are to give a reason. 
+
+        Here's a list of good-example responses:
+
+        1. Good example 1: Gimme a sec while I fetch your recent emails
+        3. Good example 2: Doing a regular pre-fetch to get the weather, hold on one moment...
+        4. Good example 3: You haven't given me a city name that I will use to call the weather workfow
+
+        Here's a list of bad-example responses:
+
+        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
+        2. Bad example 2: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
+        3. Bad example 3: Insufficient input provided
+
+        """
+
+        assistant_prompt += "{reason: string}"
 
         history_list.append({"role": "developer", "content": developer_prompt})
+        history_list.append({"role": "assistant", "content": assistant_prompt})
 
         should_run_response = self.llm_service.openai_client.responses.create(
             model=self.config.openai_function_calls_model,
@@ -256,13 +262,14 @@ class DMProcessor:
             raw_result = should_run_response.output[0].content[0].text
             json_string_result = strip_markdown_fences(raw_result)
 
+            log.info("json string result", jsr=json_string_result)
+
             try:
                 json_result = json.loads(json_string_result)
                 should_run = json_result.get("should_run")
                 should_run_reason = json_result.get("reason")
-                natural_sounding_reason = json_result.get("natural_sounding_reason")
 
-                return should_run, should_run_reason, natural_sounding_reason
+                return should_run, should_run_reason
 
             except json.JSONDecodeError:
                 log.error("Failed to parse should run response")

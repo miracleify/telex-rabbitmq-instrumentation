@@ -166,15 +166,15 @@ class DMProcessor:
 
         history_list.append({"role": "user", "content": dm_context.message_text})
 
-        should_run, should_run_reason = await self._check_should_run(
+        should_run, should_run_reason, natural_sounding_reason = await self._check_should_run(
             has_workflow=has_workflow, history_list=history_list, dm_context=dm_context
         )
 
         try:
             log.info("now streaming from agent")
             offset = 5
-            for i in range(0, len(should_run_reason), offset):
-                dm_context.set_message(should_run_reason[i : i + offset])
+            for i in range(0, len(natural_sounding_reason), offset):
+                dm_context.set_message(natural_sounding_reason[i : i + offset])
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
@@ -190,7 +190,7 @@ class DMProcessor:
                 message_history=history_list,
             )
 
-        dm_context.set_message(should_run_reason)
+        dm_context.set_message(natural_sounding_reason)
         dm_context.set_thread_id(thread_id)
         self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
@@ -242,7 +242,7 @@ class DMProcessor:
         Output must be json in this form:
         """
 
-        developer_prompt += "{should_run: true|false, reason: string}"
+        developer_prompt += "{should_run: true|false, reason: string, natural_sounding_reason: string}"
 
         history_list.append({"role": "developer", "content": developer_prompt})
 
@@ -260,8 +260,9 @@ class DMProcessor:
                 json_result = json.loads(json_string_result)
                 should_run = json_result.get("should_run")
                 should_run_reason = json_result.get("reason")
+                natural_sounding_reason = json_result.get("natural_sounding_reason")
 
-                return should_run, should_run_reason
+                return should_run, should_run_reason, natural_sounding_reason
 
             except json.JSONDecodeError:
                 log.error("Failed to parse should run response")

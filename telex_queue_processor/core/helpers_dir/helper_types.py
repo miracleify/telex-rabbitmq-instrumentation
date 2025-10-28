@@ -2,12 +2,20 @@
 Helper types and enums for integration and message processing
 """
 
+from uuid import uuid4
 from enum import Enum
 from typing import NamedTuple, Optional
 from dataclasses import dataclass
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.orchestrator import WorkflowExecutionStatus
-from telex_queue_processor.models.integrations import TelexStandardFormatModel, Integration, DMTask, TelexAgent
+from telex_queue_processor.models.integrations import (
+    TelexStandardFormatModel,
+    Integration,
+    DMTask,
+    TelexAgent,
+)
+from telex_queue_processor.models.orchestrator import Workflow, WorkflowNode
+
 
 class TargetURLType(Enum):
     DM = "dm"
@@ -29,6 +37,7 @@ class WorkflowUpdate:
     trigger_next_step: bool = False
     current_task_id: Optional[str] = None
 
+
 @dataclass
 class BaseContext:
     standard_msg: TelexStandardFormatModel
@@ -38,6 +47,7 @@ class BaseContext:
     agent: Optional[TelexAgent] = None
     debug_mode: int = 0
 
+
 @dataclass
 class ExistingTaskProcessingResult:
     task_id: Optional[str] = None
@@ -45,12 +55,14 @@ class ExistingTaskProcessingResult:
     should_return_early: bool = False
     early_return_message: Optional[str] = None
 
+
 @dataclass(kw_only=True)
 class HandleDebugCommandReturn:
     remaining_message: str = ""
     new_debug_mode: int
     should_return_early: bool
     early_return_message: Optional[str] = None
+
 
 @dataclass(kw_only=True)
 class DMContext(BaseContext):
@@ -75,6 +87,37 @@ class DMContext(BaseContext):
     def append_message(self, text: str):
         self.standard_msg.message += text
 
+    @classmethod
+    def create_new(self):
+        """
+        Create a new DMContext based on this one but reset message-specific fields.
+        Performs a deep copy of standard_msg and clears common message/thread/timestamp fields
+        if they exist on the model.
+        """
+        new_standard_msg = TelexStandardFormatModel(message="")
+
+        dummy_workflow = Workflow(
+            name="dummy workflow",
+            nodes=[
+                WorkflowNode(
+                    id=str(uuid4()), name="dummy workflow node", type="a2a/dummy-workflow"
+                )
+            ],
+        )
+
+        return DMContext(
+            channel_id=str(uuid4()),
+            org_id=str(uuid4()),
+            agent_id=str(uuid4()),
+            dm_meta_key=str(uuid4()),
+            standard_msg=new_standard_msg,
+            agent=TelexAgent(id=str(uuid4()), name="dummy agent", workflow=dummy_workflow),
+            tasks_key="dummy_key",
+            return_url="https://api.dummy.io",
+            message_text="",
+        )
+
+
 @dataclass(kw_only=True)
 class ResponseContext(BaseContext):
     a2a_response: a2a.SendMessageResponse
@@ -98,10 +141,12 @@ class ResponseContext(BaseContext):
             supports_push_notifications=None,  # or derive from dm if available
             a2a_response=a2a_response,
         )
-    
+
+
 @dataclass
 class DebugContext:
     """Context for debug command processing"""
+
     message_text: str
     debug_mode: int
     dm_meta_key: str
@@ -122,9 +167,11 @@ class DebugContext:
             return_url=dm.return_url,
         )
 
+
 @dataclass
 class AgentRequestContext:
     """Context for agent communication"""
+
     agent: Integration
     rpc_request: a2a.SendMessageRequest
     is_streaming: bool = False

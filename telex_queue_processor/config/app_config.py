@@ -61,6 +61,8 @@ class AppConfig(BaseSettings):
     # Encryption
     telex_encryption_key: str
     credential_encryption_key: str = Field(alias="CREDENTIAL_ENCRYPTION_KEY")
+    a2a_jwt_secret: str
+    a2a_jwt_expiry_in_seconds: int = 3600 * 24 # 1 day
 
     # Agent URLs
     agent_urls: Dict[str, str] = {

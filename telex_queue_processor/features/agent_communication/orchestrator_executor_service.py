@@ -21,6 +21,7 @@ from telex_queue_processor.services.llm_service import LLMService
 from telex_queue_processor.core.types.llm_types import (
     OpenAIConversationList,
 )
+from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 
 from telex_queue_processor.features.agent_communication.helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
@@ -67,6 +68,7 @@ class OrchestratorExecutorService:
         response_manager: ResponseManager,
         llm_service: LLMService,
         pika_service: PikaService,
+        redis_service: RedisService,
         centrifuge_service: Optional[CentrifugeService] = None,
         config: AppConfig,
         logger,
@@ -77,6 +79,7 @@ class OrchestratorExecutorService:
         self.centrifuge_service = centrifuge_service
         self.config = config
         self.llm_service = llm_service
+        self.redis_service = redis_service
         self.pika_service = pika_service
         self.logger = logger
         self.mcp_client = MCPClient()
@@ -199,6 +202,7 @@ class OrchestratorExecutorService:
             pika_service=self.pika_service,
             centrifuge_service=self.centrifuge_service,
             mcp_client=self.mcp_client,
+            redis_service=self.redis_service,
             config=self.config,
             logger=self.logger,
             execution_id=execution_id,

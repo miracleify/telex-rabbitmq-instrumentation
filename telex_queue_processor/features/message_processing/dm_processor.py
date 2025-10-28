@@ -215,24 +215,42 @@ class DMProcessor:
                 should_run_reason = "I'm sorry, I couldn't process your message."
 
             return False, should_run_reason
-
+        
         workflow_name = dm_context.agent.workflow.name or ""
         workflow_description = dm_context.agent.workflow.description or ""
 
         developer_prompt = f"""
         You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
-        This workflow can be triggered by the system on behalf of the user if you say so. 
-        You should answer with true if there is sufficient input to run the workflow, else, answer with false.
-        Ensure your reason sounds like feedback to the user so they can respond appropriately or provide necessary input if need be.
         
+
         Now, based on the conversation so far, should we run this workflow?
         
         Output must be json in this form:
         """
 
-        developer_prompt += "{should_run: true|false, reason: string}"
+        developer_prompt += "{should_run: true|false}"
+
+        assistant_prompt = f"""
+        You are a naturally sounding assistant that speaks in first person. You are to give a reason. 
+
+        Here's a list of good-example responses:
+
+        1. Good example 1: Gimme a sec while I fetch your recent emails
+        3. Good example 2: Doing a regular pre-fetch to get the weather, hold on one moment...
+        4. Good example 3: You haven't given me a city name that I will use to call the weather workfow
+
+        Here's a list of bad-example responses:
+
+        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
+        2. Bad example 2: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
+        3. Bad example 3: Insufficient input provided
+
+        """
+
+        assistant_prompt += "{reason: string}"
 
         history_list.append({"role": "developer", "content": developer_prompt})
+        history_list.append({"role": "assistant", "content": assistant_prompt})
 
         should_run_response = self.llm_service.openai_client.responses.create(
             model=self.config.openai_function_calls_model,
@@ -243,6 +261,8 @@ class DMProcessor:
         if should_run_response.output:
             raw_result = should_run_response.output[0].content[0].text
             json_string_result = strip_markdown_fences(raw_result)
+
+            log.info("json string result", jsr=json_string_result)
 
             try:
                 json_result = json.loads(json_string_result)

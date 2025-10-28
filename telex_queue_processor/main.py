@@ -87,6 +87,23 @@ async def handle_direct_message(data: Dict[str, Any]) -> str:
     return result
 
 @safe_execution
+@app.task(name="telex_queue_processor.handle_a2a_push_notification")
+async def handle_a2a_push_notification(data: Dict[str, Any]) -> str:
+    """
+    Handle an a2a push notification
+    
+    Args:
+        data: A2A response containing the agent think
+        
+    Returns:
+        Success message
+    """
+    message_service = container.get_message_service()
+    result = await message_service.process_push_notification(data)
+    logger.info(f"Handle push notification completed for channel: {data.get('channel_id')}")
+    return result
+
+@safe_execution
 @app.task(name="telex_queue_processor.handle_processed_intervals_message")
 async def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     """

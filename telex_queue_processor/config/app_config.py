@@ -10,6 +10,8 @@ class AppConfig(BaseSettings):
     celery_broker_url: str
     celery_backend_url: str
     main_queue: str
+    workflows_queue: str
+    dummy_workflows_queue: str = "workflows_dummy_queue"
 
     # Environment
     app_env: env_type

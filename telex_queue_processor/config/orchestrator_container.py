@@ -31,7 +31,7 @@ class OrchestratorServiceContainer:
         self._centrifuge_service = None
 
     @lru_cache(maxsize=1)
-    def get_redis_client(self):
+    def get_redis_service(self):
         if self._redis_client is None:
             self._redis_client = RedisService(self.config).get_client()
         return self._redis_client
@@ -70,7 +70,7 @@ class OrchestratorServiceContainer:
     def get_response_manager(self) -> ResponseManager:
         if self._response_manager is None:
             self._response_manager = ResponseManager(
-                redis_client=self.get_redis_client(),
+                redis_client=self.get_redis_service(),
                 db_service=self.get_database_service(),
                 config=self.config
             )
@@ -95,6 +95,7 @@ class OrchestratorServiceContainer:
                 llm_service=self.get_llm_service(),
                 centrifuge_service=self.get_centrifuge_service(),
                 response_manager=self.get_response_manager(),
+                redis_service=self.get_redis_service(),
                 pika_service=self.get_pika_service(),
                 config=self.config,
                 logger=logger

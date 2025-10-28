@@ -16,6 +16,7 @@ from telex_queue_processor.models.orchestrator import (
 from telex_queue_processor.models.workflow_tree import WorkflowTree
 from telex_queue_processor.services.pika_service import PikaService
 from telex_queue_processor.services.llm_service import LLMService
+from telex_queue_processor.services.redis import RedisService
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from ....services.mcp_service import MCPClient
 
@@ -27,6 +28,7 @@ class WorkflowExecutionContext:
     # Services
     http_client: HttpClient
     db_service: DatabaseService
+    redis_service: RedisService
     response_manager: ResponseManager
     llm_service: LLMService
     pika_service: PikaService

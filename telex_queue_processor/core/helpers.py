@@ -332,6 +332,10 @@ class URLManager:
         prefix = "ping.staging" if environment == "staging" else "ping"
         return f"https://{prefix}.telex.im/v1/a2a/return/{channel_id}"
 
+    def get_agent_push_notification_webhook_url(environment: env_type, channel_id: str) -> str:
+        prefix = "ping.staging" if environment == "staging" else "ping"
+        return f"https://{prefix}.telex.im/v1/a2a/webhooks/{channel_id}"  
+
     def get_workflow_webhook_url(environment: env_type, execution_id: str) -> str:
         """
         Constructs the webhook URL for receiving agent responses and otherwise.

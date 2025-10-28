@@ -18,6 +18,7 @@ from telex_queue_processor.core.helpers import ResponseManager
 from telex_queue_processor.features.message_processing.webhook_processor import (
     WebhookProcessor,
 )
+from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.services.redis import redis_keys
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 from telex_queue_processor.core.database import DatabaseService
@@ -26,7 +27,8 @@ from telex_queue_processor.features.agent_communication.orchestrator_service imp
     OrchestratorService,
 )
 from telex_queue_processor.services.llm_service import LLMService
-
+import telex_queue_processor.models.a2a as a2a 
+from telex_queue_processor.core.helpers_dir.message_sender import MessageSender
 
 class MessageService:
     """Main service for processing different types of messages"""
@@ -51,6 +53,8 @@ class MessageService:
         self.config = config
         self.logger = logger
         self.centrifuge_service = centrifuge_service
+        self.response_manager = response_manager
+        self.message_sender = MessageSender(config=config, http_client=http_client, logger=logger)
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
@@ -112,9 +116,9 @@ class MessageService:
             self.logger.error(f"Error in process_direct_message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
-    def process_intervals_message(self, data: Dict[str, Any]) -> str:
+    def process_push_notification(self, data: Dict[str, Any]) -> str:
         """
-        Process a message from processed intervals (push notifications from agents)
+        Process a push notifications from an agent
 
         Args:
             data: Processed message data from agent
@@ -126,33 +130,36 @@ class MessageService:
             channel_id = self.channel_manager.extract_channel_id(
                 data.get("channel_id"), data.get("webhook_slug")
             )
-            api_key = data.get("api_key")
-            agent_details = self.integration_manager.get_agent_details_from_api_key(
-                api_key
-            )
+            a2a_msg = data.get("message_content")
 
-            route_type = data.get("route_type")
+            try:
+                a2a_msg = a2a.SendMessageRequest.model_validate(a2a_msg)
+            except:
+                pass
+
+            standard_msg = TelexStandardFormatModel(channel_id=channel_id,message="")
+            standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_msg, standard_msg)
 
             if not channel_id:
                 raise MessageProcessingError("No channel id or webhook slug supplied")
 
-            if route_type == "workflows":
-                return self.webhook_processor.handle_workflows_response(
-                    execution_id=channel_id, a2a_response=data.get("message_content")
-                )
+            self.message_sender.send_to_dm_channel(standard_msg)
 
-            is_dm_channel = self.redis_client.sismember(
-                redis_keys.direct_message_channels, channel_id
-            )
+            # if route_type == "workflows":
+            #     return self.webhook_processor.handle_workflows_response(
+            #         execution_id=channel_id, a2a_response=data.get("message_content")
+            #     )
 
-            if is_dm_channel:
-                return self.webhook_processor.process_dm_return_message(
-                    data, channel_id, agent_details
-                )
+            # is_dm_channel = True
 
-            return self.webhook_processor.process_channel_return_message(
-                data, channel_id, agent_details
-            )
+            # if is_dm_channel:
+            #     return self.webhook_processor.process_dm_return_message(
+            #         data, channel_id, agent_details
+            #     )
+
+            # return self.webhook_processor.process_channel_return_message(
+            #     data, channel_id, agent_details
+            # )
 
         except Exception as e:
             self.logger.error(f"Error in process_intervals_message: {e}")

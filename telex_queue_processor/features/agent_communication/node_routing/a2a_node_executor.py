@@ -18,6 +18,7 @@ import telex_queue_processor.queries.integrations as integration_queries
 import telex_queue_processor.queries.workflows as workflow_queries
 from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
 from ..state_management.workflow import WorkflowExecutionDBStateManager
+from telex_queue_processor.services.jwt_service import JWTService
 
 
 class A2ANodeExecutor:
@@ -278,29 +279,52 @@ class A2ANodeExecutor:
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""
-        webhook_url = URLManager.get_workflow_webhook_url(
+        webhook_url = URLManager.get_agent_push_notification_webhook_url(
             self.context.config.app_env, self.context.execution_id
         )
 
-        api_key_fetch = self.context.db_service.fetch_single_row(
-            integration_queries.fetch_api_key_from_agent_id,
-            params=(self.context.standard_msg.agent_id,),
+        jwt = JWTService.create_agent_token(
+            agent_id=self.context.standard_msg.agent_id,
+            secret=self.context.config.a2a_jwt_secret,
+            expiry_in_seconds=self.context.config.a2a_jwt_expiry_in_seconds,
         )
+
+        # Persist JWT in Redis using channel_id as key. Context is guaranteed to have a redis service.
+        try:
+            redis_client = self.context.redis_service
+            channel_id = self.context.standard_msg.channel_id
+
+            redis_key = f"a2a_jwt:{channel_id}"
+            expiry = self.context.config.a2a_jwt_expiry_in_seconds
+
+            try:
+                redis_client.sadd(redis_key, jwt)
+                redis_client.expire(redis_key, expiry)
+            except AttributeError:
+                try:
+                    redis_client.sadd(redis_key, jwt)
+                    redis_client.expire(redis_key, expiry)
+                except Exception:
+                    redis_client.sadd(redis_key, jwt)
+
+            log.info("Added A2A JWT to redis set", key=redis_key, expiry=expiry)
+        except Exception as e:
+            log.warning("Failed to persist A2A JWT to redis", error=str(e))
 
         return a2a.SendMessageRequest(
             params=a2a.MessageSendParams(
                 message=a2a_message,
-                # configuration=a2a.MessageSendConfiguration(
-                #     acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
-                #     pushNotificationConfig=a2a.PushNotificationConfig(
-                #         url=webhook_url,
-                #         authentication=a2a.PushNotificationAuthenticationInfo(
-                #             credentials=api_key_fetch.get("api_key", None),
-                #             schemes=["TelexApiKey"],
-                #         ),
-                #     ),
-                #     blocking=False,
-                # ),
+                configuration=a2a.MessageSendConfiguration(
+                    acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
+                    pushNotificationConfig=a2a.PushNotificationConfig(
+                        url=webhook_url,
+                        authentication=a2a.PushNotificationAuthenticationInfo(
+                            token=jwt,
+                            schemes=["Bearer"],
+                        ),
+                    ),
+                    blocking=False,
+                ),
             )
         )
 
@@ -336,9 +360,8 @@ if __name__ == "__main__":
     from telex_queue_processor.models.integrations import TelexStandardFormatModel
 
     container = ServiceContainer(config)
-    
-    response_manager = container.get_response_manager_service()
 
+    response_manager = container.get_response_manager_service()
 
     a2a_response = {
         "jsonrpc": "2.0",
@@ -378,6 +401,8 @@ if __name__ == "__main__":
 
     send_msg_response = a2a.SendMessageResponse.model_validate(a2a_response)
     standard_msg = TelexStandardFormatModel(message="")
-    response_manager.preload_standard_msg_with_a2a_parts(send_msg_response, standard_msg)
+    response_manager.preload_standard_msg_with_a2a_parts(
+        send_msg_response, standard_msg
+    )
 
     print(standard_msg)

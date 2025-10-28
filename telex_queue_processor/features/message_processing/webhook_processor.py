@@ -247,6 +247,10 @@ class WebhookProcessor:
         log.info("Standard message sent to Telex channel", channel_id=channel_id)
         return result
 
+    def stream_agent_push_notification(self, standard_msg):
+        self.message_sender.send_to_dm_channel(standard_msg)
+
+
     def process_dm_return_message(
         self, data: Dict[str, Any], channel_id: str, agent_details: Integration
     ) -> str:

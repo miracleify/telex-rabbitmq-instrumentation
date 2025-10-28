@@ -77,13 +77,13 @@ class OrchestratorService:
         async with app.setup():
             await workflow_coordinator.apply_async(
                 args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump], 
-                queue="workflows_queue_staging"
+                queue=self.config.workflows_queue
             )
 
             if self.config.is_staging:
                 await workflow_coordinator.apply_async(
                     args=[execution_id, validated_workflow.model_dump(), standard_msg_dump, message_history_dump],
-                    queue="workflows_dummy_queue" 
+                    queue=self.config.dummy_workflows_queue 
                 )
 
         LoggingManager.workflow_log_entry(

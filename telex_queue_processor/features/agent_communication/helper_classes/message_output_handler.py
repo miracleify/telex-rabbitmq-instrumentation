@@ -12,7 +12,7 @@ class MessageOutputHandler:
     async def send_skill_output(self):
         """Send skill output with streaming if available"""
 
-        log.info("i'm actually getting here, The message is: ", message=self.context.standard_msg.message)
+        print(f"MESSAGE: {self.context.standard_msg.message}")
 
         if not self.context.standard_msg.message:
             return

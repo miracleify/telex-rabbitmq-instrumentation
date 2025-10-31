@@ -24,7 +24,7 @@ class WorkflowNodeRouter:
             self.context.skill_output = self.llm_executor.execute()
 
         elif self.context.current_node.is_mcp_node:
-            self.context.skill_output = self.mcp_executor.execute()
+            self.context.skill_output = await self.mcp_executor.execute()
 
         elif self.context.current_node.is_n8n_node:
             self.context.skill_output = self.n8n_executor.execute()

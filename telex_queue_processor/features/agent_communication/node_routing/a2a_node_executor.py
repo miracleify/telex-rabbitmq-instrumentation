@@ -19,13 +19,14 @@ import telex_queue_processor.queries.workflows as workflow_queries
 from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
 from ..state_management.workflow import WorkflowExecutionDBStateManager
 from telex_queue_processor.services.jwt_service import JWTService
-
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
 
 class A2ANodeExecutor:
     """Handles execution of A2A agent nodes"""
 
     def __init__(self, context: WorkflowExecutionContext):
         self.context = context
+        self.flow_logger = LoggingManager(context)
 
     def execute(self):
         """Execute A2A node and update context"""
@@ -33,6 +34,7 @@ class A2ANodeExecutor:
         a2a_message = self._create_a2a_message(node_input)
         send_request = self._create_send_request(a2a_message)
 
+        self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
         log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
         response = self.context.http_client.post(
@@ -52,6 +54,8 @@ class A2ANodeExecutor:
             # let the agent know that we could not complete the A2A request
             self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
             return
+
+        self.flow_logger.http_response_log(message="Got response", data=response.json())
 
         actual_response = self._process_a2a_response(response.json())
 

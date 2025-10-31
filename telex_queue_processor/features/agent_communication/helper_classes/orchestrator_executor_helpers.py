@@ -45,7 +45,8 @@ class WorkflowExecutionContext:
     workflow_tree: WorkflowTree
     current_node: WorkflowNode
     a2a_task_id: str
-    previous_node: Optional[WorkflowNode] = None
     skill_output: str = ""
+    channel_id: Optional[str] = None
+    previous_node: Optional[WorkflowNode] = None
     should_exit: bool = False
     node_outputs: dict[str, Any] = field(default_factory=dict)

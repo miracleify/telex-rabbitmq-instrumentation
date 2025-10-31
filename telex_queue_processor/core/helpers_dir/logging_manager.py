@@ -9,28 +9,45 @@ from telex_queue_processor.models.integrations import (
 from telex_queue_processor.models.orchestrator import Agent
 from telex_queue_processor.core.helpers_dir.helper_types import BaseContext
 from telex_queue_processor.models.orchestrator import Workflow
+from telex_queue_processor.config.structlogging import log
+
 class LoggingManager:
     """Manages agent logging operations"""
 
     def __init__(self, context: BaseContext):
-        self.context = context
-        base_log_path = "logs/agent-logs"
-        os.makedirs(base_log_path, exist_ok=True)
-        self.log_file_path = os.path.join(base_log_path, f"{context.channel_id}.txt")
+        try:
+            self.context = context
+            base_log_path = "logs/agent-logs"
+            os.makedirs(base_log_path, exist_ok=True)
+            self.log_file_path = os.path.join(base_log_path, f"{context.channel_id}.txt")
+        except Exception as e:
+            log.error("Error initializing LoggingManager", error=str(e))
+            self.context = context
+            self.log_file_path = None
 
     @property
     def timestamp(self):
-        return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        except Exception as e:
+            log.error("Error getting timestamp", error=str(e))
+            return datetime.datetime.now().isoformat()
 
     def filewrite(self, *, header:Optional[str] = "", content: str):
-        with open(self.log_file_path, "a+", encoding="utf-8") as file:
-            file.write(f"{self.timestamp} - {header}\n")
+        try:
+            if not self.log_file_path:
+                log.error("No log file path available for filewrite")
+                return
+            with open(self.log_file_path, "a+", encoding="utf-8") as file:
+                file.write(f"{self.timestamp} - {header}\n")
 
-            if isinstance(content, str):
-                file.write(content)
-            else:
-                file.write(json.dumps(content, indent=2, ensure_ascii=False))
-            file.write("\n\n")
+                if isinstance(content, str):
+                    file.write(content)
+                else:
+                    file.write(json.dumps(content, indent=2, ensure_ascii=False))
+                file.write("\n\n")
+        except Exception as e:
+            log.error("Error in filewrite", error=str(e))
 
     @staticmethod
     def agent_log_entry(
@@ -44,39 +61,78 @@ class LoggingManager:
             label: Label for the log entry
             data: Data to log
         """
-        base_log_path = "logs/agent-logs"
-        os.makedirs(base_log_path, exist_ok=True)
-        log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
+        try:
+            base_log_path = "logs/agent-logs"
+            os.makedirs(base_log_path, exist_ok=True)
+            log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
 
-        timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        with open(log_file_path, "a+", encoding="utf-8") as file:
-            file.write(f"========== {label} ({timestamp}) ==========\n")
-            if agent:
-                file.write(agent.base_url)
+            timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with open(log_file_path, "a+", encoding="utf-8") as file:
+                file.write(f"========== {label} ({timestamp}) ==========\n")
+                if agent:
+                    file.write(agent.base_url)
 
-            if isinstance(data, str):
-                file.write(data)
-            else:
-                file.write(json.dumps(data, indent=2, ensure_ascii=False))
-            file.write("\n\n")
+                if isinstance(data, str):
+                    file.write(data)
+                else:
+                    file.write(json.dumps(data, indent=2, ensure_ascii=False))
+                file.write("\n\n")
+        except Exception as e:
+            log.error("Error in agent_log_entry", error=str(e))
 
-    def http_request_log(self, data):
-        self.filewrite(header="REQUEST", content=data)
+    def http_request_log(self, *, message: Optional[str], data):
+        try:
+            if message:
+                self.filewrite(content=message)
+
+            self.filewrite(header="REQUEST", content=data)
+        except Exception as e:
+            log.error("Error in writing log to file", error=str(e))
+
+    def http_response_log(self, *, message: Optional[str], data):
+        try:
+            if message:
+                self.filewrite(content=message)
+
+            self.filewrite(header="RESPONSE", content=data)
+        except Exception as e:
+            log.error("Error in writing log to file", error=str(e))
 
     def centrifugo_connection_log(self, is_connected: bool):
-        if is_connected:
-            self.filewrite(content="Successfully connected to centrifugo ✅")
-        else:
-            self.filewrite(content="Failed to connect to centrifugo ❌")
+        try:
+            if is_connected:
+                self.filewrite(content="Successfully connected to centrifugo ✅")
+            else:
+                self.filewrite(content="Failed to connect to centrifugo ❌")
+        except Exception as e:
+            log.error("Error in centrifugo_connection_log", error=str(e))
 
     def has_workflow_log(self, workflow: Workflow | None):
-        if workflow:
-            self.filewrite(content="Agent workflow found ✅")
-        else:
-            self.filewrite(content="Agent workflow not found ❌")
+        try:
+            if workflow:
+                self.filewrite(content="Agent workflow found ✅")
+            else:
+                self.filewrite(content="Agent workflow not found ❌")
+        except Exception as e:
+            log.error("Error in has_workflow_log", error=str(e))
 
     def generic_log_entry(self, content:str):
-        self.filewrite(content=content)
+        try:
+            self.filewrite(content=content)
+        except Exception as e:
+            log.error("Error in generic_log_entry", error=str(e))
+
+    def exiting_for_some_reason(self):
+        try:
+            self.filewrite(content="🏃‍➡️exiting for some reason. sorry...")
+        except Exception as e:
+            log.error("Error in generic_log_entry", error=str(e))
+
+    def workflow_already_completed(self):
+        try:
+            self.filewrite(content="Workflow run already completed 🙏... Trigger a new one")
+        except Exception as e:
+            log.error("Error in generic_log_entry", error=str(e))
 
     @staticmethod
     def workflow_log_entry(
@@ -91,24 +147,27 @@ class LoggingManager:
         """
         Create log entry for workflow
         """
+        try:
+            base_log_path = "logs/workflow-logs"
+            os.makedirs(base_log_path, exist_ok=True)
+            log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
 
-        base_log_path = "logs/workflow-logs"
-        os.makedirs(base_log_path, exist_ok=True)
-        log_file_path = os.path.join(base_log_path, f"{channel_id}.txt")
+            timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with open(log_file_path, "a+", encoding="utf-8") as file:
+                file.write(f"========== {label.upper()} - ({timestamp}) ==========\n")
+                file.write(f"== Exection ID: {execution_id} ==\n")
 
-        with open(log_file_path, "a+", encoding="utf-8") as file:
-            file.write(f"========== {label.upper()} - ({timestamp}) ==========\n")
-            file.write(f"== Exection ID: {execution_id} ==\n")
+                if agent:
+                    file.write(f"== {agent.name} - {agent.url} - ({agent.id}) ==\n")
 
-            if agent:
-                file.write(f"== {agent.name} - {agent.url} - ({agent.id}) ==\n")
+                if isinstance(data, str):
+                    file.write(data)
+                elif isinstance(data, BaseModel):
+                    file.write(data.model_dump_json(indent=4))
+                else:
+                    file.write(json.dumps(data, indent=2, ensure_ascii=False))
+                file.write("\n\n")
+        except Exception as e:
+            log.error("Error in workflow_log_entry", error=str(e))
 
-            if isinstance(data, str):
-                file.write(data)
-            elif isinstance(data, BaseModel):
-                file.write(data.model_dump_json(indent=4))
-            else:
-                file.write(json.dumps(data, indent=2, ensure_ascii=False))
-            file.write("\n\n")

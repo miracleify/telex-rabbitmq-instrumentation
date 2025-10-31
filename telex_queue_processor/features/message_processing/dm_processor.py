@@ -43,9 +43,9 @@ from telex_queue_processor.core.helpers import (
     IntegrationManager,
     MessageSender,
     ChannelManager,
-    LoggingManager,
     URLManager,
 )
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
 from telex_queue_processor.services.llm_service import LLMService
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 
@@ -110,6 +110,8 @@ class DMProcessor:
         )
         self.db_service = db_service
 
+        self.flow_logger = None
+
     async def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
@@ -131,14 +133,17 @@ class DMProcessor:
 
             self._attach_agent_to_context(dm_context)
 
-            # debug_return = self.debug_manager.handle_debug_mode(dm_context)
-            # if debug_return.should_return_early:
-            #     return debug_return.early_return_message
+            self.flow_logger = LoggingManager(dm_context)
+
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
 
             await self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
+            dm_context.set_message("sorry, I could not process your request, try again.")
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
     async def _stream_agent_response(
@@ -156,9 +161,12 @@ class DMProcessor:
         except Exception as e:
             log.error("Failed to connect to Centrifugo", e=str(e))
 
+        self.flow_logger.centrifugo_connection_log(centrifuge_is_connected)
+
         thread_id = str(uuid4())
 
         has_workflow = dm_context.agent.workflow
+        self.flow_logger.has_workflow_log(has_workflow)
 
         history_list = self.llm_service.elastic_output_to_openai_format(
             raw_conversation
@@ -183,6 +191,8 @@ class DMProcessor:
             await self.centrifuge_service.disconnect()
 
         if should_run:
+            self.flow_logger.generic_log_entry("Now registering workflow run")
+
             history_list.pop(-2)
             await self.orchestrator_service.register_workflow(
                 validated_workflow=dm_context.agent.workflow,

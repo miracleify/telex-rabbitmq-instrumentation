@@ -1,5 +1,5 @@
 from pprint import pprint
-from typing import Any
+from typing import Any, Optional
 import json
 from uuid import uuid4
 from sqlmodel import select
@@ -31,7 +31,7 @@ class A2ANodeExecutor:
     def execute(self):
         """Execute A2A node and update context"""
         node_input = self._prepare_node_input()
-        a2a_message = self._create_a2a_message(node_input)
+        a2a_message = self._create_a2a_message(node_input, self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
         self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
@@ -256,7 +256,7 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, node_input) -> a2a.Message:
+    def _create_a2a_message(self, node_input, history_list: Optional[list]) -> a2a.Message:
         """Create A2A message with tool input"""
         # Normalize node_input to a string
         if isinstance(node_input, list):
@@ -268,6 +268,11 @@ class A2ANodeExecutor:
             text = str(node_input)
 
         msg_parts = [a2a.TextPart(text=text)]
+
+        if history_list:
+            data_list_part = [a2a.TextPart(text=item.content) for item in history_list]
+            data_part = a2a.DataPart(data=data_list_part)
+            msg_parts.append(data_part)
 
         return a2a.Message(
             role="user",
@@ -322,8 +327,8 @@ class A2ANodeExecutor:
                     acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
                     pushNotificationConfig=a2a.PushNotificationConfig(
                         url=webhook_url,
+                        token=jwt,
                         authentication=a2a.PushNotificationAuthenticationInfo(
-                            token=jwt,
                             schemes=["Bearer"],
                         ),
                     ),

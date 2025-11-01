@@ -134,8 +134,7 @@ class OrchestratorExecutorService:
         state_manager = WorkflowExecutionDBStateManager(context)
         workflow_execution = state_manager.initialize_execution_state()
 
-        context.channel_id = workflow_execution.channel_id
-        self.flow_logger = LoggingManager(context)
+        self.flow_logger = LoggingManager(workflow_execution.channel_id)
 
         if context.should_exit:
             self.flow_logger.workflow_already_completed()

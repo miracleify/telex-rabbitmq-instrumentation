@@ -11,18 +11,19 @@ from telex_queue_processor.core.helpers_dir.helper_types import BaseContext
 from telex_queue_processor.models.orchestrator import Workflow
 from telex_queue_processor.config.structlogging import log
 
+
 class LoggingManager:
     """Manages agent logging operations"""
 
-    def __init__(self, context: BaseContext):
+    def __init__(self, channel_id: str):
         try:
-            self.context = context
             base_log_path = "logs/agent-logs"
             os.makedirs(base_log_path, exist_ok=True)
-            self.log_file_path = os.path.join(base_log_path, f"{context.channel_id}.txt")
+            self.log_file_path = os.path.join(
+                base_log_path, f"{channel_id}.txt"
+            )
         except Exception as e:
             log.error("Error initializing LoggingManager", error=str(e))
-            self.context = context
             self.log_file_path = None
 
     @property
@@ -33,7 +34,7 @@ class LoggingManager:
             log.error("Error getting timestamp", error=str(e))
             return datetime.datetime.now().isoformat()
 
-    def filewrite(self, *, header:Optional[str] = "", content: str):
+    def filewrite(self, *, header: Optional[str] = "", content: str):
         try:
             if not self.log_file_path:
                 log.error("No log file path available for filewrite")
@@ -116,9 +117,15 @@ class LoggingManager:
         except Exception as e:
             log.error("Error in has_workflow_log", error=str(e))
 
-    def generic_log_entry(self, content:str):
+    def generic_log_entry(self, content: str):
         try:
             self.filewrite(content=content)
+        except Exception as e:
+            log.error("Error in generic_log_entry", error=str(e))
+
+    def error_log_entry(self, content: str):
+        try:
+            self.filewrite(content=f"❌ Error: {content}")
         except Exception as e:
             log.error("Error in generic_log_entry", error=str(e))
 
@@ -130,7 +137,9 @@ class LoggingManager:
 
     def workflow_already_completed(self):
         try:
-            self.filewrite(content="Workflow run already completed 🙏... Trigger a new one")
+            self.filewrite(
+                content="Workflow run already completed 🙏... Trigger a new one"
+            )
         except Exception as e:
             log.error("Error in generic_log_entry", error=str(e))
 
@@ -170,4 +179,3 @@ class LoggingManager:
                 file.write("\n\n")
         except Exception as e:
             log.error("Error in workflow_log_entry", error=str(e))
-

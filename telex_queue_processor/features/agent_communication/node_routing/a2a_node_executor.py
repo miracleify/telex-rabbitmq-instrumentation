@@ -26,7 +26,7 @@ class A2ANodeExecutor:
 
     def __init__(self, context: WorkflowExecutionContext):
         self.context = context
-        self.flow_logger = LoggingManager(context)
+        self.flow_logger = LoggingManager(context.channel_id)
 
     def execute(self):
         """Execute A2A node and update context"""

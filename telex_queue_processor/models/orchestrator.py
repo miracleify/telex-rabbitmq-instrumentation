@@ -197,6 +197,8 @@ class Workflow(BaseModel):
     tags: Optional[list[str]] = list()
     meta: Optional[dict[str, Any]] = dict()
     description: Optional[str] = None
+    short_description: Optional[str] = None
+    long_description: Optional[str] = None
 
 
 class WorkflowExecutionStatus(str, Enum):

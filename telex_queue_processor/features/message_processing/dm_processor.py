@@ -186,7 +186,8 @@ class DMProcessor:
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
-
+        except Exception as e:
+            pass
         finally:
             await self.centrifuge_service.disconnect()
 

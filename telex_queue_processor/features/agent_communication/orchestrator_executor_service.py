@@ -151,6 +151,10 @@ class OrchestratorExecutorService:
 
         log.info("Current node", n=context.current_node)
 
+        if not context.current_node:
+            self.flow_logger.error_log_entry("Could not find any nodes in your workflow. Please ensure your workflow json is in the right format")
+            return
+        
         if context.current_node:
             log.info("Current node resolved", node_name=context.current_node.name)
         if context.previous_node:

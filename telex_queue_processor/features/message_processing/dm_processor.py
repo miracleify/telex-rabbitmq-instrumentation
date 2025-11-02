@@ -182,9 +182,10 @@ class DMProcessor:
                 )
         except Exception as e:
             self.flow_logger.error_log_entry(f"Error while streaming")
-            log.error("An error occured while streaming", error=str(e))
+            log.error(f"An error occured while streaming: {e}")
         finally:
             await self.centrifuge_service.disconnect()
+            self.flow_logger.centrifugo_connection_log(disconnected=True)
 
         if should_run:
             self.flow_logger.generic_log_entry("Now registering workflow run")

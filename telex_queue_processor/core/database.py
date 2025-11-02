@@ -137,18 +137,25 @@ class DatabaseService:
         query: str,
         model_class: Optional[Type[QueryResult]] = None,
         params: Optional[Tuple[Any, ...]] = None,
-    ) -> Optional[Union[QueryResult, Dict[str, Any]]]:
+        return_error: bool = False,
+    ) -> Union[
+        Optional[Union[QueryResult, Dict[str, Any]]],
+        Tuple[Optional[Union[QueryResult, Dict[str, Any]]], Optional[Exception]]
+    ]:
         try:
             with self._get_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute(query, params)
                     row = cur.fetchone()
                     if not row:
-                        return {}
-                    return model_class(**row) if model_class else row
+                        result = {}
+                    else:
+                        result = model_class(**row) if model_class else row
+                    
+                    return (result, None) if return_error else result
         except Exception as e:
             logger.error(f"Fetch single row failed: {e}")
-            return None
+            return (None, e) if return_error else None
 
     def fetch_rows(
         self,

@@ -110,7 +110,8 @@ class MCPClient:
         """Call a tool on the connected MCP server."""
         # if not self.session:
         #     raise RuntimeError("MCP client is not connected to a server.")
-        
+        print("TOOL ARGS")
+        pprint(tool_args)        
         async with streamablehttp_client(server_url) as (read_stream, write_stream, _):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -122,7 +123,7 @@ class MCPClient:
     async def list_tools(self) -> list[str]:
         """List available tools on the server."""
         if not self.session:
-            raise RuntimeError("MCP client is not connected to a server.")
+            raise RuntimeError("MCP client is not connected to a server.") 
         response = await self.session.list_tools()
         return [tool.name for tool in response.tools]
 

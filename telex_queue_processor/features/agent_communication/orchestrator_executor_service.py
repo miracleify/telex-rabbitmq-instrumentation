@@ -150,6 +150,7 @@ class OrchestratorExecutorService:
         message_handler = MessageOutputHandler(context)
 
         while True:
+            print(f"CURRENT STEP NAME: {context.current_node.name}")
             await node_router.execute_current_node()
             await message_handler.send_skill_output()
 

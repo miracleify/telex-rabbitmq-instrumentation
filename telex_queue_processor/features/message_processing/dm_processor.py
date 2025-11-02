@@ -326,19 +326,31 @@ class DMProcessor:
         """Fetch agent details from database"""
         query = queries.fetch_telex_agent_by_agent_and_org_id
         params = (context.agent_id, context.org_id)
-
-        fetched_agent = self.db_service.fetch_single_row(
+        fetched_agent, error = self.db_service.fetch_single_row(
             query=query,
             model_class=TelexAgent,
             params=params,
+            return_error=True,
         )
-
-        if not fetched_agent:
-            self.flow_logger.error_log_entry(f"Your agent with id: {context.agent_id} was not found in the organisation: {context.org_id}")
+        
+        if error:
+            error_msg = f"Failed to fetch agent {context.agent_id} for org {context.org_id}: {error}"
+            self.flow_logger.error_log_entry(error_msg)
+            if isinstance(error, ValidationError):
+                # Log validation details for debugging
+                self.flow_logger.error_log_entry(f"Validation errors: {error.errors()}")
             raise AgentNotFoundError(
                 f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
             )
-
+        
+        if not fetched_agent:
+            self.flow_logger.error_log_entry(
+                f"Your agent with id: {context.agent_id} was not found in the organisation: {context.org_id}"
+            )
+            raise AgentNotFoundError(
+                f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
+            )
+        
         context.agent = fetched_agent
         if context.standard_msg and fetched_agent:
             context.standard_msg.agent_id = fetched_agent.id

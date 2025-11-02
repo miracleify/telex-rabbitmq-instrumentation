@@ -211,6 +211,10 @@ class OrchestratorExecutorService:
         if not parsed_standard_msg.agent_id:
             raise Exception("No agent id attached to the message object, aborting...")
 
+        channel_id = ""
+        if parsed_standard_msg.channel_id:
+            channel_id = parsed_standard_msg.channel_id
+
         return WorkflowExecutionContext(
             http_client=self.http_client,
             db_service=self.db_service,
@@ -220,6 +224,7 @@ class OrchestratorExecutorService:
             centrifuge_service=self.centrifuge_service,
             mcp_client=self.mcp_client,
             redis_service=self.redis_service,
+            channel_id=channel_id,
             config=self.config,
             logger=self.logger,
             execution_id=execution_id,

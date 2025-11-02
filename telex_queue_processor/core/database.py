@@ -234,7 +234,7 @@ if __name__ == "__main__":
     from telex_queue_processor.config.app_config import config
     db_service = DatabaseService(config)
 
-    last_n_messages = db_service.get_last_n_messages(channel_id="01991823-6be8-7d9f-90c4-93674124a2cc", source_type="threads")
+    last_n_messages = db_service.get_last_n_messages(channel_id="019a4115-120f-7a91-920d-b5ae6a158083", source_type="threads")
 
     import json
     print(json.dumps(last_n_messages, indent=2))

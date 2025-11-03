@@ -1,4 +1,5 @@
 from pprint import pprint
+import requests
 from typing import Any, Optional
 import json
 from uuid import uuid4
@@ -37,12 +38,31 @@ class A2ANodeExecutor:
         self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
         log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
-        response = self.context.http_client.post(
-            self.context.current_node.url,
-            json=send_request.model_dump(exclude_none=True),
-            timeout=15,
-        )
+        try:
+            response = self.context.http_client.post(
+                self.context.current_node.url,
+                json=send_request.model_dump(exclude_none=True),
+                timeout=15,
+            )
 
+        except requests.exceptions.Timeout:
+            err_msg = f"A2A request to {self.context.current_node.url} timed out after 15 seconds. Try using webhooks."
+            log.error(err_msg)
+            self.flow_logger.error_log_entry(err_msg)
+            self.context.standard_msg.message = (
+                f"Sorry, the request to {self.context.current_node.name} timed out. Please try using webhooks for your responses."
+            )
+            return
+
+        except requests.exceptions.RequestException as e:
+            err_msg = f"A2A request to {self.context.current_node.url} failed: {repr(e)}"
+            log.error(err_msg)
+            self.flow_logger.error_log_entry(err_msg)
+            self.context.standard_msg.message = (
+                f"Sorry, I could not complete the request to {self.context.current_node.name} in your workflow."
+            )
+            return
+    
         if not response.ok:
             err_msg = "A2A request failed"
             log.warning(

@@ -151,9 +151,9 @@ class DMProcessor:
                 dm_context.channel_id
             )
         except Exception as e:
-            log.error("Failed to connect to Centrifugo", e=str(e))
+            log.error(f"Failed to connect to Centrifugo: {repr(e)}")
 
-        self.flow_logger.centrifugo_connection_log(centrifuge_is_connected)
+        self.flow_logger.centrifugo_connection_log(is_connected=centrifuge_is_connected, exception=e)
 
         thread_id = str(uuid4())
 

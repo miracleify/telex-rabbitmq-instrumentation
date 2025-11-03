@@ -42,7 +42,7 @@ class A2ANodeExecutor:
             response = self.context.http_client.post(
                 self.context.current_node.url,
                 json=send_request.model_dump(exclude_none=True),
-                timeout=15,
+                timeout=60,
             )
 
         except requests.exceptions.Timeout:

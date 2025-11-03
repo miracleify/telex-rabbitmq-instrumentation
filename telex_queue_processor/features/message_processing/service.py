@@ -3,7 +3,7 @@ Message Processing Service
 Coordinates different types of message processing (DM, Channel, Webhook)
 """
 
-import asyncio
+import json
 from typing import Dict, Any
 from redis import Redis
 
@@ -29,6 +29,7 @@ from telex_queue_processor.features.agent_communication.orchestrator_service imp
 from telex_queue_processor.services.llm_service import LLMService
 import telex_queue_processor.models.a2a as a2a 
 from telex_queue_processor.core.helpers_dir.message_sender import MessageSender
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
 
 class MessageService:
     """Main service for processing different types of messages"""
@@ -82,6 +83,7 @@ class MessageService:
         self.webhook_processor = WebhookProcessor(
             redis_client, http_client, db_service, integration_manager, config, logger
         )
+        self.flow_logger = None
 
     def process_new_message(self, data: Dict[str, Any]) -> str:
         """
@@ -130,18 +132,26 @@ class MessageService:
             channel_id = self.channel_manager.extract_channel_id(
                 data.get("channel_id"), data.get("webhook_slug")
             )
+            if not channel_id:
+                raise MessageProcessingError("No channel id or webhook slug supplied")
+            
+            self.flow_logger = LoggingManager(channel_id)
+
             a2a_msg = data.get("message_content")
 
             try:
                 a2a_msg = a2a.SendMessageRequest.model_validate(a2a_msg)
-            except:
-                pass
+            except Exception as e:
+                self.flow_logger.error_log_entry(
+                    f"Unexpected error during SendMessageRequest validation: {repr(e)}"
+                )
+                log.error("Unexpected error during SendMessageRequest validation")
+                return
 
             standard_msg = TelexStandardFormatModel(channel_id=channel_id,message="")
             standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_msg, standard_msg)
 
-            if not channel_id:
-                raise MessageProcessingError("No channel id or webhook slug supplied")
+            self.flow_logger.generic_log_entry(f"✅ Received request via webhook\n{json.dumps(a2a_msg)}")
 
             self.message_sender.send_to_dm_channel(standard_msg)
 
@@ -162,7 +172,9 @@ class MessageService:
             # )
 
         except Exception as e:
-            self.logger.error(f"Error in process_intervals_message: {e}")
+            self.logger.error(f"Error in process_intervals_message: {repr(e)}")
+            self.flow_logger.error_log_entry(f"An error occured while processing: {repr(e)}")
+
             raise MessageProcessingError(
                 f"Failed to process intervals message: {str(e)}"
             )

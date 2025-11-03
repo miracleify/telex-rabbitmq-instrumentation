@@ -199,7 +199,7 @@ class DMProcessor:
                 self.flow_logger.generic_log_entry(f"Successfully registered workflow run with execution id: {execution_id}")
             except Exception as e:
                 log.error("Failed to register workflow run")
-                self.flow_logger.error_log_entry(f"Failed to register workflow run: repr({e})")
+                self.flow_logger.error_log_entry(f"Failed to register workflow run: {repr(e)}")
 
         dm_context.set_message(should_run_reason)
         dm_context.set_thread_id(thread_id)

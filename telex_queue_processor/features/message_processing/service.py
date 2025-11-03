@@ -162,7 +162,7 @@ class MessageService:
             self.flow_logger.generic_log_entry(standard_msg.model_dump_json())
 
             standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
-                a2a_msg, standard_msg
+                a2a_msg, standard_msg, reset_existing_content=True
             )
 
             self.flow_logger.generic_log_entry(

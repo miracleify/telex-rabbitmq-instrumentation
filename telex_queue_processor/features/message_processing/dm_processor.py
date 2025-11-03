@@ -191,7 +191,7 @@ class DMProcessor:
             self.flow_logger.generic_log_entry("Now registering workflow run")
 
             try:
-                execution_id = await self.orchestrator_service.register_workflow(
+                execution_id, exception = await self.orchestrator_service.register_workflow(
                     validated_workflow=dm_context.agent.workflow,
                     standard_msg=dm_context.standard_msg,
                     message_history=history_list,
@@ -199,7 +199,7 @@ class DMProcessor:
                 self.flow_logger.generic_log_entry(f"Successfully registered workflow run with execution id: {execution_id}")
             except Exception as e:
                 log.error("Failed to register workflow run")
-                self.flow_logger.error_log_entry("Failed to register workflow run")
+                self.flow_logger.error_log_entry(f"Failed to register workflow run: repr({e})")
 
         dm_context.set_message(should_run_reason)
         dm_context.set_thread_id(thread_id)

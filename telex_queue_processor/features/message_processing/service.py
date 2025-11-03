@@ -3,7 +3,7 @@ Message Processing Service
 Coordinates different types of message processing (DM, Channel, Webhook)
 """
 
-import json
+from uuid import uuid4
 from typing import Dict, Any
 from redis import Redis
 
@@ -27,9 +27,11 @@ from telex_queue_processor.features.agent_communication.orchestrator_service imp
     OrchestratorService,
 )
 from telex_queue_processor.services.llm_service import LLMService
-import telex_queue_processor.models.a2a as a2a 
+import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.core.helpers_dir.message_sender import MessageSender
 from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
+import telex_queue_processor.queries.integrations as queries
+
 
 class MessageService:
     """Main service for processing different types of messages"""
@@ -55,7 +57,9 @@ class MessageService:
         self.logger = logger
         self.centrifuge_service = centrifuge_service
         self.response_manager = response_manager
-        self.message_sender = MessageSender(config=config, http_client=http_client, logger=logger)
+        self.message_sender = MessageSender(
+            config=config, http_client=http_client, logger=logger
+        )
 
         self.integration_manager = integration_manager
         self.dm_processor = DMProcessor(
@@ -79,6 +83,7 @@ class MessageService:
             config=config,
             logger=logger,
         )
+        self.db_service = db_service
         self.channel_manager = channel_manager
         self.webhook_processor = WebhookProcessor(
             redis_client, http_client, db_service, integration_manager, config, logger
@@ -118,7 +123,7 @@ class MessageService:
             self.logger.error(f"Error in process_direct_message: {e}")
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
-    def process_push_notification(self, data: Dict[str, Any]) -> str:
+    async def process_push_notification(self, data: Dict[str, Any]) -> str:
         """
         Process a push notifications from an agent
 
@@ -134,13 +139,13 @@ class MessageService:
             )
             if not channel_id:
                 raise MessageProcessingError("No channel id or webhook slug supplied")
-            
+
             self.flow_logger = LoggingManager(channel_id)
 
             a2a_msg = data.get("message_content")
 
             try:
-                a2a_msg = a2a.SendMessageRequest.model_validate(a2a_msg)
+                a2a_msg = a2a.SendMessageResponse.model_validate(a2a_msg)
             except Exception as e:
                 self.flow_logger.error_log_entry(
                     f"Unexpected error during SendMessageRequest validation: {repr(e)}"
@@ -148,32 +153,29 @@ class MessageService:
                 log.error("Unexpected error during SendMessageRequest validation")
                 return
 
-            standard_msg = TelexStandardFormatModel(channel_id=channel_id,message="")
-            standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(a2a_msg, standard_msg)
+            standard_msg = TelexStandardFormatModel(
+                channel_id=channel_id,
+                thread_id=str(uuid4()),
+                message="sorry, I could not find a message within the webhook response",
+            )
 
-            self.flow_logger.generic_log_entry(f"✅ Received request via webhook\n{json.dumps(a2a_msg)}")
+            self.flow_logger.generic_log_entry(standard_msg.model_dump_json())
 
-            self.message_sender.send_to_dm_channel(standard_msg)
+            standard_msg = self.response_manager.preload_standard_msg_with_a2a_parts(
+                a2a_msg, standard_msg
+            )
 
-            # if route_type == "workflows":
-            #     return self.webhook_processor.handle_workflows_response(
-            #         execution_id=channel_id, a2a_response=data.get("message_content")
-            #     )
+            self.flow_logger.generic_log_entry(
+                f"✅ Received request via webhook\n{a2a_msg.model_dump_json()}"
+            )
 
-            # is_dm_channel = True
-
-            # if is_dm_channel:
-            #     return self.webhook_processor.process_dm_return_message(
-            #         data, channel_id, agent_details
-            #     )
-
-            # return self.webhook_processor.process_channel_return_message(
-            #     data, channel_id, agent_details
-            # )
+            self.message_sender.send_to_dm_channel(standard_msg, rethrow_error=True)
 
         except Exception as e:
             self.logger.error(f"Error in process_intervals_message: {repr(e)}")
-            self.flow_logger.error_log_entry(f"An error occured while processing: {repr(e)}")
+            self.flow_logger.error_log_entry(
+                f"An error occured while processing: {repr(e)}"
+            )
 
             raise MessageProcessingError(
                 f"Failed to process intervals message: {str(e)}"

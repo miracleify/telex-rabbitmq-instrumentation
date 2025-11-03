@@ -21,7 +21,7 @@ class MessageSender:
         self.config = config
         self.logger = logger or globals()["logger"]
 
-    def send_to_dm_channel(self, standard_msg: TelexStandardFormatModel):
+    def send_to_dm_channel(self, standard_msg: TelexStandardFormatModel, rethrow_error=False):
         """
         Send message to DM channel
 
@@ -41,6 +41,9 @@ class MessageSender:
                 raise Exception(f"{res.status_code}, {res.text}")
         except Exception as e:
             self.logger.error(f"Failed to send to DM channel: {e}")
+
+            if rethrow_error:
+                raise e
 
     def send_to_telex_channel(
         self,

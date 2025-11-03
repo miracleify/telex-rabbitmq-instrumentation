@@ -31,8 +31,8 @@ class A2ANodeExecutor:
 
     def execute(self):
         """Execute A2A node and update context"""
-        # node_input = self._prepare_node_input()
-        a2a_message = self._create_a2a_message(self.context.history_list)
+        node_input = self._prepare_node_input()
+        a2a_message = self._create_a2a_message(node_input, self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
         self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
@@ -105,7 +105,7 @@ class A2ANodeExecutor:
 
             session.commit()
 
-    def _prepare_node_input(self) -> list:
+    def _prepare_node_input(self) -> str:
         """Prepare node input from node settings and history"""
         # structure = self._get_node_settings()
         # node_input = self._extract_node_input_from_conversation(structure)
@@ -115,78 +115,56 @@ class A2ANodeExecutor:
 
         return node_input
 
-    def _extract_raw_data_inputs_from_history(self) -> list[str]:
+    def _extract_raw_data_inputs_from_history(self) -> str:
         """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
-        data_inputs = []
 
-        prompt = f"""
-            You are extracting raw data inputs for an a2a agent tool based on conversation context and the workflow being executed.
+        workflow = self.context.workflow
+        system_prompt = f"""
+        Based on the workflow
+        name: {workflow.name}
+        description: {workflow.description}
+        long_description: {workflow.long_description}
 
-            ## CONTEXT
-            The tool parameters have already been configured. Now you need to identify the specific content/data that this tool should process.
-
-            ## INPUT DATA
-            CONVERSATION HISTORY:
-            {self.context.history_list}
-
-            ## WORKFLOW DETAILS
-            {self.context.workflow.name}
-            {self.context.workflow.description}
-
-            ## TASK
-            Extract the raw text/data from the conversation history that this specific a2a tool should operate on, based on its workflow.
-
-            ## ANALYSIS STEPS
-            1. **Understand Tool Operation**: Examine the workflow details to determine exactly what this tool does
-            2. **Identify Target Content**: Find the part of the conversation history that matches the tool's expected input type
-            3. **Extract Raw Data**: Pull only the actual content to be processed (no instructions or metadata)
-            4. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
-
-            ## EXTRACTION GUIDELINES
-
-            ### WHAT TO EXTRACT
-            - **Direct Content**: Specific text, data, or values user wants processed
-            - **User-Generated**: Content created or provided by the user
-            - **Operation-Relevant**: Data that matches what the configured tool actually processes
-
-            ### WHAT TO EXCLUDE
-            - **Instructions**: User commands about what to do with the data
-            - **Context**: Background information or explanations
-            - **Agent Responses**: AI-generated content or suggestions
-            - **Metadata**: Information about the data rather than the data itself
-
-            ## EXAMPLES BY TOOL TYPE
-            - **Text Processing**: Extract the actual text to transform/analyze
-            - **Data Transformation**: Extract raw data values, JSON objects, arrays
-            - **API Operations**: Extract data payloads, query parameters
-            - **Code Tools**: Extract actual code snippets, not descriptions
-            - **Translation Tools**: Extract source text, not language preferences
-
-            ## RESPONSE FORMAT
-            Return only a JSON array where each element is raw data for processing:
-            ```json
-            ["raw_data_item_1", "raw_data_item_2", ...]
+        and the current conversation, determine the necessary text input that will be required based on the intent of the conversation.
         """
+        
+        tools = [
+            {
+                "type": "function",
+                "name": "extract_workflow_input",
+                "description": "Extracts the text input for the workflow based on its details and the current conversation",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "text_input": {
+                            "type": "string",
+                            "description": "The input required for the workflow",
+                        }
+                    },
+                    "required": ["text_input"],
+                },
+            }
+        ]
 
         response = self.context.llm_service.openai_client.responses.create(
             model=self.context.config.openai_function_calls_model,
             input=self.context.history_list,
-            instructions=prompt,
+            instructions=system_prompt,
+            tools=tools
         )
 
-        # log.info("AI response is: ", ai_response=response.output)
 
-        if response.output and response.output[0].content:
-            final_text = response.output[0].content[0].text
+        output = response.output[0]
+        text_input = ""
 
-        stripped_ai_response = strip_markdown_fences(final_text)
-
-        try:
-            data_inputs = json.loads(stripped_ai_response)
-            return data_inputs
-
-        except json.JSONDecodeError:
-            pass
+        if hasattr(output, 'type') and output.type == 'function_call':
+            args = json.loads(output.arguments)
+            text_input = args.get('text_input', "")
+        elif hasattr(output, 'content') and output.content:
+            log.info("no function call detected")
+            text_input = output.content[0].text
+            
+        return text_input
 
     def _get_node_settings(self) -> NodeConfigList:
         """Get node configuration settings
@@ -280,14 +258,9 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, history_list: Optional[list]) -> a2a.Message:
+    def _create_a2a_message(self, node_input, history_list: Optional[list]) -> a2a.Message:
         """Create A2A message with tool input"""
-        try:
-            text = history_list[-1].content
-        except:
-            self.flow_logger.error_log_entry("could not get the latest message")
-
-        msg_parts = [a2a.TextPart(text=text)]
+        msg_parts = [a2a.TextPart(text=node_input)]
 
         if history_list:
             data_list_part = [a2a.TextPart(text=item.content) for item in history_list]

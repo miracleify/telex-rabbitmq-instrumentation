@@ -280,10 +280,8 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, node_input, history_list: Optional[list]) -> a2a.Message:
+    def _create_a2a_message(self, history_list: Optional[list]) -> a2a.Message:
         """Create A2A message with tool input"""
-        # Normalize node_input to a string
-
         try:
             text = history_list[-1].content
         except:

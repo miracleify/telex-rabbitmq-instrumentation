@@ -31,8 +31,8 @@ class A2ANodeExecutor:
 
     def execute(self):
         """Execute A2A node and update context"""
-        node_input = self._prepare_node_input()
-        a2a_message = self._create_a2a_message(node_input, self.context.history_list)
+        # node_input = self._prepare_node_input()
+        a2a_message = self._create_a2a_message(self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
         self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
@@ -283,13 +283,11 @@ class A2ANodeExecutor:
     def _create_a2a_message(self, node_input, history_list: Optional[list]) -> a2a.Message:
         """Create A2A message with tool input"""
         # Normalize node_input to a string
-        if isinstance(node_input, list):
-            # join list items into a single string (handles multi-item lists)
-            text = " ".join(str(item) for item in node_input if item is not None)
-        elif node_input is None:
-            text = ""
-        else:
-            text = str(node_input)
+
+        try:
+            text = history_list[-1].content
+        except:
+            self.flow_logger.error_log_entry("could not get the latest message")
 
         msg_parts = [a2a.TextPart(text=text)]
 

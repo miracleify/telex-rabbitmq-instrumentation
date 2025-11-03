@@ -279,11 +279,11 @@ class A2ANodeExecutor:
             messageId=self.context.standard_msg.id or uuid4().hex,
             taskId=self.context.a2a_task_id,
             parts=msg_parts,
-            # metadata={
-            #     "telex_user_id": self.context.standard_msg.user_id,
-            #     "telex_channel_id": self.context.standard_msg.channel_id,
-            #     "org_id": self.context.standard_msg.org_id,
-            # },
+            metadata={
+                "telex_user_id": self.context.standard_msg.user_id,
+                "telex_channel_id": self.context.standard_msg.channel_id,
+                "org_id": self.context.standard_msg.org_id,
+            },
         )
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:

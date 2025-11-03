@@ -191,7 +191,7 @@ class DMProcessor:
             self.flow_logger.generic_log_entry("Now registering workflow run")
 
             try:
-                execution_id, exception = await self.orchestrator_service.register_workflow(
+                execution_id = await self.orchestrator_service.register_workflow(
                     validated_workflow=dm_context.agent.workflow,
                     standard_msg=dm_context.standard_msg,
                     message_history=history_list,

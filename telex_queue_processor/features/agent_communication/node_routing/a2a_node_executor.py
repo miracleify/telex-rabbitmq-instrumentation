@@ -289,7 +289,7 @@ class A2ANodeExecutor:
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""
         webhook_url = URLManager.get_agent_push_notification_webhook_url(
-            self.context.config.app_env, self.context.execution_id
+            self.context.config.app_env, self.context.channel_id
         )
 
         jwt = JWTService.create_agent_token(

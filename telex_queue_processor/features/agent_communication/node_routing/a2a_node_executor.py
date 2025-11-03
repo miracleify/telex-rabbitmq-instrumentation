@@ -44,15 +44,19 @@ class A2ANodeExecutor:
         )
 
         if not response.ok:
+            err_msg = "A2A request failed"
             log.warning(
-                "A2A request failed",
+                err_msg,
                 status_code=response.status_code,
                 response_text=response.text,
             )
+            self.flow_logger.error_log_entry(f"{err_msg} - status code: {response.status_code} - response_text: {response.text}")
 
         if not response.text or response.text == "null":
             # let the agent know that we could not complete the A2A request
-            self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
+            err_msg = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
+            self.context.standard_msg.message = err_msg
+            self.flow_logger.error_log_entry(err_msg)
             return
 
         self.flow_logger.http_response_log(message="Got response", data=response.json())

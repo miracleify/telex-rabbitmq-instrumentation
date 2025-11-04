@@ -7,6 +7,7 @@ from sqlmodel import select
 from telex_queue_processor.core.helpers import (
     URLManager,
 )
+from pydantic import ValidationError
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.orchestrator import (
     FullNodesOutput,
@@ -330,9 +331,42 @@ class A2ANodeExecutor:
             )
         )
 
+    def convert_validation_error_to_human_readable(self, e: ValidationError) -> str:
+        """Convert Pydantic ValidationError to human-readable format.
+        
+        Args:
+            e: Pydantic ValidationError instance
+            
+        Returns:
+            Formatted error message string
+        """
+        def format_location(error: dict) -> str:
+            return ' -> '.join(str(loc) for loc in error['loc'])
+        
+        def format_error(error: dict) -> str:
+            location = format_location(error)
+            message = error['msg']
+            input_value = error.get('input')
+            
+            if input_value is not None:
+                return f"{location}:\n  - {message}\n  - Got: {input_value}"
+            return f"{location}:\n  - {message}"
+        try:
+            error_lines = [format_error(err) for err in e.errors()]
+            return "Validation failed:\n\n" + "\n\n".join(error_lines)
+        except:
+            return "failed to run validation check"
+    
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
         """Process A2A response and update context"""
         log.info("A2A RESPONSE: ", res=response_json)
+
+        try:
+            a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+        except ValidationError as e:
+            human_readable_error = self.convert_validation_error_to_human_readable(e)
+            self.flow_logger.error_log_entry(f"A2A response validation failed:\n{human_readable_error}")
+
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
 
         self.context.standard_msg = (

@@ -17,7 +17,7 @@ from telex_queue_processor.core.types.llm_types import HistoryList, OpenAIConver
 from telex_queue_processor.models.orchestrator import LangchainOpenAIMessage
 from telex_queue_processor.models.integrations import TelexStandardFormatModel
 from telex_queue_processor.config.app_config import AppConfig
-
+from telex_queue_processor.config.structlogging import log
 from openai import OpenAI
 
 class LLMService:
@@ -39,6 +39,35 @@ class LLMService:
             self.config.openai_model,
             provider=OpenAIProvider(api_key=self.config.openai_api_key),
         )
+    
+    def get_content(self, source: dict):
+        try:
+            msg = source.get("message")
+            media_list = source.get("media")
+            media_files = []
+
+            if media_list:
+                for file in media_list:
+                    if file:
+                        file_type = file.get("file_type", "")
+                        mime_type = file.get("mime_type", "")
+                        file_link = file.get("file_link", "")
+                        file_name = file.get("file_name", "")
+
+                        media_files.append(f"""
+                        file name: {file_name}
+                        file_type: {file_type}
+                        mime_type: {mime_type}
+                        file_link: {file_link}           
+                        """)
+
+            media = "\n".join(media_files)
+
+            return msg + media
+        except Exception as e:
+            log.error("an exception occured while trying to get content from elasticsearch")
+
+
 
     def elastic_output_to_openai_format(self, elastic_output: dict[str, Any]) -> list[OpenAIConversationStructure]:
         final = []
@@ -46,10 +75,11 @@ class LLMService:
         for out in elastic_output:
             source = out.get("_source")
 
-            content = source.get("message")
+            content = self.get_content(source)
             if source.get("user_type") == "bot":
                 final.append({"role": "assistant", "content": content})
             elif source.get("user_type") == "user":
+
                 final.append({"role": "user", "content": content})
 
         return final

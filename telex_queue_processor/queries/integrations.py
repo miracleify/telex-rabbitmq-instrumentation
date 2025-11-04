@@ -120,6 +120,21 @@ fetch_telex_agent_by_agent_and_org_id = """
     AND oi.org_id = %s;
 """
 
+fetch_telex_agent_by_dm_channel_id = """
+    SELECT 
+        oi.integration_id AS id, 
+        oi.org_id,
+        oi.app_logo as avatar_url,
+        oi.app_name AS name, 
+        oi.app_description AS description, 
+        oi.system_prompts
+    FROM organisation_integrations AS oi 
+    LEFT JOIN dm_channels AS dmc
+    ON dmc.participant_id = oi.integration_id
+    WHERE oi.is_active = true
+    AND dmc.channel_id = %s;
+"""
+
 fetch_agent_details_by_preshared_key = """
     SELECT oi.integration_id AS id, json_url, oi.org_id
     FROM "organisation_integrations" AS oi 

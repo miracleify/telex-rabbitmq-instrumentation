@@ -26,7 +26,7 @@ class OrganisationChannel(BaseModel):
 
 class Prompt(BaseModel):
     name: str
-    type: Literal["role", "system", "user", "system_prompt"]
+    type: Literal["role", "system", "user", "system_prompt", "perfonality prompt"]
     content: str
 
 class TelexAgent(BaseModel):
@@ -36,6 +36,7 @@ class TelexAgent(BaseModel):
     system_prompt: Optional[str] = None
     workflow: Optional[Workflow] = None
     avatar_url: Optional[str] = None
+    org_id: Optional[str] = None
     system_prompts: Optional[list[Prompt]] = Field(default_factory=list)
 
     model_config = ConfigDict(populate_by_name=True)

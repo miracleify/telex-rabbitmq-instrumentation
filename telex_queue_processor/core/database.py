@@ -137,18 +137,25 @@ class DatabaseService:
         query: str,
         model_class: Optional[Type[QueryResult]] = None,
         params: Optional[Tuple[Any, ...]] = None,
-    ) -> Optional[Union[QueryResult, Dict[str, Any]]]:
+        return_error: bool = False,
+    ) -> Union[
+        Optional[Union[QueryResult, Dict[str, Any]]],
+        Tuple[Optional[Union[QueryResult, Dict[str, Any]]], Optional[Exception]]
+    ]:
         try:
             with self._get_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute(query, params)
                     row = cur.fetchone()
                     if not row:
-                        return {}
-                    return model_class(**row) if model_class else row
+                        result = {}
+                    else:
+                        result = model_class(**row) if model_class else row
+                    
+                    return (result, None) if return_error else result
         except Exception as e:
             logger.error(f"Fetch single row failed: {e}")
-            return None
+            return (None, e) if return_error else None
 
     def fetch_rows(
         self,
@@ -234,7 +241,7 @@ if __name__ == "__main__":
     from telex_queue_processor.config.app_config import config
     db_service = DatabaseService(config)
 
-    last_n_messages = db_service.get_last_n_messages(channel_id="01991823-6be8-7d9f-90c4-93674124a2cc", source_type="threads")
+    last_n_messages = db_service.get_last_n_messages(channel_id="019a4115-120f-7a91-920d-b5ae6a158083", source_type="threads")
 
     import json
     print(json.dumps(last_n_messages, indent=2))

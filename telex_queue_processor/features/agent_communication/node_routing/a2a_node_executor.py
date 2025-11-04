@@ -1,11 +1,13 @@
 from pprint import pprint
-from typing import Any
+import requests
+from typing import Any, Optional
 import json
 from uuid import uuid4
 from sqlmodel import select
 from telex_queue_processor.core.helpers import (
     URLManager,
 )
+from pydantic import ValidationError
 import telex_queue_processor.models.a2a as a2a
 from telex_queue_processor.models.orchestrator import (
     FullNodesOutput,
@@ -19,39 +21,66 @@ import telex_queue_processor.queries.workflows as workflow_queries
 from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionContext
 from ..state_management.workflow import WorkflowExecutionDBStateManager
 from telex_queue_processor.services.jwt_service import JWTService
-
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
 
 class A2ANodeExecutor:
     """Handles execution of A2A agent nodes"""
 
     def __init__(self, context: WorkflowExecutionContext):
         self.context = context
+        self.flow_logger = LoggingManager(context.channel_id)
 
     def execute(self):
         """Execute A2A node and update context"""
         node_input = self._prepare_node_input()
-        a2a_message = self._create_a2a_message(node_input)
+        a2a_message = self._create_a2a_message(node_input, self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
+        self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
         log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
-        response = self.context.http_client.post(
-            self.context.current_node.url,
-            json=send_request.model_dump(exclude_none=True),
-            timeout=15,
-        )
+        try:
+            response = self.context.http_client.post(
+                self.context.current_node.url,
+                json=send_request.model_dump(exclude_none=True),
+                timeout=60,
+            )
 
+        except requests.exceptions.Timeout:
+            err_msg = f"A2A request to {self.context.current_node.url} timed out after 15 seconds. Try using webhooks."
+            log.error(err_msg)
+            self.flow_logger.error_log_entry(err_msg)
+            self.context.standard_msg.message = (
+                f"Sorry, the request to {self.context.current_node.name} timed out. Please try using webhooks for your responses."
+            )
+            return
+
+        except requests.exceptions.RequestException as e:
+            err_msg = f"A2A request to {self.context.current_node.url} failed: {repr(e)}"
+            log.error(err_msg)
+            self.flow_logger.error_log_entry(err_msg)
+            self.context.standard_msg.message = (
+                f"Sorry, I could not complete the request to {self.context.current_node.name} in your workflow."
+            )
+            return
+    
         if not response.ok:
+            err_msg = "A2A request failed"
             log.warning(
-                "A2A request failed",
+                err_msg,
                 status_code=response.status_code,
                 response_text=response.text,
             )
+            self.flow_logger.error_log_entry(f"{err_msg} - status code: {response.status_code} - response_text: {response.text}")
 
         if not response.text or response.text == "null":
             # let the agent know that we could not complete the A2A request
-            self.context.standard_msg.message = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
+            err_msg = f"Sorry, I could not complete the request to the {self.context.current_node.name} in your workflow"
+            self.context.standard_msg.message = err_msg
+            self.flow_logger.error_log_entry(err_msg)
             return
+
+        self.flow_logger.http_response_log(message="Got response", data=response.json())
 
         actual_response = self._process_a2a_response(response.json())
 
@@ -77,7 +106,7 @@ class A2ANodeExecutor:
 
             session.commit()
 
-    def _prepare_node_input(self) -> list:
+    def _prepare_node_input(self) -> str:
         """Prepare node input from node settings and history"""
         # structure = self._get_node_settings()
         # node_input = self._extract_node_input_from_conversation(structure)
@@ -87,78 +116,56 @@ class A2ANodeExecutor:
 
         return node_input
 
-    def _extract_raw_data_inputs_from_history(self) -> list[str]:
+    def _extract_raw_data_inputs_from_history(self) -> str:
         """Raw data inputs refer to the particular text in the users message that the tool would actually process or operate on"""
-        data_inputs = []
 
-        prompt = f"""
-            You are extracting raw data inputs for an a2a agent tool based on conversation context and the workflow being executed.
+        workflow = self.context.workflow
+        system_prompt = f"""
+        Based on the workflow
+        name: {workflow.name}
+        description: {workflow.description}
+        long_description: {workflow.long_description}
 
-            ## CONTEXT
-            The tool parameters have already been configured. Now you need to identify the specific content/data that this tool should process.
-
-            ## INPUT DATA
-            CONVERSATION HISTORY:
-            {self.context.history_list}
-
-            ## WORKFLOW DETAILS
-            {self.context.workflow.name}
-            {self.context.workflow.description}
-
-            ## TASK
-            Extract the raw text/data from the conversation history that this specific a2a tool should operate on, based on its workflow.
-
-            ## ANALYSIS STEPS
-            1. **Understand Tool Operation**: Examine the workflow details to determine exactly what this tool does
-            2. **Identify Target Content**: Find the part of the conversation history that matches the tool's expected input type
-            3. **Extract Raw Data**: Pull only the actual content to be processed (no instructions or metadata)
-            4. **Handle Multiple Inputs**: If tool processes multiple data pieces, extract each separately
-
-            ## EXTRACTION GUIDELINES
-
-            ### WHAT TO EXTRACT
-            - **Direct Content**: Specific text, data, or values user wants processed
-            - **User-Generated**: Content created or provided by the user
-            - **Operation-Relevant**: Data that matches what the configured tool actually processes
-
-            ### WHAT TO EXCLUDE
-            - **Instructions**: User commands about what to do with the data
-            - **Context**: Background information or explanations
-            - **Agent Responses**: AI-generated content or suggestions
-            - **Metadata**: Information about the data rather than the data itself
-
-            ## EXAMPLES BY TOOL TYPE
-            - **Text Processing**: Extract the actual text to transform/analyze
-            - **Data Transformation**: Extract raw data values, JSON objects, arrays
-            - **API Operations**: Extract data payloads, query parameters
-            - **Code Tools**: Extract actual code snippets, not descriptions
-            - **Translation Tools**: Extract source text, not language preferences
-
-            ## RESPONSE FORMAT
-            Return only a JSON array where each element is raw data for processing:
-            ```json
-            ["raw_data_item_1", "raw_data_item_2", ...]
+        and the current conversation, determine the necessary text input that will be required based on the intent of the conversation.
         """
+        
+        tools = [
+            {
+                "type": "function",
+                "name": "extract_workflow_input",
+                "description": "Extracts the text input for the workflow based on its details and the current conversation",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "text_input": {
+                            "type": "string",
+                            "description": "The input required for the workflow",
+                        }
+                    },
+                    "required": ["text_input"],
+                },
+            }
+        ]
 
         response = self.context.llm_service.openai_client.responses.create(
             model=self.context.config.openai_function_calls_model,
             input=self.context.history_list,
-            instructions=prompt,
+            instructions=system_prompt,
+            tools=tools
         )
 
-        # log.info("AI response is: ", ai_response=response.output)
 
-        if response.output and response.output[0].content:
-            final_text = response.output[0].content[0].text
+        output = response.output[0]
+        text_input = ""
 
-        stripped_ai_response = strip_markdown_fences(final_text)
-
-        try:
-            data_inputs = json.loads(stripped_ai_response)
-            return data_inputs
-
-        except json.JSONDecodeError:
-            pass
+        if hasattr(output, 'type') and output.type == 'function_call':
+            args = json.loads(output.arguments)
+            text_input = args.get('text_input', "")
+        elif hasattr(output, 'content') and output.content:
+            log.info("no function call detected")
+            text_input = output.content[0].text
+            
+        return text_input
 
     def _get_node_settings(self) -> NodeConfigList:
         """Get node configuration settings
@@ -252,35 +259,31 @@ class A2ANodeExecutor:
         except json.JSONDecodeError:
             pass
 
-    def _create_a2a_message(self, node_input) -> a2a.Message:
+    def _create_a2a_message(self, node_input, history_list: Optional[list]) -> a2a.Message:
         """Create A2A message with tool input"""
-        # Normalize node_input to a string
-        if isinstance(node_input, list):
-            # join list items into a single string (handles multi-item lists)
-            text = " ".join(str(item) for item in node_input if item is not None)
-        elif node_input is None:
-            text = ""
-        else:
-            text = str(node_input)
+        msg_parts = [a2a.TextPart(text=node_input)]
 
-        msg_parts = [a2a.TextPart(text=text)]
+        if history_list:
+            data_list_part = [a2a.TextPart(text=item.content) for item in history_list]
+            data_part = a2a.DataPart(data=data_list_part)
+            msg_parts.append(data_part)
 
         return a2a.Message(
             role="user",
             messageId=self.context.standard_msg.id or uuid4().hex,
             taskId=self.context.a2a_task_id,
             parts=msg_parts,
-            # metadata={
-            #     "telex_user_id": self.context.standard_msg.user_id,
-            #     "telex_channel_id": self.context.standard_msg.channel_id,
-            #     "org_id": self.context.standard_msg.org_id,
-            # },
+            metadata={
+                "telex_user_id": self.context.standard_msg.user_id,
+                "telex_channel_id": self.context.standard_msg.channel_id,
+                "org_id": self.context.standard_msg.org_id,
+            },
         )
 
     def _create_send_request(self, a2a_message: a2a.Message) -> a2a.SendMessageRequest:
         """Create A2A send message request"""
         webhook_url = URLManager.get_agent_push_notification_webhook_url(
-            self.context.config.app_env, self.context.execution_id
+            self.context.config.app_env, self.context.channel_id
         )
 
         jwt = JWTService.create_agent_token(
@@ -318,8 +321,8 @@ class A2ANodeExecutor:
                     acceptedOutputModes=["text/plain", "image/png", "image/jpg"],
                     pushNotificationConfig=a2a.PushNotificationConfig(
                         url=webhook_url,
+                        token=jwt,
                         authentication=a2a.PushNotificationAuthenticationInfo(
-                            token=jwt,
                             schemes=["Bearer"],
                         ),
                     ),
@@ -328,9 +331,42 @@ class A2ANodeExecutor:
             )
         )
 
+    def convert_validation_error_to_human_readable(self, e: ValidationError) -> str:
+        """Convert Pydantic ValidationError to human-readable format.
+        
+        Args:
+            e: Pydantic ValidationError instance
+            
+        Returns:
+            Formatted error message string
+        """
+        def format_location(error: dict) -> str:
+            return ' -> '.join(str(loc) for loc in error['loc'])
+        
+        def format_error(error: dict) -> str:
+            location = format_location(error)
+            message = error['msg']
+            input_value = error.get('input')
+            
+            if input_value is not None:
+                return f"{location}:\n  - {message}\n  - Got: {input_value}"
+            return f"{location}:\n  - {message}"
+        try:
+            error_lines = [format_error(err) for err in e.errors()]
+            return "Validation failed:\n\n" + "\n\n".join(error_lines)
+        except:
+            return "failed to run validation check"
+    
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
         """Process A2A response and update context"""
         log.info("A2A RESPONSE: ", res=response_json)
+
+        try:
+            a2a_response = a2a.SendMessageResponse.model_validate(response_json)
+        except ValidationError as e:
+            human_readable_error = self.convert_validation_error_to_human_readable(e)
+            self.flow_logger.error_log_entry(f"A2A response validation failed:\n{human_readable_error}")
+
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)
 
         self.context.standard_msg = (

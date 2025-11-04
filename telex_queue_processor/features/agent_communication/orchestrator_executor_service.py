@@ -29,6 +29,8 @@ from ...services.mcp_service import MCPClient
 from .state_management.workflow import WorkflowExecutionDBStateManager
 from .node_routing.node_router import WorkflowNodeRouter
 from .helper_classes.message_output_handler import MessageOutputHandler
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
+
 
 class AgentCommunicationError(Exception):
     """Base exception for agent communication errors"""
@@ -84,6 +86,9 @@ class OrchestratorExecutorService:
         self.logger = logger
         self.mcp_client = MCPClient()
 
+        self.flow_logger: LoggingManager = None
+
+
     def extract_to_a2a_parts(
         self, standard_msg: TelexStandardFormatModel
     ) -> list[a2a.Part]:
@@ -124,13 +129,19 @@ class OrchestratorExecutorService:
 
         log.info("Execution context created")
 
+
         # Initialize workflow state
         state_manager = WorkflowExecutionDBStateManager(context)
         workflow_execution = state_manager.initialize_execution_state()
 
+        self.flow_logger = LoggingManager(workflow_execution.channel_id)
+
         if context.should_exit:
+            self.flow_logger.workflow_already_completed()
             log.info("Exiting early... bye!")
             return
+        
+        self.flow_logger.generic_log_entry("Now running workflow")
 
         # Set up workflow tree and current node
         context.workflow_tree = WorkflowTree(
@@ -140,6 +151,10 @@ class OrchestratorExecutorService:
 
         log.info("Current node", n=context.current_node)
 
+        if not context.current_node:
+            self.flow_logger.error_log_entry("Could not find any nodes in your workflow. Please ensure your workflow json is in the right format")
+            return
+        
         if context.current_node:
             log.info("Current node resolved", node_name=context.current_node.name)
         if context.previous_node:
@@ -156,6 +171,7 @@ class OrchestratorExecutorService:
 
             if context.should_exit:
                 log.info("Exiting for some reason... bye!")
+                self.flow_logger.exiting_for_some_reason()
                 return
 
             # Move to next node if children exist
@@ -164,6 +180,7 @@ class OrchestratorExecutorService:
             else:
                 break
 
+        self.flow_logger.generic_log_entry("Workflow execution completed ✅")
         return "[Executor]: Completed workflow execution"
 
     def _update_current_node(self, context):
@@ -195,6 +212,10 @@ class OrchestratorExecutorService:
         if not parsed_standard_msg.agent_id:
             raise Exception("No agent id attached to the message object, aborting...")
 
+        channel_id = ""
+        if parsed_standard_msg.channel_id:
+            channel_id = parsed_standard_msg.channel_id
+
         return WorkflowExecutionContext(
             http_client=self.http_client,
             db_service=self.db_service,
@@ -204,6 +225,7 @@ class OrchestratorExecutorService:
             centrifuge_service=self.centrifuge_service,
             mcp_client=self.mcp_client,
             redis_service=self.redis_service,
+            channel_id=channel_id,
             config=self.config,
             logger=self.logger,
             execution_id=execution_id,

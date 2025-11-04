@@ -43,9 +43,9 @@ from telex_queue_processor.core.helpers import (
     IntegrationManager,
     MessageSender,
     ChannelManager,
-    LoggingManager,
     URLManager,
 )
+from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
 from telex_queue_processor.services.llm_service import LLMService
 from telex_queue_processor.services.centrifuge_service import CentrifugeService
 
@@ -110,6 +110,8 @@ class DMProcessor:
         )
         self.db_service = db_service
 
+        self.flow_logger = None
+
     async def process_direct_message(self, data: Dict[str, Any]) -> str:
         """
         Process a direct message to an agent
@@ -122,23 +124,18 @@ class DMProcessor:
         """
         try:
             dm_context = self._create_dm_context(data)
+            self.flow_logger = LoggingManager(dm_context.channel_id)
+
             self._set_as_dm_channel(dm_context)
-
-            existing_tasks_result = self.task_manager.process_existing_tasks(dm_context)
-
-            if existing_tasks_result.should_return_early:
-                return existing_tasks_result.early_return_message
-
             self._attach_agent_to_context(dm_context)
-
-            # debug_return = self.debug_manager.handle_debug_mode(dm_context)
-            # if debug_return.should_return_early:
-            #     return debug_return.early_return_message
 
             await self._handle_chat_completion(dm_context)
 
         except Exception as e:
             self.logger.error(f"Error processing direct message: {e}")
+            dm_context.set_message("sorry, I could not process your request, try again.")
+            self.message_sender.send_to_dm_channel(dm_context.standard_msg)
+
             raise MessageProcessingError(f"Failed to process direct message: {str(e)}")
 
     async def _stream_agent_response(
@@ -154,11 +151,15 @@ class DMProcessor:
                 dm_context.channel_id
             )
         except Exception as e:
-            log.error("Failed to connect to Centrifugo", e=str(e))
+            log.error(f"Failed to connect to Centrifugo: {repr(e)}")
+            self.flow_logger.centrifugo_connection_log(is_connected=centrifuge_is_connected, exception=e)
+
+        self.flow_logger.centrifugo_connection_log(is_connected=centrifuge_is_connected)
 
         thread_id = str(uuid4())
 
         has_workflow = dm_context.agent.workflow
+        self.flow_logger.has_workflow_log(has_workflow)
 
         history_list = self.llm_service.elastic_output_to_openai_format(
             raw_conversation
@@ -170,6 +171,8 @@ class DMProcessor:
             has_workflow=has_workflow, history_list=history_list, dm_context=dm_context
         )
 
+        self.flow_logger.generic_log_entry(f"Will the workflow run: {should_run}")
+
         try:
             log.info("now streaming from agent")
             offset = 5
@@ -178,17 +181,26 @@ class DMProcessor:
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
-
+        except Exception as e:
+            self.flow_logger.error_log_entry(f"Error while streaming")
+            log.error(f"An error occured while streaming: {e}")
         finally:
             await self.centrifuge_service.disconnect()
+            self.flow_logger.centrifugo_connection_log(disconnected=True)
 
         if should_run:
-            history_list.pop(-2)
-            await self.orchestrator_service.register_workflow(
-                validated_workflow=dm_context.agent.workflow,
-                standard_msg=dm_context.standard_msg,
-                message_history=history_list,
-            )
+            self.flow_logger.generic_log_entry("Now registering workflow run")
+
+            try:
+                execution_id = await self.orchestrator_service.register_workflow(
+                    validated_workflow=dm_context.agent.workflow,
+                    standard_msg=dm_context.standard_msg,
+                    message_history=history_list,
+                )
+                self.flow_logger.generic_log_entry(f"Successfully registered workflow run with execution id: {execution_id}")
+            except Exception as e:
+                log.error("Failed to register workflow run")
+                self.flow_logger.error_log_entry(f"Failed to register workflow run: {repr(e)}")
 
         dm_context.set_message(should_run_reason)
         dm_context.set_thread_id(thread_id)
@@ -197,9 +209,9 @@ class DMProcessor:
     async def _check_should_run(
         self, has_workflow: bool, history_list: list, dm_context: DMContext
     ) -> Tuple[bool, str]:
-        should_run = False
-        should_run_reason = "Empty"
-
+        """Check if workflow should run using function calling"""
+        
+        # If no workflow exists, just generate a normal response
         if not has_workflow:
             log.info("Agent has no workflow — generating response from system prompt.")
             try:
@@ -209,104 +221,92 @@ class DMProcessor:
                     input=history_list,
                 )
                 if chat_response.output:
-                    should_run_reason = chat_response.output[0].content[0].text
+                    response_text = chat_response.output[0].content[0].text
+                    return False, response_text
             except Exception as e:
                 log.error(f"Failed to generate normal response: {e}")
-                should_run_reason = "I'm sorry, I couldn't process your message."
-
-            return False, should_run_reason
+                return False, "I'm sorry, I couldn't process your message."
         
-        workflow_name = dm_context.agent.workflow.name or ""
+        # Get the workflow tool definition
+        tools = self._get_workflow_tool(dm_context)
+
+        try:
+            response = self.llm_service.openai_client.responses.create(
+                model=self.config.openai_function_calls_model,
+                instructions=dm_context.agent.system_prompt,
+                input=history_list,
+                tools=tools,
+            )
+
+            if not response.output:
+                return False, "I'm sorry, I couldn't process your message."
+            
+            output = response.output[0]
+
+            # Check if the model called the function
+            if hasattr(output, 'type') and output.type == 'function_call':
+                args = json.loads(output.arguments)
+                should_run = args.get('should_run', False)
+                accompanying_response = args.get('accompanying_response', "")
+                regular_response = args.get('regular_response', "")
+                
+                log.info("Function call detected", should_run=should_run, args=args)
+                
+                return should_run, accompanying_response or regular_response
+            
+            # Regular text response - no function call
+            elif hasattr(output, 'content') and output.content:
+                log.info("no function call detected")
+                response_text = output.content[0].text
+                return False, response_text
+                
+        except Exception as e:
+            log.error(f"Error checking workflow: {e}")
+
+        
+        return False, "I'm sorry, I couldn't process your message."
+
+    def _get_workflow_tool(self, dm_context: DMContext):
+        """Generate the workflow tool definition"""
+        workflow_name = dm_context.agent.workflow.name or "workflow"
         workflow_description = dm_context.agent.workflow.description or ""
+        long_workflow_description = dm_context.agent.workflow.long_description or ""
 
-        developer_prompt = f"""
-        You have a workflow with name: '{workflow_name}' and description: '{workflow_description}'. 
-        
+        full_description = f"""{workflow_name}
 
-        Now, based on the conversation so far, should we run this workflow?
-        
-        Output must be json in this form:
+        {workflow_description}
+
+        ============LONG DESCRIPTION============
+        {long_workflow_description}
         """
-
-        developer_prompt += "{should_run: true|false}"
-
-        assistant_prompt = f"""
-        You are a naturally sounding assistant that speaks in first person. You are to give a reason. 
-
-        Here's a list of good-example responses:
-
-        1. Good example 1: Gimme a sec while I fetch your recent emails
-        3. Good example 2: Doing a regular pre-fetch to get the weather, hold on one moment...
-        4. Good example 3: You haven't given me a city name that I will use to call the weather workfow
-
-        Here's a list of bad-example responses:
-
-        1. Bad example 1: You provided a clear request for weather information in Pretoria, which is sufficient to run the workflow.
-        2. Bad example 2: You provided a clear request for the weather in N'Djamena, which is sufficient for me to fetch the information.
-        3. Bad example 3: Insufficient input provided
-
-        """
-
-        assistant_prompt += "{reason: string}"
-
-        history_list.append({"role": "developer", "content": developer_prompt})
-        history_list.append({"role": "assistant", "content": assistant_prompt})
-
-        should_run_response = self.llm_service.openai_client.responses.create(
-            model=self.config.openai_function_calls_model,
-            instructions=dm_context.agent.system_prompt,
-            input=history_list,
-        )
-
-        if should_run_response.output:
-            raw_result = should_run_response.output[0].content[0].text
-            json_string_result = strip_markdown_fences(raw_result)
-
-            log.info("json string result", jsr=json_string_result)
-
-            try:
-                json_result = json.loads(json_string_result)
-                should_run = json_result.get("should_run")
-                should_run_reason = json_result.get("reason")
-
-                return should_run, should_run_reason
-
-            except json.JSONDecodeError:
-                log.error("Failed to parse should run response")
-
-        return should_run, should_run_reason
-
-    def get_tool_input_function_style(self, input_list: dict[str, Any]):
+        
         tools = [
             {
                 "type": "function",
-                "name": "get_weather",
-                "description": "Fetch current weather for a city using Open-Meteo.",
+                "name": "run_workflow",
+                "description": full_description,
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "text": {
+                        "should_run": {
+                            "type": "boolean",
+                            "description": "Whether to execute the workflow",
+                        },
+                        "accompanying_response": {
                             "type": "string",
-                            "description": "City name (e.g., Lagos, London, Tokyo).",
+                            "description": "What to say while the workflow is executing. empty string if the workflow is not meant to run.",
+                        },
+                        "regular_response": {
+                            "type": "string",
+                            "description": "A regular response to return if you require more input or if a workflow does not need to be executed. empty string if the workflow is going to run."
                         }
                     },
-                    "required": ["text"],
+                    "required": ["should_run", "accompanying_response"],
                 },
             }
         ]
-
-        response = self.llm_service.openai_client.responses.create(
-            model=self.config.openai_function_calls_model,
-            tools=tools,
-            input=input_list,
-        )
-
-        if response.output:
-            args = json.loads(response.output[0].arguments)
-            args_dict = json.loads(args)
-            return args_dict.get("text")
-
-        return None
+        
+        return tools
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
@@ -327,18 +327,31 @@ class DMProcessor:
         """Fetch agent details from database"""
         query = queries.fetch_telex_agent_by_agent_and_org_id
         params = (context.agent_id, context.org_id)
-
-        fetched_agent = self.db_service.fetch_single_row(
+        fetched_agent, error = self.db_service.fetch_single_row(
             query=query,
             model_class=TelexAgent,
             params=params,
+            return_error=True,
         )
-
-        if not fetched_agent:
+        
+        if error:
+            error_msg = f"Failed to fetch agent {context.agent_id} for org {context.org_id}: {error}"
+            self.flow_logger.error_log_entry(error_msg)
+            if isinstance(error, ValidationError):
+                # Log validation details for debugging
+                self.flow_logger.error_log_entry(f"Validation errors: {error.errors()}")
             raise AgentNotFoundError(
                 f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
             )
-
+        
+        if not fetched_agent:
+            self.flow_logger.error_log_entry(
+                f"Your agent with id: {context.agent_id} was not found in the organisation: {context.org_id}"
+            )
+            raise AgentNotFoundError(
+                f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
+            )
+        
         context.agent = fetched_agent
         if context.standard_msg and fetched_agent:
             context.standard_msg.agent_id = fetched_agent.id

@@ -95,3 +95,10 @@ make alembic_upgrade
 ```sh
 uv run alembic --config telex_queue_processor/core/datastorage/alembic.ini downgrade -1
 ```
+
+
+## A2A Node Execution
+
+Telex uses A2A to communicate with external agents. 
+
+When telex communicates with external intelligent systems, it sends the likely message as the first part of a list, and the last 20 messages a the second part. This second part is embedded in an A2A Datapart. Now, a remote intelligent agent can pick up the data part and use as much of it as needed in their message processing.

@@ -99,7 +99,7 @@ class LoggingManager:
         except Exception as e:
             log.error("Error in writing log to file", error=str(e))
 
-    def centrifugo_connection_log(self, *, is_connected: bool = False, disconnected: Optional[False] = None, exception: Exception = None):
+    def centrifugo_connection_log(self, *, is_connected: bool = False, disconnected: bool = False, exception: Optional[Exception] = None):
         try:
             if disconnected:
                 self.filewrite(content="☑️ Successfully disconnected from centrifugo")

@@ -369,9 +369,7 @@ class DMProcessor:
                 self.flow_logger.generic_log_entry(human_readable_error)
             else:
                 self.flow_logger.generic_log_entry(repr(error))
-            raise AgentNotFoundError(
-                f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
-            )
+            log.error(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
         
         if not fetched_agent:
             self.flow_logger.error_log_entry(

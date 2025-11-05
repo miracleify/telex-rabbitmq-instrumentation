@@ -90,7 +90,7 @@ class Message(BaseModel):
     role: Literal['user', 'agent']
     parts: list[Part]
     metadata: dict[str, Any] | None = None
-    messageId: str
+    messageId: Optional[str] = None
     contextId: str | None = None
     taskId: str | None = None
 

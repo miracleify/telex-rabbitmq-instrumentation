@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple, Union
 
-from pydantic import BaseModel
+from pydantic import ValidationError
 from pydantic_ai import Agent as PydanticAgent, StructuredDict, RunContext
 from genkit.ai import Genkit
 from genkit.plugins.google_genai import GoogleAI
@@ -60,7 +60,7 @@ from telex_queue_processor.models.workflow_tree import WorkflowTree
 from telex_queue_processor.core.types.llm_types import (
     OpenAIConversationStructure as Convo,
 )
-
+from telex_queue_processor.core.helpers_dir.error_handlers import ErrorHandler
 
 class DMProcessor:
     """Processes direct messages to agents"""
@@ -86,6 +86,8 @@ class DMProcessor:
         self.centrifuge_service = centrifuge_service
 
         self.llm_service = llm_service
+
+        self.error_handler = ErrorHandler()
 
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(
@@ -356,11 +358,14 @@ class DMProcessor:
         )
         
         if error:
-            error_msg = f"Failed to fetch agent {context.agent_id} for org {context.org_id}: {error}"
+            error_msg = f"Failed to fetch or load agent {context.agent_id} for org {context.org_id}"
             self.flow_logger.error_log_entry(error_msg)
             if isinstance(error, ValidationError):
+                human_readable_error = self.error_handler.convert_validation_error_to_human_readable(error)
                 # Log validation details for debugging
-                self.flow_logger.error_log_entry(f"Validation errors: {error.errors()}")
+                self.flow_logger.error_log_entry(f"Validation errors:\n{human_readable_error}")
+            else:
+                self.flow_logger.generic_log_entry(repr(error))
             raise AgentNotFoundError(
                 f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
             )

@@ -363,7 +363,7 @@ class DMProcessor:
             if isinstance(error, ValidationError):
                 human_readable_error = self.error_handler.convert_validation_error_to_human_readable(error)
                 # Log validation details for debugging
-                self.flow_logger.error_log_entry(f"Validation errors:\n{human_readable_error}")
+                self.flow_logger.generic_log_entry(human_readable_error)
             else:
                 self.flow_logger.generic_log_entry(repr(error))
             raise AgentNotFoundError(

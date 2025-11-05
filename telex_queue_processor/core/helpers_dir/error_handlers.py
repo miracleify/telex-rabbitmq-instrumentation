@@ -26,6 +26,6 @@ class ErrorHandler:
             return f"{location}:\n  - {message}"
         try:
             error_lines = [format_error(err) for err in e.errors()]
-            return "Validation failed:\n\n" + "\n\n".join(error_lines)
+            return "Validation Errors:\n\n" + "\n\n".join(error_lines)
         except:
             return "failed to run validation check"

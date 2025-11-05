@@ -9,6 +9,7 @@ from telex_queue_processor.config.structlogging import log
 from telex_queue_processor.models.database import QueryResult
 from telex_queue_processor.models.workflow_tree import WorkflowTree
 from telex_queue_processor.models.orchestrator import Workflow
+from telex_queue_processor.core.helpers_dir.error_handlers import ErrorHandler
 
 
 class AuthSettings(BaseModel):
@@ -39,7 +40,7 @@ class TelexAgent(BaseModel):
     org_id: Optional[str] = None
     system_prompts: Optional[list[Prompt]] = Field(default_factory=list)
     validation_failed_for_workflow: bool = False
-
+    validation_errors: str = ""
     model_config = ConfigDict(populate_by_name=True)
 
     @field_validator('workflow', mode='before')  
@@ -51,13 +52,20 @@ class TelexAgent(BaseModel):
             return Workflow.model_validate(v)
         except Exception as e:
             cls._workflow_failed = True
+
+            eh = ErrorHandler()
+            if eh.check_is_validation_error(e):
+                cls._validation_errors = eh.convert_validation_error_to_human_readable(e)
+
             log.error(f"Failed to validate workflow: {repr(e)}")
             return None
 
     def model_post_init(self, _):
         if getattr(self.__class__, "_workflow_failed", False):
             self.validation_failed_for_workflow = True
+            self.validation_errors = getattr(self.__class__, "_validation_errors", "")
             delattr(self.__class__, "_workflow_failed")
+            delattr(self.__class__, "_validation_errors")
 
         if self.system_prompts:
             self.system_prompt = self.system_prompts[0].content

@@ -179,6 +179,7 @@ class DMProcessor:
         subscription_lost = False
 
         if dm_context.agent.validation_failed_for_workflow:
+            self.flow_logger.error_log_entry(dm_context.agent.validation_errors)
             should_run_reason = should_run_reason + '\n<p style="color:tomato">System message: Validation failed for your workflow. Check the agent logs and fix.</p>'
 
         try:

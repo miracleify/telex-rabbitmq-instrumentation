@@ -4,6 +4,9 @@ class ErrorHandler:
     def __init__(self):
         pass
 
+    def check_is_validation_error(self, e: Exception) -> bool:
+        return isinstance(e, ValidationError)
+
     def convert_validation_error_to_human_readable(self, e: ValidationError) -> str:
         """Convert Pydantic ValidationError to human-readable format.
         

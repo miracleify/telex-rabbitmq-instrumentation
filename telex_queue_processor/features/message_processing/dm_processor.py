@@ -174,6 +174,7 @@ class DMProcessor:
         self.flow_logger.generic_log_entry(f"Will the workflow run: {should_run}")
 
         streaming_succeeded = False
+        subscription_lost = False
 
         try:
             log.info("now streaming from agent")
@@ -184,6 +185,7 @@ class DMProcessor:
 
                 sub = self.centrifuge_service.subscriptions.get(dm_context.channel_id)
                 if not sub:
+                    subscription_lost = True
                     self.flow_logger.error_log_entry("Unfortunately, the subscription was lost for this channel")
                     log.error(f"Subscription lost for channel {dm_context.channel_id}")
                     break
@@ -193,7 +195,7 @@ class DMProcessor:
                 )
                 await asyncio.sleep(0.05)
 
-            streaming_succeeded = True
+            streaming_succeeded = True if not(subscription_lost) else False
             log.info("Streaming completed successfully")
         
         except Exception as e:
@@ -202,7 +204,7 @@ class DMProcessor:
         finally:
             if streaming_succeeded:
                 self.flow_logger.generic_log_entry(f"✅ Successfully streamed all of the message")
-                await asyncio.sleep(0.1) 
+                await asyncio.sleep(0.1)
                 
             await self.centrifuge_service.disconnect()
             self.flow_logger.centrifugo_connection_log(disconnected=True)

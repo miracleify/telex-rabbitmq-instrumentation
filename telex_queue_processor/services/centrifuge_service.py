@@ -164,10 +164,16 @@ class CentrifugeService:
         self, standard_msg: TelexStandardFormatModel, thread_id: Optional[str]
     ):
         """Send a message using the current subscription."""
-        sub = self.subscriptions.get(standard_msg.channel_id)
+        channel_id = standard_msg.channel_id
+        sub = self.subscriptions.get(channel_id)
+
+        if not sub:
+            await self.connect(channel_id)
+            sub = self.subscriptions.get(channel_id)
+
         if not sub:
             raise RuntimeError(
-                f"Not connected. Call `connect({standard_msg.channel_id})` first."
+                f"Not connected. Call `connect({channel_id})` first."
             )
         
         # log.info("Streamed Avatar url", url=standard_msg.avatar_url)
@@ -175,7 +181,7 @@ class CentrifugeService:
 
      
         data = {
-            "channel_id": standard_msg.channel_id,
+            "channel_id": channel_id,
             "full_name": standard_msg.agent_name,
             "username": standard_msg.agent_name,
             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

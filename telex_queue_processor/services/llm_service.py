@@ -23,7 +23,11 @@ from openai import OpenAI
 class LLMService:
     def __init__(self, *, config: AppConfig):
         self.config = config
-        self.openai_client = OpenAI(api_key=config.openai_api_key)
+        if self.config.use_openrouter:
+            self.openai_client = OpenAI(api_key=config.openrouter_api_key, base_url=self.config.openrouter_base_url)
+        else:
+            self.openai_client = OpenAI(api_key=config.openai_api_key)
+
         self.openrouter_client = OpenAI(api_key=config.openrouter_api_key, base_url=self.config.openrouter_base_url)
 
     @property

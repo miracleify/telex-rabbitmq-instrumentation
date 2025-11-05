@@ -191,7 +191,7 @@ class DMProcessor:
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(0.05)
 
             streaming_succeeded = True
             log.info("Streaming completed successfully")

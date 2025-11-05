@@ -175,15 +175,16 @@ class DMProcessor:
 
         try:
             log.info("now streaming from agent")
-            offset = 5
-            for i in range(0, len(should_run_reason), offset):
-                dm_context.set_message(should_run_reason[i : i + offset])
+            chunk_size = 5
+            for i in range(0, len(should_run_reason), chunk_size):
+                chunk = should_run_reason[i : i + chunk_size]
+                dm_context.set_message(chunk)
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
         except Exception as e:
             self.flow_logger.error_log_entry(f"Error while streaming")
-            log.error(f"An error occured while streaming: {e}")
+            log.error(f"An error occured while streaming: {repr(e)}")
         finally:
             await self.centrifuge_service.disconnect()
             self.flow_logger.centrifugo_connection_log(disconnected=True)

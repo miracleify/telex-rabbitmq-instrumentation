@@ -38,10 +38,27 @@ class TelexAgent(BaseModel):
     avatar_url: Optional[str] = None
     org_id: Optional[str] = None
     system_prompts: Optional[list[Prompt]] = Field(default_factory=list)
+    validation_failed_for_workflow: bool = False
 
     model_config = ConfigDict(populate_by_name=True)
 
+    @field_validator('workflow', mode='after')  
+    @classmethod
+    def is_valid(cls, v) -> Optional[Workflow]:
+        if v is None:
+            return None
+        try:
+            return Workflow.model_validate(v)
+        except Exception as e:
+            cls._workflow_failed = True
+            log.error(f"Failed to validate workflow: {repr(e)}")
+            return None
+
     def model_post_init(self, _):
+        if getattr(self.__class__, "_workflow_failed", False):
+            self.validation_failed_for_workflow = True
+            delattr(self.__class__, "_workflow_failed")
+
         if self.system_prompts:
             self.system_prompt = self.system_prompts[0].content
         else:

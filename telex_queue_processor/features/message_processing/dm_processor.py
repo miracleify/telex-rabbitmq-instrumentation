@@ -178,6 +178,9 @@ class DMProcessor:
         streaming_succeeded = False
         subscription_lost = False
 
+        if dm_context.agent.validation_failed_for_workflow:
+            should_run_reason = should_run_reason + '\n<p style="color:tomato">System message: Validation failed for your workflow. Check the agent logs and fix.</p>'
+
         try:
             log.info("now streaming from agent")
             chunk_size = 5

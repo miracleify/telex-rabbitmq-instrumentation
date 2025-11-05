@@ -42,7 +42,7 @@ class TelexAgent(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    @field_validator('workflow', mode='after')  
+    @field_validator('workflow', mode='before')  
     @classmethod
     def is_valid(cls, v) -> Optional[Workflow]:
         if v is None:

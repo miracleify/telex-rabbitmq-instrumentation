@@ -48,6 +48,7 @@ class AppConfig(BaseSettings):
     openai_api_key: Optional[str] = None
 
     # OpenRouter
+    use_openrouter: bool = True
     openrouter_api_key: str
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 

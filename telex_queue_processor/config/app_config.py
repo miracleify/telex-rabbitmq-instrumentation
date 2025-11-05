@@ -34,6 +34,7 @@ class AppConfig(BaseSettings):
     # Elasticsearch
     elastic_search_url: str = Field(alias="ES_URL")
     elastic_search_api_key: str = Field(alias="ES_API_KEY")
+    dm_chat_history_length: int = 20
 
     # Gemini
     gemini_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -82,6 +83,11 @@ class AppConfig(BaseSettings):
     # Integration
     integration_refetch_interval: int = 60
     integration_execute_interval: int = 60
+
+    # HTTP
+    http_timeout: int = 60
+
+
 
     # Timezone & Logging
     timezone: str = "Africa/Lagos"

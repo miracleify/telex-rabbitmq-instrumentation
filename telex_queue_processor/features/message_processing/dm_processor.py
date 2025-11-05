@@ -331,7 +331,7 @@ class DMProcessor:
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
-            channel_id=dm_context.channel_id, source_type="threads", limit=20
+            channel_id=dm_context.channel_id, source_type="threads", limit=self.config.dm_chat_history_length
         )
 
         await self._stream_agent_response(

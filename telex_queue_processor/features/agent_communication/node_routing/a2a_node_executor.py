@@ -43,11 +43,11 @@ class A2ANodeExecutor:
             response = self.context.http_client.post(
                 self.context.current_node.url,
                 json=send_request.model_dump(exclude_none=True),
-                timeout=60,
+                timeout=self.context.config.http_timeout,
             )
 
         except requests.exceptions.Timeout:
-            err_msg = f"A2A request to {self.context.current_node.url} timed out after 15 seconds. Try using webhooks."
+            err_msg = f"A2A request to {self.context.current_node.url} timed out after {self.context.config.http_timeout} seconds. Try using webhooks."
             log.error(err_msg)
             self.flow_logger.error_log_entry(err_msg)
             self.context.standard_msg.message = (

@@ -26,7 +26,7 @@ class OrganisationChannel(BaseModel):
 
 class Prompt(BaseModel):
     name: str
-    type: Literal["role", "system", "user", "system_prompt", "perfonality prompt"]
+    type: Union[Literal["role", "system", "user", "system_prompt"], str]
     content: str
 
 class TelexAgent(BaseModel):

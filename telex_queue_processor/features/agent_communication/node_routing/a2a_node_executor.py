@@ -38,7 +38,7 @@ class A2ANodeExecutor:
         a2a_message = self._create_a2a_message(node_input, self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
-        self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True, indent=4))
+        self.flow_logger.http_request_log(message="making A2A request with data", url=self.context.current_node.url, data=send_request.model_dump_json(exclude_none=True, indent=4))
         log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
         try:

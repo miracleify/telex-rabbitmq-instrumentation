@@ -81,12 +81,12 @@ class LoggingManager:
         except Exception as e:
             log.error("Error in agent_log_entry", error=str(e))
 
-    def http_request_log(self, *, message: Optional[str], data):
+    def http_request_log(self, *, url: str, message: Optional[str], data):
         try:
             if message:
                 self.filewrite(content=message)
 
-            self.filewrite(header="REQUEST", content=data)
+            self.filewrite(header=f"REQUEST - URL: {url}", content=data)
         except Exception as e:
             log.error("Error in writing log to file", error=str(e))
 

@@ -191,11 +191,9 @@ class DMProcessor:
 
                 sub = self.centrifuge_service.subscriptions.get(dm_context.channel_id)
                 if not sub:
-                    subscription_lost = True
-                    self.flow_logger.error_log_entry("Unfortunately, the subscription was lost for this channel")
-                    log.error(f"Subscription lost for channel {dm_context.channel_id}")
-                    break
-
+                    await self.centrifuge_service.connect(dm_context.channel_id)
+                    sub = self.centrifuge_service.subscriptions.get(dm_context.channel_id)
+                    
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )

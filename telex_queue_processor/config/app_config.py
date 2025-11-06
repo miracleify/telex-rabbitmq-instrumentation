@@ -86,7 +86,7 @@ class AppConfig(BaseSettings):
     integration_execute_interval: int = 60
 
     # HTTP
-    http_timeout: int = 60
+    http_timeout: int = 120
 
 
 

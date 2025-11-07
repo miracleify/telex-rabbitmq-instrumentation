@@ -129,6 +129,9 @@ class LoggingManager:
             log.error("Error in generic_log_entry", error=str(e))
 
     def error_log_entry(self, content: str):
+        if not content:
+            return 
+        
         try:
             self.filewrite(content=f"❌ Error: {content}")
         except Exception as e:

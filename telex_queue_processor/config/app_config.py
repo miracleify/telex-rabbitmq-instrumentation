@@ -34,6 +34,7 @@ class AppConfig(BaseSettings):
     # Elasticsearch
     elastic_search_url: str = Field(alias="ES_URL")
     elastic_search_api_key: str = Field(alias="ES_API_KEY")
+    dm_chat_history_length: int = 20
 
     # Gemini
     gemini_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -47,6 +48,7 @@ class AppConfig(BaseSettings):
     openai_api_key: Optional[str] = None
 
     # OpenRouter
+    use_openrouter: bool = True
     openrouter_api_key: str
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
@@ -82,6 +84,11 @@ class AppConfig(BaseSettings):
     # Integration
     integration_refetch_interval: int = 60
     integration_execute_interval: int = 60
+
+    # HTTP
+    http_timeout: int = 60
+
+
 
     # Timezone & Logging
     timezone: str = "Africa/Lagos"

@@ -22,6 +22,7 @@ from ..helper_classes.orchestrator_executor_helpers import WorkflowExecutionCont
 from ..state_management.workflow import WorkflowExecutionDBStateManager
 from telex_queue_processor.services.jwt_service import JWTService
 from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
+from telex_queue_processor.core.helpers_dir.error_handlers import ErrorHandler
 
 class A2ANodeExecutor:
     """Handles execution of A2A agent nodes"""
@@ -29,6 +30,7 @@ class A2ANodeExecutor:
     def __init__(self, context: WorkflowExecutionContext):
         self.context = context
         self.flow_logger = LoggingManager(context.channel_id)
+        self.error_handler = ErrorHandler()
 
     def execute(self):
         """Execute A2A node and update context"""
@@ -36,18 +38,18 @@ class A2ANodeExecutor:
         a2a_message = self._create_a2a_message(node_input, self.context.history_list)
         send_request = self._create_send_request(a2a_message)
 
-        self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True))
+        self.flow_logger.http_request_log(message="making A2A request with data", data=send_request.model_dump_json(exclude_none=True, indent=4))
         log.info("Send request", s=send_request.model_dump_json(exclude_none=True))
 
         try:
             response = self.context.http_client.post(
                 self.context.current_node.url,
                 json=send_request.model_dump(exclude_none=True),
-                timeout=60,
+                timeout=self.context.config.http_timeout,
             )
 
         except requests.exceptions.Timeout:
-            err_msg = f"A2A request to {self.context.current_node.url} timed out after 15 seconds. Try using webhooks."
+            err_msg = f"A2A request to {self.context.current_node.url} timed out after {self.context.config.http_timeout} seconds. Try using webhooks."
             log.error(err_msg)
             self.flow_logger.error_log_entry(err_msg)
             self.context.standard_msg.message = (
@@ -330,32 +332,6 @@ class A2ANodeExecutor:
                 ),
             )
         )
-
-    def convert_validation_error_to_human_readable(self, e: ValidationError) -> str:
-        """Convert Pydantic ValidationError to human-readable format.
-        
-        Args:
-            e: Pydantic ValidationError instance
-            
-        Returns:
-            Formatted error message string
-        """
-        def format_location(error: dict) -> str:
-            return ' -> '.join(str(loc) for loc in error['loc'])
-        
-        def format_error(error: dict) -> str:
-            location = format_location(error)
-            message = error['msg']
-            input_value = error.get('input')
-            
-            if input_value is not None:
-                return f"{location}:\n  - {message}\n  - Got: {input_value}"
-            return f"{location}:\n  - {message}"
-        try:
-            error_lines = [format_error(err) for err in e.errors()]
-            return "Validation failed:\n\n" + "\n\n".join(error_lines)
-        except:
-            return "failed to run validation check"
     
     def _process_a2a_response(self, response_json: dict[str, Any]) -> str:
         """Process A2A response and update context"""
@@ -364,7 +340,7 @@ class A2ANodeExecutor:
         try:
             a2a_response = a2a.SendMessageResponse.model_validate(response_json)
         except ValidationError as e:
-            human_readable_error = self.convert_validation_error_to_human_readable(e)
+            human_readable_error = error_handler.convert_validation_error_to_human_readable(e)
             self.flow_logger.error_log_entry(f"A2A response validation failed:\n{human_readable_error}")
 
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)

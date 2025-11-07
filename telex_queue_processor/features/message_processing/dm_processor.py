@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from redis import Redis
 from typing import Dict, Any, Optional, Tuple, Union
 
-from pydantic import BaseModel
+from pydantic import ValidationError
 from pydantic_ai import Agent as PydanticAgent, StructuredDict, RunContext
 from genkit.ai import Genkit
 from genkit.plugins.google_genai import GoogleAI
@@ -60,7 +60,7 @@ from telex_queue_processor.models.workflow_tree import WorkflowTree
 from telex_queue_processor.core.types.llm_types import (
     OpenAIConversationStructure as Convo,
 )
-
+from telex_queue_processor.core.helpers_dir.error_handlers import ErrorHandler
 
 class DMProcessor:
     """Processes direct messages to agents"""
@@ -86,6 +86,8 @@ class DMProcessor:
         self.centrifuge_service = centrifuge_service
 
         self.llm_service = llm_service
+
+        self.error_handler = ErrorHandler()
 
         self.integration_manager = integration_manager
         self.message_sender = MessageSender(
@@ -173,18 +175,43 @@ class DMProcessor:
 
         self.flow_logger.generic_log_entry(f"Will the workflow run: {should_run}")
 
+        streaming_succeeded = False
+        subscription_lost = False
+
+        if dm_context.agent.validation_failed_for_workflow:
+            self.flow_logger.error_log_entry(dm_context.agent.validation_errors)
+            should_run_reason = should_run_reason + '\n<p style="color:tomato">System message: Validation failed for your workflow. Check the agent logs and fix.</p>'
+
         try:
             log.info("now streaming from agent")
-            offset = 5
-            for i in range(0, len(should_run_reason), offset):
-                dm_context.set_message(should_run_reason[i : i + offset])
+            chunk_size = 5
+            for i in range(0, len(should_run_reason), chunk_size):
+                chunk = should_run_reason[i : i + chunk_size]
+                dm_context.set_message(chunk)
+
+                sub = self.centrifuge_service.subscriptions.get(dm_context.channel_id)
+                if not sub:
+                    subscription_lost = True
+                    self.flow_logger.error_log_entry("Unfortunately, the subscription was lost for this channel")
+                    log.error(f"Subscription lost for channel {dm_context.channel_id}")
+                    break
+
                 await self.centrifuge_service.send_dm_message(
                     dm_context.standard_msg, thread_id=thread_id
                 )
+                await asyncio.sleep(0.05)
+
+            streaming_succeeded = True if not(subscription_lost) else False
+            log.info("Streaming completed successfully")
+        
         except Exception as e:
             self.flow_logger.error_log_entry(f"Error while streaming")
-            log.error(f"An error occured while streaming: {e}")
+            log.error(f"An error occured while streaming: {repr(e)}")
         finally:
+            if streaming_succeeded:
+                self.flow_logger.generic_log_entry(f"✅ Successfully streamed all of the message")
+                await asyncio.sleep(0.1)
+                
             await self.centrifuge_service.disconnect()
             self.flow_logger.centrifugo_connection_log(disconnected=True)
 
@@ -310,7 +337,7 @@ class DMProcessor:
 
     async def _handle_chat_completion(self, dm_context: DMContext):
         last_n_msgs = self.db_service.get_last_n_messages(
-            channel_id=dm_context.channel_id, source_type="threads", limit=20
+            channel_id=dm_context.channel_id, source_type="threads", limit=self.config.dm_chat_history_length
         )
 
         await self._stream_agent_response(
@@ -335,14 +362,15 @@ class DMProcessor:
         )
         
         if error:
-            error_msg = f"Failed to fetch agent {context.agent_id} for org {context.org_id}: {error}"
+            error_msg = f"Failed to fetch or load agent {context.agent_id} for org {context.org_id}"
             self.flow_logger.error_log_entry(error_msg)
             if isinstance(error, ValidationError):
+                human_readable_error = self.error_handler.convert_validation_error_to_human_readable(error)
                 # Log validation details for debugging
-                self.flow_logger.error_log_entry(f"Validation errors: {error.errors()}")
-            raise AgentNotFoundError(
-                f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}"
-            )
+                self.flow_logger.generic_log_entry(human_readable_error)
+            else:
+                self.flow_logger.generic_log_entry(repr(error))
+            log.error(f"No agent found for agent_id: {context.agent_id} and org_id: {context.org_id}")
         
         if not fetched_agent:
             self.flow_logger.error_log_entry(

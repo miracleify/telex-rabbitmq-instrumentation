@@ -204,9 +204,12 @@ class DatabaseService:
         *,
         channel_id: str,
         source_type: Literal["messages", "threads"],
-        limit=20,
+        limit: int | None = None,
         order="desc",
     ) -> list[dict[str, Any]]:
+        if not limit: 
+            limit = self.config.dm_chat_history_length
+
         if source_type == "messages":
             index = "messages"
             sort_field = "created_at"

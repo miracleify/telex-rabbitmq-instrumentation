@@ -13,22 +13,17 @@ class MCPNodeExecutor:
 
     async def execute(self) -> str:
         """Execute MCP node and return output"""
-        # self.context.mcp_client.connect_streamable(
-        #     self.context.current_node.parameters.server_url
-        # )
-
         params = {}
 
         if self.context.previous_node:
-            print("NODE OUTPUTS")
-            pprint(self.context.node_outputs)
-            params = self.populate_tool_with_previous_input(parameters=self.context.current_node.parameters)
+            print("USING NODE OUTPUTS")
+            params = self.populate_tool_with_previous_input(tool_args=self.context.current_node.parameters.tool_params)
         else:
             #Get parameter input from message history
-            # params = self.extract_tool_input_from_conversation(parameters=self.context.current_node.parameters)
-            params = self.context.current_node.parameters.model_dump()
+            print("using history")
+            params = self.extract_tool_input_from_conversation(parameters=self.context.current_node.parameters)
+            params = params.get("tool_params", {}) 
 
-        pprint(params)
 
         result = await self.context.mcp_client.call_tool(
             server_url=self.context.current_node.parameters.server_url,
@@ -46,14 +41,12 @@ class MCPNodeExecutor:
         return text_output
     
 
-    def populate_tool_with_previous_input(self, parameters: dict):
+    def populate_tool_with_previous_input(self, tool_args: dict) -> dict:
         """Prepare node input from node parameters, properties and conversation history and workflow context"""
 
         params = {}
 
-        placeholders = self.find_placeholders_in_node(
-            self.context.current_node.model_dump()
-        )
+        placeholders = self.find_placeholders_in_node(tool_args)
 
         if placeholders:
             print(f"  Found placeholders: {placeholders}")
@@ -63,9 +56,11 @@ class MCPNodeExecutor:
         # Get the previous node’s output (if any)
         previous_node = self.context.previous_node
         previous_output = self.context.node_outputs.get(previous_node.name) if previous_node else None
+        print("PREVIOUS NODE OUTPUTS")
+        pprint(previous_output)
 
         # Resolve expressions inside parameters
-        params = self.resolve_expressions(parameters, previous_output, None)
+        params = self.resolve_expressions(tool_args, previous_output, None)
 
         print(f"Resolved parameters:")
         pprint(params)
@@ -73,10 +68,8 @@ class MCPNodeExecutor:
         return params
     
 
-    def extract_tool_input_from_conversation(self, parameters: dict):
+    def extract_tool_input_from_conversation(self, parameters: dict) -> dict:
         """Populate mcp tool parameters with input from conversation history or context"""
-
-        log.info("Node parameters json", node_params=parameters)
 
         system_prompt = f"""
             You are an mcp tool parameter populator. Given a parameter schema object, fill in values that can be derived from the conversation history.
@@ -131,7 +124,7 @@ class MCPNodeExecutor:
         """
 
         response = self.context.llm_service.openai_client.responses.create(
-            model=self.context.config.openai_function_calls_model,
+            model=self.context.config.openai_model_for_n8n,
             input=self.context.history_list,
             instructions=system_prompt,
         )
@@ -141,6 +134,7 @@ class MCPNodeExecutor:
             final_text = response.output[0].content[0].text
 
         stripped_ai_response = strip_markdown_fences(final_text)
+        log.info("raw AI response: ", response=stripped_ai_response)
 
         try:
             json_form = json.loads(stripped_ai_response)
@@ -159,6 +153,35 @@ class MCPNodeExecutor:
 
         PLACEHOLDER_RE = re.compile(r"=?\{\{\s*\$json\.([\w.]+)\s*\}\}")
 
+        def get_nested_value(data, path):
+            """
+            Navigate nested dict/list using dot notation: 'content.0.text'
+            Returns None if path doesn't exist
+            """
+            if not data:
+                return None
+                
+            parts = path.split('.')
+            current = data
+            
+            for part in parts:
+                try:
+                    if isinstance(current, dict):
+                        current = current.get(part)
+                    elif isinstance(current, list):
+                        # Convert to int for list index
+                        current = current[int(part)]
+                    else:
+                        return None
+                        
+                    if current is None:
+                        return None
+                except (KeyError, IndexError, ValueError, TypeError):
+                    return None
+                    
+            return current
+    
+
         def _resolve(obj):
             if isinstance(obj, dict):
                 return {k: _resolve(v) for k, v in obj.items()}
@@ -172,21 +195,24 @@ class MCPNodeExecutor:
                     log.info(
                         "PREV OUTPUT AND KEY", previous_output=previous_output, key=key
                     )
-                    if previous_output and key in previous_output:
-                        return previous_output[key]
+                    if previous_output:
+                        value = get_nested_value(previous_output, key)
+                        if value is not None:
+                            return value
                     return obj
 
                 # Otherwise replace any placeholders embedded in this string.
                 def repl(match):
                     key = match.group(1)
-                    if previous_output and key in previous_output:
-                        val = previous_output[key]
-                        # If value is complex, insert its JSON text, else insert string form
-                        return (
-                            json.dumps(val)
-                            if isinstance(val, (dict, list))
-                            else str(val)
-                        )
+                    if previous_output:
+                        val = get_nested_value(previous_output, key)
+                        if val is not None:
+                            # If value is complex, insert its JSON text, else insert string form
+                            return (
+                                json.dumps(val)
+                                if isinstance(val, (dict, list))
+                                else str(val)
+                            )
                     return match.group(0)
 
                 return PLACEHOLDER_RE.sub(repl, obj)

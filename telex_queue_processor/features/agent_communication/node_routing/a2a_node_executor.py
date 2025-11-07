@@ -340,7 +340,7 @@ class A2ANodeExecutor:
         try:
             a2a_response = a2a.SendMessageResponse.model_validate(response_json)
         except ValidationError as e:
-            human_readable_error = error_handler.convert_validation_error_to_human_readable(e)
+            human_readable_error = self.convert_validation_error_to_human_readable(e)
             self.flow_logger.error_log_entry(f"A2A response validation failed:\n{human_readable_error}")
 
         a2a_response = a2a.SendMessageResponse.model_validate(response_json)

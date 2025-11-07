@@ -2,6 +2,7 @@ import asyncio
 from contextlib import AsyncExitStack
 from pprint import pprint
 from typing import Optional, Any
+import httpx, uuid
 
 from mcp import ClientSession
 from mcp.types import Tool, CallToolResult, TextContent
@@ -108,21 +109,24 @@ class MCPClient:
 
     async def call_tool(self, server_url: str, tool_name: str, tool_args: dict[str, Any]) -> Any:
         """Call a tool on the connected MCP server."""
-        # if not self.session:
-        #     raise RuntimeError("MCP client is not connected to a server.")
         
         async with streamablehttp_client(server_url) as (read_stream, write_stream, _):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
+                
+                print("TOOL ARGS")
+                pprint(tool_args)        
         
                 result = await session.call_tool(tool_name, tool_args)
+                print("RESULT")
                 pprint(result)
+
                 return result  # return tool output
 
     async def list_tools(self) -> list[str]:
         """List available tools on the server."""
         if not self.session:
-            raise RuntimeError("MCP client is not connected to a server.")
+            raise RuntimeError("MCP client is not connected to a server.") 
         response = await self.session.list_tools()
         return [tool.name for tool in response.tools]
 

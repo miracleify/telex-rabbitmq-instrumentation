@@ -4,6 +4,14 @@ class ErrorHandler:
     def __init__(self):
         pass
 
+    def get_validation_error(self, exception: Exception):
+        plain = ""
+
+        if self.check_is_validation_error(exception):
+            plain = self.convert_validation_error_to_human_readable(exception)
+
+        return plain
+
     def check_is_validation_error(self, e: Exception) -> bool:
         return isinstance(e, ValidationError)
 

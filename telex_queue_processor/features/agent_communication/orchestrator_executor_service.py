@@ -30,6 +30,7 @@ from .state_management.workflow import WorkflowExecutionDBStateManager
 from .node_routing.node_router import WorkflowNodeRouter
 from .helper_classes.message_output_handler import MessageOutputHandler
 from telex_queue_processor.core.helpers_dir.logging_manager import LoggingManager
+from telex_queue_processor.core.helpers_dir.error_handlers import ErrorHandler
 
 
 class AgentCommunicationError(Exception):
@@ -86,6 +87,7 @@ class OrchestratorExecutorService:
         self.logger = logger
         self.mcp_client = MCPClient()
 
+        self.error_handler = ErrorHandler()
         self.flow_logger: LoggingManager = None
 
 
@@ -165,6 +167,7 @@ class OrchestratorExecutorService:
         message_handler = MessageOutputHandler(context)
 
         while True:
+            print(f"CURRENT STEP NAME: {context.current_node.name}")
             await node_router.execute_current_node()
             await message_handler.send_skill_output()
 
@@ -204,17 +207,36 @@ class OrchestratorExecutorService:
         """Create and populate execution context"""
 
         # Parse and validate inputs
-        parsed_workflow = Workflow.model_validate(workflow)
         parsed_standard_msg = TelexStandardFormatModel.model_validate(standard_msg)
-        parsed_history = list(OpenAIConversationList.model_validate(history_list))
 
-        if not parsed_standard_msg.agent_id:
-            raise Exception("No agent id attached to the message object, aborting...")
 
         channel_id = ""
         if parsed_standard_msg.channel_id:
             channel_id = parsed_standard_msg.channel_id
 
+        if not parsed_standard_msg.agent_id:
+            err_msg = "No agent id attached to the message object, aborting..."
+            raise Exception(err_msg)
+    
+        self.flow_logger = LoggingManager(channel_id)
+
+        try:
+            parsed_workflow = Workflow.model_validate(workflow)
+        except Exception as e:
+            ve = self.error_handler.get_validation_error(e)
+            self.flow_logger.error_log_entry(ve)
+            raise Exception(ve)
+
+        try:
+            parsed_workflow = Workflow.model_validate(workflow)
+        except Exception as e:
+            ve = self.error_handler.get_validation_error(e)
+            self.flow_logger.error_log_entry(ve)
+            raise Exception(ve)
+        
+        self.flow_logger.generic_log_entry("Successfully parsed saved workflow")
+
+        parsed_history = list(OpenAIConversationList.model_validate(history_list))
         return WorkflowExecutionContext(
             http_client=self.http_client,
             db_service=self.db_service,

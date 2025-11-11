@@ -4,7 +4,6 @@ Handles processing of direct messages to agents
 """
 
 import asyncio
-import textwrap
 import json
 from uuid import uuid4
 from bs4 import BeautifulSoup

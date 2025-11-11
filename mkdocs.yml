@@ -1,0 +1,86 @@
+site_name: Telex Queue Processor Docs
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google  
+            docstring_section_style: "table"
+            show_source: true
+            show_category_heading: true  
+            members: true  
+            show_submodules: false 
+            show_signature: true             
+            show_signature_annotations: true 
+            separate_signature: true   
+            show_if_no_docstring: true
+            group_by_category: false
+            preload_modules:
+              - typing
+              - bs4
+              - redis
+              - psycopg2
+              - asyncio
+              - sqlmodel
+              - sqlalchemy
+              - pydantic
+              - uuid
+              - genkit
+              - pydantic_ai
+              - json
+              - elasticsearch8
+              - contextlib
+              - time
+              - enum
+              - minio
+              - cachetools
+              - dataclasses
+              - datetime
+              - copy
+              - os
+            filters:           
+              - "!^__" 
+            extra:
+              import:
+                - https://docs.python.org/3/objects.inv
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Guides:
+      - Architecture: architecture.md
+      - Running: run.md
+      - Testing: testing.md
+  - API Reference:
+      - Core: api/core.md
+      - Services: api/services.md
+      - Features: api/features.md
+      - Models: api/models.md
+  - Reference: processor.md
+
+
+extra_css:
+  - stylesheets/extra.css

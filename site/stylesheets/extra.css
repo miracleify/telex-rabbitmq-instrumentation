@@ -1,0 +1,19 @@
+/* Increase base font size */
+body {
+  font-size: 16px;  /* Default is usually 14px */
+}
+
+/* Increase code font size */
+code {
+  font-size: 0.9em;
+}
+
+/* Increase code block font size */
+pre code {
+  font-size: 16px;
+}
+
+
+.field-list {
+  font-size: 15px;
+}

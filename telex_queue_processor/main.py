@@ -121,20 +121,6 @@ async def handle_processed_intervals_message(data: Dict[str, Any]) -> str:
     return result
 
 
-@safe_execution
-@app.task(name="telex_queue_processor.poll_pending_tasks")
-async def poll_pending_tasks() -> str:
-    """
-    Poll and update pending tasks
-    
-    Returns:
-        Success message
-    """
-    task_service = container.get_task_service()
-    result = task_service.poll_and_update_pending_tasks()
-    logger.info(f"Poll pending tasks completed")
-    return result
-
 
 @app.task(name="telex_queue_processor.health_check")
 async def health_check() -> Dict[str, Any]:

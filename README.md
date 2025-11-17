@@ -19,7 +19,7 @@ To run the application ensure you follow the follow steps to the later
 1. Run the aio-celery application
 
     ```sh
-    aio_celery worker telex_queue_processor.main:app -Q dummy_queue_staging
+    uv run aio_celery worker telex_queue_processor.main:app -Q dummy_queue_staging
     ```
 1. Publish an item to the queue 
 

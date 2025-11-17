@@ -25,6 +25,8 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
+          inventories:
+            - https://docs.python.org/3/objects.inv
           paths: [.]
           options:
             docstring_style: google  
@@ -36,8 +38,13 @@ plugins:
             show_signature: true             
             show_signature_annotations: true 
             separate_signature: true   
-            show_if_no_docstring: true
+            show_if_no_docstring: false
             group_by_category: false
+            merge_init_into_class: true
+            parameter_headings: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            signature_crossrefs: true
             preload_modules:
               - typing
               - bs4
@@ -63,9 +70,9 @@ plugins:
               - os
             filters:           
               - "!^__" 
+              - "!^__imports__"
             extra:
-              import:
-                - https://docs.python.org/3/objects.inv
+              show_attributes: false
 
 nav:
   - Home: index.md

@@ -16,7 +16,6 @@ from telex_queue_processor.config.logger import logger
 
 from telex_queue_processor.features.integration_management.service import IntegrationService
 from telex_queue_processor.features.message_processing.service import MessageService
-from telex_queue_processor.features.task_management.service import TaskService
 from telex_queue_processor.core.helpers import IntegrationManager, ChannelManager
 from telex_queue_processor.features.agent_communication.orchestrator_service import OrchestratorService
 from telex_queue_processor.services.parallel_processing import ParallelProcessing
@@ -212,23 +211,6 @@ class ServiceContainer:
             )
         return self._message_service
     
-    def get_task_service(self):
-        """
-        Get TaskService instance (lazy loaded)
-        
-        Returns:
-            TaskService instance
-        """
-        if self._task_service is None:
-            self._task_service = TaskService(
-                redis_client=self.get_redis_client(),
-                http_client=self.get_http_client(),
-                db_service=self.get_database_service(),
-                integration_manager=self.get_integration_manager(),
-                config=self.config,
-                logger=logger,
-            )
-        return self._task_service
     
     def get_orchestrator_service(self):
         """

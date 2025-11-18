@@ -1,0 +1,152 @@
+/* ...existing code... */
+/* Increase base font size */
+body {
+  font-size: 16px;  /* Default is usually 14px */
+}
+
+/* Increase code font size */
+code {
+  font-size: 0.9em;
+}
+
+/* Increase code block font size */
+pre code {
+  font-size: 16px;
+}
+
+
+.field-list {
+  font-size: 15px;
+}
+
+/* ...changed code... */
+/* Layout / spacing improvements */
+:root{
+  --telex-purple: #6B21A8;
+  --telex-purple-700: #5B1890;
+  --telex-content-max-width: 980px;
+}
+
+/* Constrain content width and center for better readability */
+.md-content__inner,
+.md-main__inner,
+.md-typeset {
+  max-width: var(--telex-content-max-width);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+/* Improve paragraph spacing and readability */
+.md-typeset {
+  line-height: 1.65;
+  font-size: 16px;
+  color: #1f2937;
+}
+
+/* Headings spacing and anchor offset for smooth scrolling */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  margin-top: 1.6rem;
+  margin-bottom: 0.5rem;
+  line-height: 1.2;
+  scroll-margin-top: 80px;
+}
+
+/* Lists spacing */
+.md-typeset ul,
+.md-typeset ol {
+  margin-left: 1.25rem;
+  margin-bottom: 1rem;
+  line-height: 1.6;
+}
+
+/* Sidebar width (desktop) for better balance */
+.md-sidebar {
+  width: 260px;
+}
+
+/* Tighter layout for nav items */
+.md-nav__link {
+  padding: 0.35rem 0.5rem;
+}
+
+/* Code blocks: darker, subtle rounded background and padding */
+pre.md-typeset,
+pre[class*="language-"],
+.md-typeset pre {
+  background: #0f1724; /* dark navy for contrast */
+  color: #e6ddff;
+  padding: 16px;
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 15px;
+  line-height: 1.5;
+  box-shadow: 0 1px 0 rgba(255,255,255,0.02) inset;
+}
+
+/* Inline code styling */
+code,
+.md-typeset code {
+  background: rgba(107,33,168,0.08);
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
+  color: #2b1450;
+}
+
+/* Links and primary accents -> purple theme */
+a,
+.md-nav__link,
+.md-typeset a {
+  color: var(--telex-purple);
+  text-decoration: none;
+}
+
+a:hover,
+.md-nav__link:hover,
+.md-typeset a:hover {
+  text-decoration: underline;
+}
+
+/* Active nav / tabs accent */
+.md-nav__link--active,
+.md-tabs__tab--active {
+  background: rgba(255,255,255,0.08);
+  color: #ffffff;
+  border-radius: 6px;
+}
+
+/* Highlight / syntax accents (common classes used by highlight.js and Pygments) */
+.hljs .hljs-keyword,
+.highlight .k,
+.highlight .nb,
+.highlight .nt,
+.highlight .c1,
+.highlight .hll {
+  color: inherit;
+}
+
+/* Tables: spacing and border */
+.md-typeset table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+.md-typeset th,
+.md-typeset td {
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid rgba(15,23,36,0.06);
+}
+
+/* Footer spacing */
+.md-footer {
+  padding: 24px 0;
+}
+
+/* Preserve existing small-field list size */
+.field-list {
+  font-size: 15px;
+}

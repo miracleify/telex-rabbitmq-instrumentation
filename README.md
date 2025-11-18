@@ -2,6 +2,10 @@
 
 A Queue Processor for telex integrations that works on data from telex queues. This project builds on top of `aio-celery`. `aio-celery` is an async runner for celery that allows for
 
+## System Design
+
+![System Design Diagram](design_diagram/Telex_Queue_Processor_System_Design.png)
+
 
 ## Application Parts
 

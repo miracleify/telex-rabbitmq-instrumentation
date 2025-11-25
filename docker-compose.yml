@@ -1,0 +1,60 @@
+version: '3.8'
+
+networks:
+  telex-net:
+    driver: bridge
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+      # NO 15692 — we don’t need it anymore
+    environment:
+      RABBITMQ_DEFAULT_USER: myuser
+      RABBITMQ_DEFAULT_PASS: mypass
+    volumes:
+      - ./xrabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./xrabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+    networks:
+      - telex-net
+
+  rabbitmq-exporter:
+    image: kbudde/rabbitmq-exporter:latest
+    container_name: rabbitmq-exporter
+    ports:
+      - "9419:9419"
+    environment:
+      - RABBIT_URL=http://myuser:mypass@rabbitmq:15672
+      - RABBIT_USER=myuser
+      - RABBIT_PASSWORD=mypass
+    depends_on:
+      - rabbitmq
+    networks:
+      - telex-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - rabbitmq-exporter
+    networks:
+      - telex-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+    networks:
+      - telex-net

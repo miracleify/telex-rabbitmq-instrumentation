@@ -1,0 +1,10 @@
+.env*
+!.env.example
+.venv
+__pycache__
+dump.rdb
+celerybeat-schedule*
+
+*.egg-info
+
+logs/*

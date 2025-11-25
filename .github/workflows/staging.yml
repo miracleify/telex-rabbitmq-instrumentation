@@ -1,0 +1,30 @@
+name: Staging Deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["staging"]
+
+jobs:
+  deploy:
+    env:
+      SSH_USERNAME: ${{ secrets.MAIN_SSH_USERNAME }}
+      SSH_HOST: ${{ secrets.MAIN_SSH_HOST }}
+      SSH_KEY: ${{ secrets.MAIN_SSH_KEY }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create ssh key
+        run: echo "$SSH_KEY" > sshkey.pem && chmod 600 sshkey.pem
+      - name: ssh into server
+        run: |
+          ssh -o StrictHostKeyChecking=no -i sshkey.pem $SSH_USERNAME@$SSH_HOST '
+            cd /var/www/telex_queue_processor_staging || exit
+            git reset --hard
+            git pull origin staging
+            uv sync --no-dev
+            make alembic_upgrade
+            chmod +x execute.sh
+            sudo systemctl restart telex_queue_processor_staging.service
+          '
+      - name: Remove ssh key
+        run: rm sshkey.pem

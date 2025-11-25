@@ -1,0 +1,18 @@
+[Unit]
+Description=Telex Queue Processor Prod
+After=network.target
+
+[Service]
+Type=forking
+User=vicradon
+Group=vicradon
+WorkingDirectory=/var/www/telex_queue_processor/
+Environment=PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/www/telex_queue_processor/"
+ExecStart=/var/www/telex_queue_processor/execute.sh start
+ExecStop=/var/www/telex_queue_processor/execute.sh stop
+ExecReload=/var/www/telex_queue_processor/execute.sh status
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

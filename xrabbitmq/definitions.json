@@ -1,0 +1,21 @@
+{
+    "users": [
+      {
+        "name": "myuser",
+        "password": "mypass",
+        "tags": ["monitoring", "administrator"]
+      }
+    ],
+    "vhosts": [
+      { "name": "/" }
+    ],
+    "permissions": [
+      {
+        "user": "myuser",
+        "vhost": "/",
+        "configure": ".*",
+        "write": ".*",
+        "read": ".*"
+      }
+    ]
+  }
